@@ -896,7 +896,7 @@ function _guoku_confirm(title, desc, costHtml, confirmLabel, fn) {
       if (r && r.success === false) {
         if (typeof toast === 'function') toast('未成：' + (r.reason || '条件不足'));
       } else {
-        if (typeof toast === 'function') toast('已施行：' + title);
+        if (!(r && r.ordered) && typeof toast === 'function') toast('已施行：' + title);
       }
     } catch(e) {
       console.error('[guoku] action error:', e);
@@ -1190,7 +1190,7 @@ function _guoku_viewReform(reformId) {
 function _guoku_doEnactReform(reformId) {
   var result = GuokuEngine.enactReform(reformId);
   if (result.success) {
-    if (typeof toast === 'function') toast('已颁行：' + result.reform.name);
+    if (!result.ordered && typeof toast === 'function') toast('已颁行：' + result.reform.name);
     if (typeof closeGenericModal === 'function') closeGenericModal();
     renderGuokuPanel();
   } else {
@@ -1217,7 +1217,7 @@ function _guoku_lightCoin() {
 }
 function _guoku_doLightCoin(r) {
   var res = GuokuEngine.MintingActions.lightCoining(r);
-  if (typeof toast === 'function') toast('已减重改铸：' + Math.round(r*100) + '%');
+  if (!(res && res.ordered) && typeof toast === 'function') toast('已减重改铸：' + Math.round(r*100) + '%');
   if (typeof closeGenericModal === 'function') closeGenericModal();
   renderGuokuPanel();
   if (typeof renderTopBarVars === 'function') renderTopBarVars();
@@ -1296,7 +1296,7 @@ function _guoku_aiDecreeExec(type, amt) {
   else if (type === 'issuePaperCurrency') result = GuokuEngine.Actions.issuePaperCurrency(amt);
 
   if (result && result.success) {
-    if (typeof toast === 'function') toast('已依议施行');
+    if (!result.ordered && typeof toast === 'function') toast('已依议施行');
     if (typeof closeGenericModal === 'function') closeGenericModal();
     renderGuokuPanel();
     if (typeof renderTopBarVars === 'function') renderTopBarVars();

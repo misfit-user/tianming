@@ -2,12 +2,12 @@
   "version": 2,
   "source": "index.html",
   "generatedBy": "web/scripts/build-startup-phase-manifest.js",
-  "scriptCount": 545,
+  "scriptCount": 546,
   "phaseCounts": {
     "menu": 16,
     "core": 162,
     "world": 327,
-    "optional": 40
+    "optional": 41
   },
   "deferredChangesApproved": 9,
   "auditConclusion": "Feature Loader V2 owns 9 explicitly declared deferred scripts. The original six remain deferred; pure territory layout joins the formal map feature; relief providers load only for the issue panel or active saved cases. Eager classic scripts retain document order; adjacency is not a dependency.",
@@ -3021,6 +3021,7 @@
         "_wdCounterRaf",
         "_wdDeclineOvernight",
         "_wdDecodeJsonTextFragment",
+        "_wdDeed",
         "_wdDenyAudience",
         "_wdDeriveAudienceAgenda",
         "_wdDirectOrder",
@@ -3032,6 +3033,7 @@
         "_wdEnsurePendingQids",
         "_wdEnvoyCounter",
         "_wdEnvoyDecision",
+        "_wdEnvoyOrder",
         "_wdExtractJsonStringField",
         "_wdFactionValues",
         "_wdFindFaction",
@@ -3071,6 +3073,7 @@
         "_wdUpdateCounter",
         "_wdUpdateEmotionBar",
         "_wdVisibleReplyPreview",
+        "_wdWho",
         "_wd_extractCommitments",
         "_wenduiMode",
         "_wenduiSending",
@@ -5383,6 +5386,7 @@
         "_palaceRenovateModal",
         "_palaceSubmitReassign",
         "_palaceSubmitReno",
+        "_treeOrder",
         "adoptCivic",
         "openClassDetailPanel",
         "openMilitaryDetailPanel",
@@ -13044,8 +13048,25 @@
       "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
     },
     {
-      "script": "tm-startup-contract.js",
+      "script": "tm-player-orders.js",
       "order": 544,
+      "phase": "optional",
+      "loadPolicy": "eager-ordered",
+      "platform": "any",
+      "sideEffects": "legacy-unknown",
+      "provides": [
+        "TM"
+      ],
+      "consumes": [],
+      "dependsOn": [],
+      "mustLoadBefore": [],
+      "mustLoadAfter": [],
+      "lazySafe": false,
+      "reason": "Legacy eager script: document order remains observable, but adjacency is not represented as a dependency. Explicit split contracts remain owned by lint-split-contracts.js."
+    },
+    {
+      "script": "tm-startup-contract.js",
+      "order": 545,
       "phase": "optional",
       "loadPolicy": "eager-ordered",
       "platform": "any",

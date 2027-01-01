@@ -120,6 +120,15 @@ function doQiaozhi(lostName, mode, options) {
   var lostData = game._lostTerritories[lostName];
   var lostNode = lostData.node;
 
+  // 裁判开着，只下令：侨置设不设得成、划多少人口过去，等推演
+  var _host = mode !== 'allocated' ? '' : quiet ? options.host : (document.getElementById('qiaozhi-host') || {}).value, PO = typeof TM !== 'undefined' && TM.PlayerOrders;
+  if (PO && PO.on() && (mode !== 'allocated' || _host)) {
+    PO.issue({ act: 'region.qiaozhi', label: '侨置', set: lostName, text: mode === 'none' ? lostName + '不再侨置，撤其建制。' : mode === 'nominal' ? '侨置' + lostName + '，只存名号官制。' : '于' + _host + '划地侨置' + lostName + '。',
+      facts: [['哪一处', lostName], ['怎么办', { none: '不侨置', nominal: '只存名号', allocated: '划地安置' }[mode]], ['借哪里的地', _host], ['失给了谁', lostData.lostTo]] });
+    if (!quiet) closeGenericModal();
+    return true;
+  }
+
   var _ahKey = config.adminHierarchy ? (config.adminHierarchy.player ? 'player' : Object.keys(config.adminHierarchy)[0]) : null;
   var _ahData = _ahKey ? config.adminHierarchy[_ahKey] : null;
 

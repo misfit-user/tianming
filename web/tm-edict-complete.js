@@ -346,6 +346,8 @@
     var ab = G._abductions.find(function(a) { return a.id === id; });
     if (!ab) return;
     ab.status = action;
+    var PO = global.TM && global.TM.PlayerOrders, how = { accept: '纳其谏', reject: '斥其谏', punish: '下狱', execute: '处死', demote: '贬官' }[action];
+    if (PO && how && PO.take({ act: 'objection.' + action, label: '处置抗疏', set: id, text: ab.objector + '抗疏，' + how + '。', facts: [['谁抗疏', PO.person(ab.objector)], ['怎么处置', how], ['抗的是哪一道', ab.content || ab.edictText || ab.reason]] })) return;
     var objector = (G.chars || []).find(function(c) { return c.name === ab.objector; });
     if (action === 'accept') {
       if (global.addEB) global.addEB('抗疏', '纳 ' + ab.objector + ' 之谏');

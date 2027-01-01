@@ -448,7 +448,7 @@ function _neitang_transferFromGuoku() {
     openGenericModal('帑廪调内帑', html, function() {
       var amt = Number((document.getElementById('ntTransferAmt')||{}).value);
       var r = NeitangEngine.Actions.transferFromGuoku(amt);
-      if (typeof toast === 'function') toast(r.success ? '已调拨' : ('未成：' + r.reason));
+      if (typeof toast === 'function') toast(r.ordered ? r.said : r.success ? '已调拨' : ('未成：' + r.reason));
       if (typeof closeGenericModal === 'function') closeGenericModal();
       renderNeitangPanel();
       if (typeof renderGuokuPanel === 'function' && document.getElementById('guoku-drawer-ov')) renderGuokuPanel();
@@ -475,7 +475,7 @@ function _neitang_rescueGuoku() {
     openGenericModal('罄内帑济国', html, function() {
       var amt = Number((document.getElementById('ntRescueAmt')||{}).value);
       var r = NeitangEngine.Actions.rescueGuoku(amt);
-      if (typeof toast === 'function') toast(r.success ? '已济国' : ('未成：' + r.reason));
+      if (typeof toast === 'function') toast(r.ordered ? r.said : r.success ? '已济国' : ('未成：' + r.reason));
       if (typeof closeGenericModal === 'function') closeGenericModal();
       renderNeitangPanel();
       if (typeof renderGuokuPanel === 'function' && document.getElementById('guoku-drawer-ov')) renderGuokuPanel();
@@ -495,7 +495,7 @@ function _neitangOpenResourceTransfer(from,to,title) {
   html+='<p>支给库减存，承领库收讫，逐项交割。</p></div>';
   openGenericModal(title,html,function(){var amounts={};kinds.forEach(function(m){var n=document.getElementById('neitang-transfer-'+m[0]);amounts[m[0]]=Number(n&&n.value);});
     var result=NeitangEngine.Actions.transferResources({from:from,to:to,amounts:amounts,reason:title,transactionId:id});
-    if(typeof toast==='function')toast(result.success?'钱物已交割':('未成：'+(result.reason||'请核调拨数目与库中实存')));
+    if(typeof toast==='function')toast(result.ordered?result.said:result.success?'钱物已交割':('未成：'+(result.reason||'请核调拨数目与库中实存')));
     if(!result.success)return;
     if(typeof closeGenericModal==='function')closeGenericModal();renderNeitangPanel();
     if(typeof renderGuokuPanel==='function'&&document.getElementById('guoku-drawer-ov'))renderGuokuPanel();
@@ -505,14 +505,14 @@ function _neitangOpenResourceTransfer(from,to,title) {
 
 function _neitang_enableSpecial(type, monthly) {
   var r = NeitangEngine.Actions.enableSpecialTax(type, monthly);
-  if (typeof toast === 'function') toast(r.success ? ('已开' + type) : ('未成：' + r.reason));
+  if (typeof toast === 'function') toast(r.ordered ? r.said : r.success ? ('已开' + type) : ('未成：' + r.reason));
   renderNeitangPanel();
   if (typeof renderTopBarVars === 'function') renderTopBarVars();
 }
 
 function _neitang_disableSpecial() {
   var r = NeitangEngine.Actions.disableSpecialTax();
-  if (typeof toast === 'function') toast(r.success ? '已罢' : ('未成：' + r.reason));
+  if (typeof toast === 'function') toast(r.ordered ? r.said : r.success ? '已罢' : ('未成：' + r.reason));
   renderNeitangPanel();
   if (typeof renderTopBarVars === 'function') renderTopBarVars();
 }
@@ -520,7 +520,7 @@ function _neitang_disableSpecial() {
 function _neitang_ceremony(type) {
   var typeLabels = { major:'封禅/万寿', middle:'千叟宴/大飨', minor:'郊祀/常礼' };
   var r = NeitangEngine.Actions.holdCeremony(type);
-  if (typeof toast === 'function') toast(r.success ? ('已举' + typeLabels[type]) : ('未成：' + r.reason));
+  if (typeof toast === 'function') toast(r.ordered ? r.said : r.success ? ('已举' + typeLabels[type]) : ('未成：' + r.reason));
   renderNeitangPanel();
   if (typeof renderTopBarVars === 'function') renderTopBarVars();
 }

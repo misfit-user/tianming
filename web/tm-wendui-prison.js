@@ -303,11 +303,15 @@
       _incTotalVisit(charName);
     }
 
+    // 裁判开着：开释是一道令，审、抚、用刑记成做过的事；人放没放、伤没伤，等推演判
+    var _PO = typeof TM !== 'undefined' && TM.PlayerOrders, _said = typeof document !== 'undefined' && document.getElementById('wd-prison-input');
+    var _ordered = _PO && actionKey !== 'chat' ? _PO.take({ act: 'prison.' + actionKey, label: action.label, set: ch.id || charName, deed: !action.clearImprisoned, text: (action.clearImprisoned ? '着将狱中' + charName + action.label : '亲临狱中，' + action.label + charName) + '。',
+      facts: [['谁', _PO.ref('char', ch)], ['怎么处置', action.label], ['当时说的', _said ? String(_said.value || '').trim() : '']] }) : null;
     // 硬效果·应用 state mutations
-    _applyEffects(action.effects, ch);
+    if (!_ordered) _applyEffects(action.effects, ch);
 
     // 状态变迁·赦免/释放清 _imprisoned (走 onDismissal release path)
-    if (action.clearImprisoned) {
+    if (action.clearImprisoned && !_ordered) {
       if (typeof global.AIChangeApplier !== 'undefined' && global.AIChangeApplier && typeof global.AIChangeApplier.onDismissal === 'function') {
         // 不真 dismiss·只触发 release path 清状态
         // 走 release regex 路径·避免重复清官职等副作用
@@ -364,7 +368,7 @@
     if (action.clearImprisoned) {
       setTimeout(function() {
         if (modal && typeof modal.remove === 'function') modal.remove();
-        if (typeof global.toast === 'function') global.toast(charName + ' 已' + action.label + '·出狱');
+        if (!_ordered && typeof global.toast === 'function') global.toast(charName + ' 已' + action.label + '·出狱');
       }, 1500);
     }
   }
@@ -372,6 +376,7 @@
   function _applyEffects(eff, ch) {
     var GM = global.GM;
     if (!GM) return;
+    if (typeof TM !== 'undefined' && TM.PlayerOrders && TM.PlayerOrders.on()) return; // 裁判开着，狱中受了什么由推演判
     // 民心走 MinxinLedger 总闸(2026-07-04 收口)·直写 trueIndex 会被 aggregateTrue 冲掉·value 镜像随之退役
     if (eff.minxin && typeof TM !== 'undefined' && TM.MinxinLedger && TM.MinxinLedger.recordAndApply) {
       try { TM.MinxinLedger.recordAndApply(GM, { sourceSystem: 'wendui-prison', kind: 'judicialFairness', delta: eff.minxin, reason: '狱案处置·朝野所感' }); } catch (_e) {}

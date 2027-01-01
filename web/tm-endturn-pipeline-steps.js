@@ -517,7 +517,7 @@
           if (ea && ea.appointments && ea.appointments.length) applyEdictActions(ea); // 官制树点的任命，按编号
         }
         var _skipTyrantNonSov = !!(typeof TM !== 'undefined' && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.shouldSkipSovereignOnly === 'function' && TM.PerspectiveInfer.shouldSkipSovereignOnly(typeof GM !== 'undefined' ? GM : null, 'tyrant_activity'));
-        if (!_skipTyrantNonSov && !ctx.input._agentTyrantActivitiesApplied && typeof TyrantActivitySystem !== 'undefined' && TyrantActivitySystem && TyrantActivitySystem.applyEffects) {
+        if (!_referee && !_skipTyrantNonSov && !ctx.input._agentTyrantActivitiesApplied && typeof TyrantActivitySystem !== 'undefined' && TyrantActivitySystem && TyrantActivitySystem.applyEffects) {
           var ta = ctx.input.tyrantActivities || (typeof GM !== 'undefined' ? GM._turnTyrantActivities : null) || [];
           if (ta.length > 0) {
             ctx.results.tyrantResult = TyrantActivitySystem.applyEffects(ta);

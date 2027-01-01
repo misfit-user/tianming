@@ -363,6 +363,9 @@
     var strat = COUNTER_STRATEGIES[strategyId];
     if (!strat) return { ok: false, reason: '未知策略' };
     var draft=_draftInstitutionalCounter(G,strategyId,opts);if(draft)return Object.assign({strategyId:strategyId},draft);
+    var PO=global.TM&&global.TM.PlayerOrders,pm=G.huangquan&&G.huangquan.powerMinister;
+    var ordered=PO&&PO.take({act:'power.'+strategyId,label:'应对权臣',set:strategyId,text:strat.name+(pm&&pm.name?'，以制'+pm.name:'')+'。',facts:[['办法',strat.name],['大意',strat.description],['对付谁',pm&&pm.name?PO.person(pm.name):'']]});
+    if(ordered)return Object.assign({strategyId:strategyId},ordered);
     // 扣成本
     if (strat.cost) {
       Object.keys(strat.cost).forEach(function(k) {

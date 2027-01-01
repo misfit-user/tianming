@@ -1329,7 +1329,7 @@
       var to = (inp && inp.value) || '';
       var res = MarchSystem.orderMarch((army && (army.id || army.name)) || armyRef, to);
       if (res && res.ok) {
-        if (typeof toast === 'function') toast('军令已发：' + aName + ' 移防 ' + to + '（约 ' + ((res.order && res.order.totalTurns) || '?') + ' 回合）');
+        if (!res.ordered && typeof toast === 'function') toast('军令已发：' + aName + ' 移防 ' + to + '（约 ' + ((res.order && res.order.totalTurns) || '?') + ' 回合）');
         wrap.remove();
         try { if (typeof renderLeftPanel === 'function') renderLeftPanel(); } catch(_) {}
       } else {

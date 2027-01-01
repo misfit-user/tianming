@@ -134,6 +134,12 @@ function _confirmAbdication(heirId) {
     return false;
   }
   if (!confirm('\u786E\u5B9A\u5C06\u5E1D\u4F4D\u7985\u8BA9\u7ED9' + heir.name + '\uFF1F\u6B64\u4E3E\u4E0D\u53EF\u64A4\u56DE\u3002')) return false;
+  // 裁判开着，只下令：禅让成不成、几时行礼，等推演落账；落了账，玩家接着扮的人才跟着换
+  var _PO = typeof TM !== 'undefined' && TM.PlayerOrders;
+  if (_PO && _PO.take({ act: 'throne.abdicate', label: '禅让', set: '', text: '禅位于' + heir.name + '。', facts: [['让给谁', _PO.ref('char', heir)], ['谁让', _PO.ref('char', pc)]] })) {
+    document.querySelectorAll('.modal-bg').forEach(function(m){ m.remove(); });
+    return true;
+  }
   var succession = (typeof TM !== 'undefined' && TM.Succession && typeof TM.Succession.transferPlayerControl === 'function')
     ? TM.Succession.transferPlayerControl({ from: pc, to: heir, reason: 'abdication' })
     : { ok: false, reason: 'succession-provider-missing' };

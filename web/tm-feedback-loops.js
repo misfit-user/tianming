@@ -177,6 +177,10 @@
     var tax = Number(taxEl.value) / 100;
     var corvee = Number(corveeEl.value);
     var relief = reliefEl.value.split(',').map(function(s){return s.trim();}).filter(Boolean);
+    function shut() { document.querySelectorAll('div[style*="z-index:19020"]').forEach(function(o){o.remove();}); }
+    var PO = global.TM && global.TM.PlayerOrders;
+    if (PO && PO.take({ act: 'policy.年度赋役', label: '年度赋役', set: '', text: '本年田赋' + (tax === 0 ? '照旧' : (tax > 0 ? '加' : '减') + Math.abs(Math.round(tax * 100)) + '%') + '，徭役 ' + corvee + ' 个月' + (relief.length ? '，蠲免' + relief.join('、') : '') + '。',
+      facts: [['田赋增减', Math.round(tax * 100) + '%'], ['徭役几个月', corvee], ['蠲免哪里', relief]] })) { shut(); return; }
     // 应用
     if (!G.fiscalConfig) G.fiscalConfig = {};
     G.fiscalConfig.annualFuyi = { taxRateAdjust: tax, corveeMonths: corvee, reliefExempt: relief, approvedTurn: G.turn };

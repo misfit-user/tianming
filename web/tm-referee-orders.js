@@ -87,6 +87,22 @@
     return out;
   }
 
+  /** 按钮下的令：令文之外，把点的时候选的要项连编号一起摆出来。不是按钮下的返回 null */
+  function pressed(t) {
+    var PO = TM.PlayerOrders, o = t && t.playerOrder;
+    if (!o || !PO) return null;
+    return { title: str(o.label) + '：' + clip(t.content, 30), note: '玩家点按钮下的令。令只是下了，账上还没有动：办不办得成、落多少、谁怎么应，都由你定并落账。必办。',
+      materials: ['【点的时候选的，照编号认】\n' + PO.lines(t).map(function(x) { return '· ' + x; }).join('\n') + (o.by && str(o.by.name) ? '\n· 谁下的：' + str(o.by.name) + (str(o.by.id) ? '〔char:' + str(o.by.id) + '〕' : '') : '')] };
+  }
+  /** 平日里的事：程序记下了发生过什么，没有替人加减忠心、威望；归成一件 */
+  function notes(g) {
+    var list = arr(g && g.dayNotes), PO = TM.PlayerOrders;
+    if (!list.length || !PO) return null;
+    var t = '平日里的事（' + list.length + ' 桩）';
+    return { kind: 'order', from: '令', known: true, priority: true, isOrder: false, score: 930, title: t, publicTitle: t, publicBasis: { kind: 'order', ref: 'order:daily', label: '玩家行止' },
+      note: '这一段玩家当面做过、或平日里碰上的。程序没有替人加减忠心、交情、威望：谁因此有了动静就落账，没有就一句话结案。', keys: ['order:daily'], orders: [], materials: list.map(function(n) { return '· ' + PO.noteLine(n); }) };
+  }
+
   // ─── 案头攒着的 ───
   // 待议的题目有些还带着内部的英文词条，译法用廷议那边现成的
   function zh(text) {
@@ -138,7 +154,7 @@
     if (!t) return null;
     // 上回逐项交代过的，各项办得怎样都带着：办成的不必再办
     var last = arr(t.outcomes).filter(function(o) { return o && o.source === 'referee' && arr(o.clauses).length; }).slice(-1)[0], SAY = { completed: '已办', partial: '部分落实', failed: '未办成', executing: '还在办' };
-    return { id: str(t.id), text: str(t.content), since: Number(t.turn) || 0, said: str(t.feedback),
+    return { id: str(t.id), text: str(t.content), since: Number(t.turn) || 0, said: str(t.feedback), pressed: pressed(t),
       items: arr(last && last.clauses).map(function(x) { return '· 〔' + (SAY[x.status] || str(x.status)) + '〕' + str(x.content) + (str(x.feedback) ? '：' + str(x.feedback) : ''); }) };
   }
 
@@ -197,6 +213,7 @@
       var done = it.status === 'closed' && it.result === '已办', part = it.status === 'closed' && it.result === '部分落实', failed = it.status === 'failed';
       if (!done && !part && !failed) return;
       arr(asm.dossiers && asm.dossiers[it.id] && asm.dossiers[it.id].keys).forEach(function(key) {
+        if (str(key) === 'order:daily') { g.dayNotes = []; n++; return; } // arch-ok 平日里的事判过了就清，没判完的留着下回再摆
         var m = /^(npcCommitment|currentIssue):(.+)$/.exec(str(key));
         if (m && m[1] === 'npcCommitment' && IO) {
           var c = IO.all(g).filter(function(x) { return str(x.c.id) === m[2]; })[0];
@@ -217,5 +234,5 @@
     });
     return n;
   }
-  Referee.Orders = { settleDesk: settleDesk, LABEL: LABEL, label: label, rows: rows, desk: desk, oldOrder: oldOrder, zh: zh, standing: standing, settle: settle };
+  Referee.Orders = { pressed: pressed, notes: notes, settleDesk: settleDesk, LABEL: LABEL, label: label, rows: rows, desk: desk, oldOrder: oldOrder, zh: zh, standing: standing, settle: settle };
 })(typeof window !== 'undefined' ? window : globalThis);

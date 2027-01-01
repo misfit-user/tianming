@@ -98,6 +98,7 @@
   function notes(g) {
     var list = arr(g && g.dayNotes), PO = TM.PlayerOrders;
     if (!list.length || !PO) return null;
+    list.forEach(function(n) { n.shown = true; }); // 摆给裁判看过的，判完才清；朝会开在推演当中时新记的留给下回
     var t = '平日里的事（' + list.length + ' 桩）';
     return { kind: 'order', from: '令', known: true, priority: true, isOrder: false, score: 930, title: t, publicTitle: t, publicBasis: { kind: 'order', ref: 'order:daily', label: '玩家行止' },
       note: '这一段玩家当面做过、或平日里碰上的。程序没有替人加减忠心、交情、威望：谁因此有了动静就落账，没有就一句话结案。', keys: ['order:daily'], orders: [], materials: list.map(function(n) { return '· ' + PO.noteLine(n); }) };
@@ -213,7 +214,7 @@
       var done = it.status === 'closed' && it.result === '已办', part = it.status === 'closed' && it.result === '部分落实', failed = it.status === 'failed';
       if (!done && !part && !failed) return;
       arr(asm.dossiers && asm.dossiers[it.id] && asm.dossiers[it.id].keys).forEach(function(key) {
-        if (str(key) === 'order:daily') { g.dayNotes = []; n++; return; } // arch-ok 平日里的事判过了就清，没判完的留着下回再摆
+        if (str(key) === 'order:daily') { g.dayNotes = arr(g.dayNotes).filter(function(x) { return !x.shown; }); n++; return; } // arch-ok 平日里的事判过了就清，没判完的留着下回再摆
         var m = /^(npcCommitment|currentIssue):(.+)$/.exec(str(key));
         if (m && m[1] === 'npcCommitment' && IO) {
           var c = IO.all(g).filter(function(x) { return str(x.c.id) === m[2]; })[0];

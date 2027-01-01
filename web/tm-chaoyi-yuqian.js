@@ -175,7 +175,8 @@ function _yq2_triggerExcludedFeelings() {
     var ch = findCharByName(nm);
     if (!ch) return;
     // 每次被排除 -3 loyalty (轻)
-    if (typeof adjustCharacterLoyalty === 'function') {
+    if (typeof TM !== 'undefined' && !!TM.PlayerOrders && TM.PlayerOrders.held(nm + '没有被召进御前密议：' + (CY._yq2.topic || '').slice(0, 15) + '。', [['谁', TM.PlayerOrders.person(nm)]])) { /* 裁判开着，他怎么想由推演判 */ }
+    else if (typeof adjustCharacterLoyalty === 'function') {
       adjustCharacterLoyalty(ch, -3, '\u5FA1\u524D\u5BC6\u8BAE\u672A\u88AB\u53EC\u5165\uFF1A' + (CY._yq2.topic || '').slice(0, 15), { source:'yuqian-excluded' });
     } else {
       var oldL = (typeof ch.loyalty === 'number' && isFinite(ch.loyalty)) ? ch.loyalty : 50;
@@ -632,6 +633,7 @@ async function _yq2_evaluateLeak() {
   addCYBubble('内侍', '（密议既散。' + (CY._yq2.record === 'secret' ? '不录起居注。' : '已录入起居注。') + ' 泄密风险：' + riskLevel + '。）', true);
   CY._yq2.leakRisk = avgRisk;
 
+  if (typeof TM !== 'undefined' && !!TM.PlayerOrders && TM.PlayerOrders.held('御前密议「' + CY._yq2.topic + '」' + (CY._yq2.record === 'secret' ? '，不录起居注' : '') + '。泄没泄出去、谁泄的，由推演判。', [['与会的', advisors.map(TM.PlayerOrders.person)]])) return _yq2_finalEnd(); // 裁判开着，程序不掷骰，也不另问一个模型
   var actuallyLeaks = Math.random() < (leakProb * 0.4); // 实际泄密概率较低
   if (actuallyLeaks && P.ai && P.ai.key) {
     // AI 决定谁泄密、怎么泄

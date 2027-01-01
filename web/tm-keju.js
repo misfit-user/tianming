@@ -326,7 +326,7 @@ function startKejuByMethod(method, opts) {
     if (key === 'huangwei') _adjustHuangwei(actualDelta, reason);
     else if (key === 'huangquan') _adjustHuangquan(actualDelta, reason);
     else if (key === 'minxin') _adjustMinxin(actualDelta, reason);
-    else if (key === 'partyInfluence' && opts.opposingParties) {
+    else if (key === 'partyInfluence' && opts.opposingParties && !_kejuHeld('')) {
       opts.opposingParties.forEach(function(pn){
         var p = (GM.parties||[]).find(function(pp){ return pp.name === pn; });
         if (p) p.influence = Math.max(0, (p.influence||0) + actualDelta);

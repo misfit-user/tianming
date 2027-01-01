@@ -740,6 +740,9 @@ function _ty3_normalizePartyNames(list) {
 
 // 清誉账（reputationBalance）：此前全项目只初始化为 0 无任何写者·却一直被喂进 prompt/UI 当「清名/恶名」。
 // 写者=廷议政策胜负/弹劾定罪；消费=弹劾判级(清流难扳)+公推票权；每回合 _updatePartyState 侧向 0 缓归。
+// 裁判开着，廷议上的事只记下来：党派消长、名望恩眷、皇威皇权怎么变，由推演判（tm-player-orders.js）。照旧时返回 false
+function _ty3_held(text, facts) { return typeof TM !== 'undefined' && !!TM.PlayerOrders && TM.PlayerOrders.held(text, facts); }
+function _ty3_who(name) { return TM.PlayerOrders ? TM.PlayerOrders.person(name) : name; }
 function _ty3_bumpPartyReputation(ps, delta) {
   if (!ps || typeof ps !== 'object') return;
   var d = Math.max(-4, Math.min(4, Number(delta) || 0));
@@ -749,6 +752,7 @@ function _ty3_bumpPartyReputation(ps, delta) {
 }
 
 function _ty3_applyPolicyPartyResult(sourceParty, opposingParties, grade, mode, blockerParty) {
+  if (_ty3_held('')) return { sourceWin: 0, sourceLose: 0, opposingWin: 0, opposingLose: 0 };
   var sanction = _ty3_policySanctionByGrade(grade);
   var source = sourceParty ? _ty3_getPartyStateWritable(sourceParty) : null;
   var opposers = _ty3_normalizePartyNames(opposingParties);
@@ -1530,9 +1534,10 @@ function _ty3_paDoHold(topic, meta) {
   if (!GM._ccHeldItems) GM._ccHeldItems = [];
   GM._ccHeldItems.push(_ty3_makeHeldItem(topic, '\u8bae\u524d\u7559\u4e2d', { meta: meta || null }));
   // 皇权 -1
-  _ty3_adjustHuangquan(-1, '\u8bae\u524d\u7559\u4e2d\u524a\u5f31\u7687\u6743', 'tinyi-held-item');
+  var _held = _ty3_held('议题「' + topic + '」议前留中' + (meta && meta.proposer ? '，是' + meta.proposer + '提的' : '') + '。');
+  if (!_held) _ty3_adjustHuangquan(-1, '\u8bae\u524d\u7559\u4e2d\u524a\u5f31\u7687\u6743', 'tinyi-held-item');
   // Proposer prestige penalty when metadata is present.
-  if (meta && meta.proposer) {
+  if (!_held && meta && meta.proposer) {
     var ch = (typeof findCharByName === 'function') ? findCharByName(meta.proposer) : null;
     if (ch) ch.prestige = Math.max(0, (ch.prestige||50) - 2);
   }
@@ -1546,7 +1551,8 @@ function _ty3_paDoPrivate(topic, meta) {
   // 私决：转御前·携带议题
   if (typeof addEB === 'function') addEB('议前', '私决御前·' + topic);
   // 皇威 +1（收口走写口·未注册源走 _default 封顶）
-  if (typeof AuthorityEngines !== 'undefined' && AuthorityEngines.adjustHuangwei) AuthorityEngines.adjustHuangwei('privateDecision', 1, '私决御前·乾纲独断');
+  if (_ty3_held('议题「' + topic + '」不下廷议，转到御前私决。')) { /* 裁判开着，由推演判 */ }
+  else if (typeof AuthorityEngines !== 'undefined' && AuthorityEngines.adjustHuangwei) AuthorityEngines.adjustHuangwei('privateDecision', 1, '私决御前·乾纲独断');
   else if (GM.huangwei && typeof GM.huangwei.index === 'number') GM.huangwei.index = Math.min(100, GM.huangwei.index + 1); // 沙箱回退
   else if (GM.vars && GM.vars['皇威'] && typeof GM.vars['皇威'].value === 'number') GM.vars['皇威'].value = Math.min(100, GM.vars['皇威'].value + 1);
   // Topic handling note.
@@ -1566,7 +1572,7 @@ function _ty3_paDoSmall(topic, meta) {
   if (typeof addEB === 'function') addEB('议前', '小议·' + topic);
   // Party strife bookkeeping for Tinyi state and UI summaries.
   var _oldStrife = (typeof GM.partyStrife === 'number') ? GM.partyStrife : 50;
-  if (typeof GM.partyStrife === 'number') GM.partyStrife = Math.max(0, GM.partyStrife - 3);
+  if (!_ty3_held('') && typeof GM.partyStrife === 'number') GM.partyStrife = Math.max(0, GM.partyStrife - 3);
   // 注入预填
   window._ty3_smallTopic = topic;
   window._ty3_smallMeta = meta;
@@ -1635,6 +1641,7 @@ function _ty3_readHuangquan() {
 }
 
 function _ty3_adjustHuangquan(delta, reason, source) {
+  if (_ty3_held(reason ? '廷议：' + reason + '。' : '')) return { ok: false, held: true };
   if (typeof AuthorityEngines !== 'undefined' && AuthorityEngines.adjustHuangquan) {
     return AuthorityEngines.adjustHuangquan(source || 'tinyi-v3', delta, reason || '\u5ef7\u8bae\u7275\u52a8\u7687\u6743');
   }
@@ -1669,6 +1676,7 @@ function _ty3_applyArchonGrade(grade, opts) {
   var proposerParty = opts.proposerParty || '';
   var opposingNames = opts.opposingParties || [];
   if (typeof opposingNames === 'string') opposingNames = [opposingNames];
+  if (_ty3_held('廷议' + (opts.topic ? '「' + opts.topic + '」' : '') + '裁决了，主张的是' + (proposerParty || '无党的人') + (opposingNames.length ? '，反对的是' + opposingNames.join('、') : '') + '。')) return notes;
 
   // 鍚勬。鏁堟灉
   if (grade === 'S') {
@@ -1752,8 +1760,9 @@ function _ty3_dgPick(choice) {
   if (choice === 'force') {
     _ty3_adjustHuangquan(-8, '\u786c\u63a8\u8bcf\u4ee4\u6298\u635f\u7687\u6743', 'tinyi-force-choice');
     var _oldS = (typeof GM.partyStrife === 'number') ? GM.partyStrife : 50;
-    if (typeof GM.partyStrife === 'number') GM.partyStrife = Math.min(100, GM.partyStrife + 5);
-    if (typeof toast === 'function') toast('硬推·皇权-8·' + _ty3_strifeChange(_oldS, GM.partyStrife));
+    var _heldD = _ty3_held('众议汹汹，陛下硬推诏命。');
+    if (!_heldD && typeof GM.partyStrife === 'number') GM.partyStrife = Math.min(100, GM.partyStrife + 5);
+    if (typeof toast === 'function') toast(_heldD ? '硬推诏命' : '硬推·皇权-8·' + _ty3_strifeChange(_oldS, GM.partyStrife));
   } else if (choice === 'yield') {
     var topic = (CY._ty2 && CY._ty2.topic) || (CY._ty3 && CY._ty3.topic) || '';
     if (topic) {
@@ -1927,13 +1936,13 @@ function _ty3_renderRegaliaList() {
           } else {
             if (meta.accuser) {
               var accCh = (typeof findCharByName === 'function') ? findCharByName(meta.accuser) : null;
-              if (accCh) {
+              if (accCh && !_ty3_held(meta.accuser + '的弹章被驳回，弹的是' + meta.accused + '。', [['谁弹的', _ty3_who(meta.accuser)], ['弹谁', _ty3_who(meta.accused)]])) {
                 accCh.prestige = Math.max(0, (accCh.prestige || 50) - 5);
                 if (typeof addCYBubble === 'function') addCYBubble('内侍', '〔 弹章驳回·' + meta.accuser + ' 名声受损 〕', true);
               }
             }
             var accCh2 = (typeof findCharByName === 'function') ? findCharByName(meta.accused) : null;
-            if (accCh2) accCh2.prestige = Math.min(100, (accCh2.prestige || 50) + 3);
+            if (accCh2 && !_ty3_held('')) accCh2.prestige = Math.min(100, (accCh2.prestige || 50) + 3);
             if (accuMemo) { accuMemo.status = 'rejected'; accuMemo.reply = 'accusation rejected'; }
           }
         }
@@ -2636,12 +2645,13 @@ function _ty3_checkConsensusEvent() {
     // 70%+ 倾向支持·触发和衷共济·朝堂渐和(党争-5)
     if (typeof addCYBubble === 'function') addCYBubble('内侍', '★ 朝野同心·百官多附议·此为「和衷共济」之兆。', true);
     var _hsOld = (typeof GM.partyStrife === 'number') ? GM.partyStrife : 50;
-    if (typeof GM.partyStrife === 'number') GM.partyStrife = Math.max(0, GM.partyStrife - 5);
+    var _heldC = _ty3_held('廷议上百官大多附议，有和衷共济的意思。');
+    if (!_heldC && typeof GM.partyStrife === 'number') GM.partyStrife = Math.max(0, GM.partyStrife - 5);
     var _hsText = _ty3_strifeChange(_hsOld, GM.partyStrife);
     if (typeof toast === 'function') toast('和衷共济·' + _hsText);
     if (typeof addEB === 'function') addEB('廷议', '朝野同心·和衷共济·' + _hsText);
     // 主奏党 cohesion +3
-    if (CY._ty3 && CY._ty3.proposerParty) {
+    if (!_heldC && CY._ty3 && CY._ty3.proposerParty) {
       var pp = _ty3_getPartyObj(CY._ty3.proposerParty);
       if (pp) pp.cohesion = Math.min(100, (parseInt(pp.cohesion,10)||50) + 3);
     }

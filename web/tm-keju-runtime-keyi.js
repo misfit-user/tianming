@@ -830,6 +830,8 @@ function _keyiConfirmStart(method) {
   // NPC 记忆+人际影响
   _keyiMemoryEffects(method);
 
+  // 裁判开着：除了开科（考程按日子走），别的议题准了就是一道令，改制、授官、禁书院、开恩科都由推演判
+  if (_kejuHeld('') && ((_keyiGetActiveProposal() || {}).topicType || 'kaike') !== 'kaike') { _keyiGetActiveProposal().resolved = true; closeKeyi(); return; }
   // v7.1·B3·按 topicType 调对应 callback (kaike 仍走 startKejuByMethod 现 paradigm)
   var pending = _keyiGetActiveProposal();
   var topicType = (pending && pending.topicType) || 'kaike';
@@ -867,6 +869,16 @@ function _keyiConfirmStart(method) {
   closeKeyi();
 }
 
+// 裁判开着，科举里的事只记下来：人心、党势、吏治怎么变，授什么官，由推演判（tm-player-orders.js）。照旧时返回 false
+function _kejuHeld(text, facts) { return typeof TM !== 'undefined' && !!TM.PlayerOrders && TM.PlayerOrders.held(text, facts); }
+/** 科议定了：裁判开着时立成一道带要项的令 */
+function _keyiOrder(pending, topicType, subject, methodLabel) {
+  var PO = TM.PlayerOrders, data = pending && pending.topicData, bd = KEYI_STATE._breakdown || {}, exam = P.keju && P.keju.currentExam;
+  PO.issue({ act: 'keju.' + topicType, label: '科议裁决', category: '科议·' + methodLabel, set: pending && pending.proposalId || topicType, quiet: true, text: '科议决议：' + methodLabel + '·' + subject, facts: [
+    ['议题', subject], ['怎么定的', methodLabel], ['众议', '支持 ' + (bd.support || 0) + '、反对 ' + (bd.oppose || 0) + '、观望 ' + (bd.abstain || 0)], ['反对的', (KEYI_STATE._opposingMinisters || []).map(PO.person)],
+    ['议的内容', data ? JSON.stringify(data).slice(0, 2000) : ''], ['科举的章程记在哪里', topicType === 'reform' ? '_kejuParadigm' : ''],
+    ['这一科的进士', topicType === 'allocation' && exam ? (exam.dianshiResults || []).slice(0, 20).map(function(g) { return g.name + '（第 ' + g.rank + ' 名）'; }) : ''] ] });
+}
 /** 科议结果持久化（参照 _persistCourtRecord 格式） */
 function _keyiPersistToCourtRecords(method) {
   if (!GM._courtRecords) GM._courtRecords = [];
@@ -936,7 +948,8 @@ function _keyiPersistToCourtRecords(method) {
 
   // 并入 _edictTracker 让 AI 下回合 edict_feedback 报告执行
   if (!GM._edictTracker) GM._edictTracker = [];
-  GM._edictTracker.push({
+  if (_kejuHeld('') && topicTypeForRec !== 'kaike') _keyiOrder(pendingForTopic, topicTypeForRec, topicSubject, methodLabel);
+  else GM._edictTracker.push({
     id: 'keyi_' + GM.turn + '_' + method,
     content: '\u79D1\u8BAE\u51B3\u8BAE\uFF1A' + methodLabel + '\u00B7' + topicSubject,
     category: '\u79D1\u8BAE\u00B7' + methodLabel,
@@ -1482,8 +1495,10 @@ function _kejuAssignConfirm(candidateIdx, postIdx) {
   var vp = window._kejuVacantPosts ? window._kejuVacantPosts[postIdx] : null;
   if (!candidate || !vp) return;
 
+  var ordered = _kejuHeld('') && !!TM.PlayerOrders.issue({ act: 'keju.assign', label: '进士授官', category: '人事', set: candidate.name, text: '着授' + candidate.name + '为' + vp.fullName + '。',
+    facts: [['谁', TM.PlayerOrders.person(candidate.name)], ['什么官', vp.fullName], ['官属哪里', vp.dept], ['科名', '第 ' + candidate.rank + ' 名']] });
   // 在officeTree中找到对应职位并任命
-  (function walk(nodes) {
+  if (!ordered) (function walk(nodes) {
     nodes.forEach(function(n) {
       if (n.name === vp.dept && n.positions) {
         n.positions.forEach(function(p) {
@@ -1548,7 +1563,7 @@ function finishKeju() {
   var stats = exam.statistics || {};
 
   // 1. 阶层比例→阶层满意度影响
-  if (stats.classRatio && GM.classes) {
+  if (stats.classRatio && GM.classes && !_kejuHeld('科举放榜：' + (exam.statistics && exam.statistics.quality || '') + '，取 ' + results.length + ' 人，出身 ' + Object.keys(stats.classRatio).map(function(k) { return k + ' ' + Math.round((stats.classRatio[k] || 0) * 100) + '%'; }).join('、') + '。', [['主考', exam.chiefExaminer ? TM.PlayerOrders.person(exam.chiefExaminer) : '']])) {
     GM.classes.forEach(function(cls) {
       var clsName = cls.name;
       // 士族考生多→士族满意，寒门考生多→寒门满意
@@ -1609,7 +1624,7 @@ function finishKeju() {
 //   ② 守恒上行人口流：寒门登科者按占比估算，自耕→士绅人口格子守恒迁移（best-effort·仅当两格子已存在·不创建·无则 no-op）。
 //   纯增量·朝代中立（读阶层名/占比·不写死专名）·失败静默兜底。
 function _kejuMobilityFlow(exam, stats, results) {
-  if (typeof GM === 'undefined' || !GM || !Array.isArray(GM.classes)) return;
+  if (typeof GM === 'undefined' || !GM || !Array.isArray(GM.classes) || _kejuHeld('')) return;
   function _cl(x, lo, hi) { x = Number(x); if (!isFinite(x)) x = 0; return x < lo ? lo : (x > hi ? hi : x); }
   function _r2(x) { return Math.round(Number(x) * 100) / 100; }
   var ratio = (stats && stats.classRatio) || {};
@@ -1960,6 +1975,7 @@ async function _aiGenerateFullCharacter(candidate, rankKey) {
 /** G1·未纳入进士填入 officeTree 空缺 */
 function _kejuAllocateGradsToOffices(unsavedGrads) {
   if (!unsavedGrads || !unsavedGrads.length || !GM.officeTree) return;
+  if (_kejuHeld('新进士 ' + unsavedGrads.length + ' 人还没有授官：' + unsavedGrads.slice(0, 20).map(function(g) { return g.name; }).join('、') + '。')) return; // 裁判开着：填不填地方的缺由推演判
   var targetTitles = ['\u77E5\u53BF', '\u4E3B\u7C3F', '\u53BF\u4E1E', '\u6559\u8C15', '\u63A8\u5B98', '\u4E3B\u7C3F', '\u5178\u53F2'];
   var vacancies = [];
   function walk(nodes) {
@@ -1992,7 +2008,7 @@ function _kejuAllocateGradsToOffices(unsavedGrads) {
 
 /** G2·阶层+党派+吏治影响 */
 function _kejuAggregateGradsEffect(allGrads, exam) {
-  if (!allGrads || !allGrads.length) return;
+  if (!allGrads || !allGrads.length || _kejuHeld('')) return; // 裁判开着：各阶层、主考那一党、吏治怎么变由推演判
   var total = allGrads.length;
 
   // 阶层

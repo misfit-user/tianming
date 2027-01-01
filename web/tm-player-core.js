@@ -1952,6 +1952,9 @@ function openGaiyuanModal(){
     var ey=parseInt((_$("gy-year")||{}).value)||y;
     var em=parseInt((_$("gy-month")||{}).value)||mo;
     var ed=parseInt((_$("gy-day")||{}).value)||day;
+    // 裁判开着：改元也是一道令，年号表由推演改
+    if (typeof TM !== 'undefined' && TM.PlayerOrders && TM.PlayerOrders.take({ act: 'era.change', label: '改元', category: '政令', set: '', text: '着改元「' + name + '」，自' + ey + '年' + em + '月' + ed + '日起。',
+      facts: [['新年号', name], ['哪年哪月哪日起', ey + '-' + em + '-' + ed], ['现在的年号', cur], ['年号记在哪里', 'eraName 和 eraNames（一条是 name、startYear、startMonth、startDay）']] })) { closeGenericModal(); return; }
     if(!GM.eraNames)GM.eraNames=[];
     GM.eraNames.push({name:name,startYear:ey,startMonth:em,startDay:ed});
     GM.eraName=name;

@@ -273,7 +273,7 @@
     arr(game && game._edictTracker).forEach(function(et) {
       if (!et || et.status === 'completed' || et.status === 'revoked' || et.status === 'cancelled') return;
       if (et.turn != null && Number(et.turn) === turn && str(et.content)) {
-        var already = rows.some(function(r) { return arr(r.edicts).indexOf(str(et.id)) >= 0 || r.materials.some(function(m) { return m.indexOf(str(et.content)) >= 0; }); });
+        var already = rows.some(function(r) { return arr(r.edicts).indexOf(str(et.id)) >= 0 || !et.playerOrder && r.materials.some(function(m) { return m.indexOf(str(et.content)) >= 0; }); });
         if (!already) {
           var eKey = 'edict:' + str(et.id || et.title);
           var pressed = Referee.Orders.pressed(et); // 按钮下的令：要项带着编号（tm-player-orders.js）

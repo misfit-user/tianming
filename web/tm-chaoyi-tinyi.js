@@ -1375,7 +1375,7 @@ async function _ty2_decide(mode) {
 
   // Patch 3·partyStrife update·v3 phase7 同等
   try {
-    if (mode !== 'defer' && typeof GM.partyStrife === 'number') {
+    if (mode !== 'defer' && typeof GM.partyStrife === 'number' && !(typeof TM !== 'undefined' && !!TM.PlayerOrders && TM.PlayerOrders.held(''))) {
       // v2 outcome → partyStrife delta (按 v3 paradigm·majority -1·override +2·mediation +1)
       var _strifeDelta = { 'majority': -1, 'override': +2, 'mediation': +1 }[mode] || 0;
       GM.partyStrife = Math.max(0, Math.min(100, GM.partyStrife + _strifeDelta));
@@ -1416,8 +1416,10 @@ async function _ty2_afterOverride(groups, direction) {
         if (!r || !r.name) return;
         var ch = findCharByName(r.name);
         if (!ch) return;
+        var _held = typeof TM !== 'undefined' && !!TM.PlayerOrders && TM.PlayerOrders.held(r.name + '在廷议「' + CY._ty2.topic.slice(0, 20) + '」上被陛下逆着众议压下，' + (r.line || '心里不服') + '。', [['谁', TM.PlayerOrders.person(r.name)]]); // 裁判开着：请不请辞、结不结党由推演判，这里只记他当时的样子
         if (r.line) addCYBubble(r.name, '〔' + (r.type||'') + '〕' + escHtml(r.line), false);
-        if (r.type === 'resign') {
+        if (_held) { /* 见上 */ }
+        else if (r.type === 'resign') {
           if (typeof addEB === 'function') addEB('人事', r.name + '因廷议逆意而请辞');
           if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(ch, -15, '\u5EF7\u8BAE\u9006\u610F\u800C\u8BF7\u8F9E\uFF1A' + CY._ty2.topic, { source:'tinyi-minority-resign' });
           else ch.loyalty = Math.max(0, ((typeof ch.loyalty === 'number' && isFinite(ch.loyalty)) ? ch.loyalty : 50) - 15);

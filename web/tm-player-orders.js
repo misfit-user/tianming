@@ -106,6 +106,19 @@
     return back;
   }
   function noteLine(n) { return n.text + (arr(n.facts).length ? '（' + n.facts.map(function (f) { return str(f[0]) + '：' + show(f[1]); }).join('；') + '）' : ''); }
+  /** 朝会上用：朝散以前推演可能已经在跑（朔朝），所以只看是不是裁判模式。是就记一条，调用的地方照写定的数加减的那几行跳过 */
+  function held(text, facts) {
+    if (!world() || !mode()) return false;
+    if (str(text)) note(text, facts);
+    return true;
+  }
+  /** 廷议准了改币制、改央地财赋：下一道令，改不改得成由裁判判 */
+  function reform(t, approved) {
+    if (!mode()) return false;
+    var isMoney = t.reformType === 'currency', host = isMoney ? root.CurrencyEngine : root.CentralLocalEngine, plan = preset(host && host.REFORM_PRESETS, t.reformId);
+    if (approved) issue({ act: 'economy.reform', label: isMoney ? '改币制' : '改央地财赋', category: '财计', set: str(t.reformId), text: '廷议准了，着行「' + plan.name + '」。', facts: [['哪一项', plan.name], ['大意', plan.desc || plan.description]] });
+    return true;
+  }
   /** 推演以前收回；已经交给裁判的收不回 */
   function withdraw(id) {
     var G = world(), turn = Number(G && G.turn) || 1;
@@ -131,6 +144,11 @@
   function some(list) { return list.filter(Boolean); }
 
   // 每一行：名目、令文、要项；set 见 issue；also 是原来那个函数的调用方还要读的几格
+  function preset(all, id) { return (Array.isArray(all) ? all.find(function (x) { return x.id === id; }) : (all || {})[id]) || { name: str(id) }; }
+  function works(s, region) {
+    var c = s.cost || {};
+    return { label: '养山川', text: '着' + (region && region !== 'all' ? show(region) : '各处') + '行「' + s.name + '」。', set: s.name, facts: some([['哪一项', s.name], ['在哪里', region && region !== 'all' ? show(region) : '各处'], cost(c.money || 0), c.grain ? ['要用粮', c.grain] : null]) };
+  }
   var GATES = {
     'GuokuEngine.Actions': {
       extraTax: function (r) { return { label: '加派', text: '着加派' + pct(r) + '，有司照行。', facts: [['加几成', pct(r)]], set: '' }; },
@@ -185,6 +203,24 @@
       disableSpecialTax: function () { return { label: '开特别税', text: '着罢特别税。', facts: [['什么税', '罢']], set: '' }; },
       holdCeremony: function (t) { var s = { minor: ['常礼', 50000], middle: ['大飨', 150000], major: ['告天大典', 500000] }[t] || [t, 0]; return { label: '行大典', text: '着行' + s[0] + '，所费出内帑。', facts: some([['哪一等', s[0]], cost(s[1])]), set: str(t) }; }
     },
+    'HujiEngine': {
+      startLargeCorvee: function (id) {
+        var s = preset(root.HujiEngine.LARGE_CORVEE_PRESETS, id);
+        return { label: '兴大役', text: '着兴「' + s.name + '」之役。', set: '', facts: some([['哪一项', s.name], ['征多少丁', s.laborDemand], ['预计几年', s.duration]]) };
+      }
+    },
+    'HujiDeepFill': {
+      dispatchTroops: function (o) {
+        var b = (root.HujiDeepFill.MILITARY_BRANCHES || {})[o.branch] || {};
+        return { label: '调兵', text: '着自' + show(o.fromRegion) + '调' + str(b.name) + o.strength + '人往' + show(o.toRegion) + '。', set: show(o.fromRegion), facts: [['从哪里', show(o.fromRegion)], ['往哪里', show(o.toRegion)], ['什么兵', b.name || o.branch], ['多少人', o.strength]] };
+      }
+    },
+    'EnvCapacityEngine': {
+      enactPolicy: function (id, region) { var s = preset(root.EnvCapacityEngine.ENV_POLICIES, id); return works(s, region); }
+    },
+    'EnvRecoveryFill': {
+      enactRecovery: function (id, region) { var s = preset(root.EnvRecoveryFill.RECOVERY_POLICIES, id); return works(s, region); }
+    },
     'MarchSystem': {
       orderMarch: function (a, to) { var r = army(a); return !r.id || !show(to) ? null : { label: '调兵', text: '着' + r.name + '移防' + show(to) + '。', facts: [['哪一支', r], ['往哪里', show(to)]], set: r.id || r.name, category: '调兵' }; }
     },
@@ -198,6 +234,7 @@
   function at(path) { return !path ? root : path.split('.').reduce(function (o, k) { return o && o[k]; }, root); }
   // 加减人心、威望的写口：第一格是谁（威望类没有），第二格是缘由在第几个参数
   var HOLDS = { 'adjustCharacterLoyalty': [0, 2], 'OpinionSystem.addEventOpinion': [0, 3], 'AffinityMap.add': [0, 3], 'FaceSystem.changeFace': [0, 2],
+    'TM.ClassEngine.gateSatisfaction': [1, function (a) { return a[3] && a[3].reason; }],
     'AuthorityEngines.adjustHuangwei': [-1, 2], 'AuthorityEngines.adjustHuangquan': [-1, 2], 'AuthorityEngines.adjustMinxin': [-1, 2], '_adjAuthority': [-1, 2],
     'TM.MinxinLedger.recordAndApply': [-1, function (a) { return a[1] && a[1].reason; }] };
   function hold(path, args) {
@@ -236,7 +273,7 @@
     return put;
   }
 
-  TM.PlayerOrders = { mode: mode, on: on, holding: holding, seat: function () { seated = world(); }, note: note, noteLine: noteLine, take: take, issue: issue, withdraw: withdraw, lines: lines, mine: mine, install: install, GATES: GATES,
+  TM.PlayerOrders = { mode: mode, on: on, holding: holding, held: held, seat: function () { seated = world(); }, note: note, noteLine: noteLine, take: take, issue: issue, reform: reform, withdraw: withdraw, lines: lines, mine: mine, install: install, GATES: GATES,
     ref: ref, person: person, army: army, faction: faction, money: money };
   install();
   if (typeof module !== 'undefined' && module.exports) module.exports = TM.PlayerOrders;

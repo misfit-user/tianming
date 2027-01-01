@@ -1253,6 +1253,7 @@ function _cc3_writeNextItemEmperorIntent(action, extra, curItem) {
 function _cc3_writeNpcInteraction(name, mode, lastSpeaker, item, controversial) {
   if (!lastSpeaker || lastSpeaker === name) return;
   if (typeof AffinityMap === 'undefined' || !AffinityMap.add) return;
+  if (typeof TM !== 'undefined' && !!TM.PlayerOrders && TM.PlayerOrders.held('')) return; // 裁判开着：谁驳了谁，朝会记录里有，交情怎么变由推演判
 
   const intensity = (controversial >= 6) ? 3 : 2;
   const itemTitle = (item && item.title) || '议事';
@@ -2261,8 +2262,9 @@ function _cc3_writeActionToGM(action, item, extra, label) {
     const tgt = extra || item.target || item.presenter;
     if (tgt) {
       try { if (typeof NpcMemorySystem !== 'undefined' && NpcMemorySystem.remember) NpcMemorySystem.remember(tgt, '陛下当庭训诫·缘事「' + (item.title || '') + '」', '愤', 7, '陛下'); } catch (_) {}
-      try { if (typeof OpinionSystem !== 'undefined' && OpinionSystem.addEventOpinion) OpinionSystem.addEventOpinion(tgt, '玩家', -8, '常朝训诫'); } catch (_) {}
-      try {
+      const held = typeof TM !== 'undefined' && !!TM.PlayerOrders && TM.PlayerOrders.held('常朝当庭训诫' + tgt + '，缘事「' + (item.title || '') + '」。', [['谁', TM.PlayerOrders.person(tgt)]]); // 裁判开着，他怎么受由推演判
+      try { if (!held && typeof OpinionSystem !== 'undefined' && OpinionSystem.addEventOpinion) OpinionSystem.addEventOpinion(tgt, '玩家', -8, '常朝训诫'); } catch (_) {}
+      if (!held) try {
         const ch = (typeof findCharByName === 'function') ? findCharByName(tgt) : null;
         if (ch && typeof ch.loyalty === 'number') {
           if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(ch, -5, '\u5E38\u671D\u8BAD\u8BEB\uFF1A' + (item.title || ''), { source:'changchao-admonish' });
@@ -2277,8 +2279,9 @@ function _cc3_writeActionToGM(action, item, extra, label) {
     const tgt = extra || item.presenter;
     if (tgt) {
       try { if (typeof NpcMemorySystem !== 'undefined' && NpcMemorySystem.remember) NpcMemorySystem.remember(tgt, '陛下当庭嘉奖·缘事「' + (item.title || '') + '」', '喜', 7, '陛下'); } catch (_) {}
-      try { if (typeof OpinionSystem !== 'undefined' && OpinionSystem.addEventOpinion) OpinionSystem.addEventOpinion(tgt, '玩家', 8, '常朝嘉奖'); } catch (_) {}
-      try {
+      const held = typeof TM !== 'undefined' && !!TM.PlayerOrders && TM.PlayerOrders.held('常朝当庭嘉奖' + tgt + '，缘事「' + (item.title || '') + '」。', [['谁', TM.PlayerOrders.person(tgt)]]);
+      try { if (!held && typeof OpinionSystem !== 'undefined' && OpinionSystem.addEventOpinion) OpinionSystem.addEventOpinion(tgt, '玩家', 8, '常朝嘉奖'); } catch (_) {}
+      if (!held) try {
         const ch = (typeof findCharByName === 'function') ? findCharByName(tgt) : null;
         if (ch) {
           if (typeof ch.loyalty === 'number') {

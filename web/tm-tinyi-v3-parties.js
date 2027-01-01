@@ -99,6 +99,12 @@ function _ty3_partyDispose(partyName, reason) {
 function _ty3_phase12_onAccusationApproved(topic, accusedNames, accuser, topicMeta) {
   accusedNames = Array.isArray(accusedNames) ? accusedNames.filter(Boolean) : (accusedNames ? [accusedNames] : []);
   if (accusedNames.length === 0) return null;
+  // 裁判开着：准了弹劾就是下了一道令，定什么罪、罢不罢官、同党怎么动由推演判，也不照例生出一个新党
+  if (_ty3_held('')) {
+    TM.PlayerOrders.issue({ act: 'court.impeach', label: '准劾', category: '弹劾', set: accusedNames.join('、'), quiet: true, text: '廷议准了' + (accuser || '言官') + '劾' + accusedNames.join('、') + '：' + (topic || '') + '，着法司议罪。',
+      facts: [['劾谁', accusedNames.map(_ty3_who)], ['谁劾的', accuser ? _ty3_who(accuser) : '言官'], ['罪名', topicMeta && topicMeta.charges], ['交给哪里审', topicMeta && topicMeta.inquiryBody && topicMeta.inquiryBody.name]] });
+    return null;
+  }
   var verdictGrade = (topicMeta && topicMeta.verdictGrade) || 'B';
   var verdictLadder = (topicMeta && Array.isArray(topicMeta.consequenceLadder)) ? topicMeta.consequenceLadder.slice() : _ty3_impeachmentConsequenceLadder(verdictGrade);
   var sanctionByGrade = { S: 12, A: 10, B: 8, C: 6, D: 4 };
@@ -456,6 +462,8 @@ function _ty3_phase7_runFollowUpQueue() {
 }
 
 function _ty3_phase7_runReview() {
+  // 裁判开着：令办成几分有裁判的定案，程序不照进度数替它补一句「奉行不力」写进编年，也不照档位加减党势
+  if (_ty3_held('')) { if (GM.tinyi && Array.isArray(GM.tinyi.followUpQueue)) GM.tinyi.followUpQueue = []; return; }
   _ty3_phase7_runFollowUpQueue();
   if (!Array.isArray(GM._edictTracker)) return;
   var matured = GM._edictTracker.filter(function(e) {
@@ -1057,7 +1065,8 @@ function _ty3_recordPartyGoalOutcome(meta, status, ctx, seal) {
   meta = meta || {};
   if (meta.sourceType !== 'party_goal' && meta.from !== 'ty3-spawn-party-goal') return null;
   var partyName = meta.party || meta.proposerParty || (ctx && ctx.opts && ctx.opts.proposerParty) || (seal && seal.sourceParty) || '';
-  if (typeof TM !== 'undefined' && TM.PartyGoals && typeof TM.PartyGoals.resolveGoal === 'function') {
+  // 裁判开着：廷议准了不等于这一党的事办成了，只记议过；成没成由推演判
+  if (typeof TM !== 'undefined' && TM.PartyGoals && typeof TM.PartyGoals.resolveGoal === 'function' && !_ty3_held('')) {
     try {
       var resolved = TM.PartyGoals.resolveGoal(GM, partyName, meta.goalId || meta.goalText || meta.topic, {
         source: 'tinyi-party-goal',

@@ -2769,6 +2769,7 @@
   function onTinyiDecision(topicItem, decision) {
     if (!topicItem || !topicItem._economyReform) return;
     var approved = decision === 'approve';
+    if (global.TM && global.TM.PlayerOrders && global.TM.PlayerOrders.reform(topicItem, approved)) return; // 裁判开着：准了只是一道令
     if (topicItem.reformType === 'currency' && global.CurrencyEngine) {
       global.CurrencyEngine.applyReform(topicItem.reformId, { forceSuccess: approved });
     } else if (topicItem.reformType === 'central_local' && global.CentralLocalEngine) {

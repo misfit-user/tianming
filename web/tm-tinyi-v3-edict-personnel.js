@@ -140,17 +140,18 @@ function _ty3_phase5_pick(name, source) {
   var ch = (typeof findCharByName === 'function') ? findCharByName(name) : null;
   if (!ch) { if (typeof toast === 'function') toast('查无此人'); return; }
   // 应用奖励
-  ch.prestige = Math.min(100, (ch.prestige||50) + 3);
-  ch.favor = Math.min(100, (ch.favor||0) + 5);
-  if (ch.party) {
+  var _held = _ty3_held('陛下点' + name + '草诏' + ((CY._ty2&&CY._ty2.topic) ? '：' + CY._ty2.topic : '') + '。', [['谁', _ty3_who(name)]]);
+  if (!_held) ch.prestige = Math.min(100, (ch.prestige||50) + 3);
+  if (!_held) ch.favor = Math.min(100, (ch.favor||0) + 5);
+  if (!_held && ch.party) {
     var pp = _ty3_getPartyObj(ch.party);
     if (pp) pp.cohesion = Math.min(100, (parseInt(pp.cohesion,10)||50) + 3);
   }
   if (typeof addCYBubble === 'function') {
     var src = (source==='conventional') ? '惯例' : (source==='proposer') ? '主奏方' : (source==='s_free') ? 'S档钦定' : '钦定';
-    addCYBubble('皇帝', '——着' + name + '草诏。（' + src + '·名望+3·恩眷+5）', false);
+    addCYBubble('皇帝', '——着' + name + '草诏。（' + src + (_held ? '' : '·名望+3·恩眷+5') + '）', false);
   }
-  if (typeof toast === 'function') toast(name + ' 草诏·名望+3 恩眷+5');
+  if (typeof toast === 'function') toast(name + ' 草诏' + (_held ? '' : '·名望+3 恩眷+5'));
   if (typeof addEB === 'function') addEB('草诏', name + ' 草诏 · ' + ((CY._ty2&&CY._ty2.topic)||''));
   // NPC 记忆
   try {
@@ -451,6 +452,8 @@ function _ty3_phase3_qinDing(name, partyKey) {
   var pickedParty = ch.party || '';
   var contested = (biggestParty && biggestParty !== pickedParty && biggestInfl >= 60);
   var hqDelta = contested ? -3 : -1;
+  var _held = _ty3_held('廷推时陛下直接点了' + name + (contested ? '，没用势大的' + biggestParty + '所推的人' : '') + '。', [['谁', _ty3_who(name)]]);
+  if (!_held) {
   _ty3_adjustHuangquan(hqDelta, contested ? '\u94a6\u70b9\u4eba\u9009\u906d\u5f3a\u515a\u63a3\u8098' : '\u94a6\u70b9\u4eba\u9009\u7275\u52a8\u5ef7\u8bae', 'tinyi-qinding');
   if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(ch, 3, '\u94A6\u70B9\u4EBA\u9009', { source:'tinyi-v3-qinding' });
   else ch.loyalty = Math.min(100, ((typeof ch.loyalty === 'number' && isFinite(ch.loyalty)) ? ch.loyalty : 50) + 3);
@@ -460,7 +463,8 @@ function _ty3_phase3_qinDing(name, partyKey) {
     var bp = _ty3_getPartyObj(biggestParty);
     if (bp) bp.cohesion = Math.max(0, (parseInt(bp.cohesion, 10) || 50) - 3);
   }
-  if (typeof addCYBubble === 'function') addCYBubble('皇帝', '钦点 ' + name + (contested ? '·' + biggestParty + ' 凝聚 -3' : ''), false);
+  }
+  if (typeof addCYBubble === 'function') addCYBubble('皇帝', '钦点 ' + name + (contested && !_held ? '·' + biggestParty + ' 凝聚 -3' : ''), false);
   if (typeof addEB === 'function') addEB('廷推', '任命·' + name + ((CY._ty2 && CY._ty2.topic) ? '·' + CY._ty2.topic : ''));
   var cb = CY._ty3_phase3_callback;
   CY._ty3_phase3_callback = null;
@@ -491,7 +495,7 @@ function _ty3_phase3_doPublicVote() {
     if (roll <= 0) { winner = pool[i]; break; }
   }
   var ch = (typeof findCharByName === 'function') ? findCharByName(winner.name) : null;
-  if (ch) {
+  if (ch && !_ty3_held('廷推公推出' + winner.name + '。', [['谁', _ty3_who(winner.name)]])) {
     if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(ch, 5, '廷推所定', { source:'tinyi-v3-public-vote' });
     else ch.loyalty = Math.min(100, ((typeof ch.loyalty === 'number' && isFinite(ch.loyalty)) ? ch.loyalty : 50) + 5);
     ch.prestige = Math.min(100, (ch.prestige || 50) + 1);
@@ -601,6 +605,7 @@ function _ty3_getTinyiFollowUpDelay() {
 }
 
 function _ty3_enqueueTinyiFollowUp(entry) {
+  if (_ty3_held('')) return null; // 裁判开着：几个月后办成几分，有推演的定案
   if (!GM.tinyi || typeof GM.tinyi !== 'object') GM.tinyi = {};
   if (!Array.isArray(GM.tinyi.followUpQueue)) GM.tinyi.followUpQueue = [];
   var delay = _ty3_getTinyiFollowUpDelay();
@@ -657,7 +662,7 @@ function _ty3_enqueueTinyiFollowUp(entry) {
 function _ty3_recordSocialPoliticalSignal(seal, meta, ctx) {
   try {
     if (typeof TM === 'undefined' || !TM.SocialPoliticalSignals || typeof TM.SocialPoliticalSignals.record !== 'function') return null;
-    if (typeof GM === 'undefined' || !GM || !seal) return null;
+    if (typeof GM === 'undefined' || !GM || !seal || _ty3_held('')) return null;
     var parties = [];
     function addParty(name, role) {
       name = String(name || '').trim();
@@ -939,7 +944,9 @@ function _ty3_phase6_resolveSeal(force, ctx) {
   var grade = ctx.grade || CY._ty3_archonGrade || 'C';
   var status = 'issued';
   var detail = { forced: false };
-  if (force && hostile) {
+  // 裁判开着：令下了就是下了，掌印的人拦没拦、办得成办不成由推演判，程序不掷骰
+  if (hostile && _ty3_held((force ? '强行用印：' : '用印：') + '掌印的出自' + hostile.partyName + '，和这道诏不合。', [['掌印的是哪个职位', hostile.officePos]])) { detail.forced = !!force; }
+  else if (force && hostile) {
     detail.forced = true;
     detail.blockerParty = hostile.partyName || '';
     _ty3_adjustHuangquan(-5, '\u5f3a\u884c\u63a8\u8fdb\u53d7\u515a\u6d3e\u963b\u6ede', 'tinyi-hostile-forced');
@@ -1054,7 +1061,7 @@ function _ty3_phase6_doSeal(force) {
     if (typeof addEB === 'function') addEB('用印', '用印受阻·阻于' + (seal.blockerParty || '反对党派'));
     return;
   }
-  if (force && hostile) {
+  if (force && hostile && !_ty3_held('')) {
     var ph0 = _ty3_getPartyObj(hostile.partyName);
     if (ph0) ph0.cohesion = Math.min(100, (parseInt(ph0.cohesion, 10) || 50) + 3);
     var siOld = (typeof GM.partyStrife === 'number') ? GM.partyStrife : 50;

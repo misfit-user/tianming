@@ -411,7 +411,7 @@ async function main() {
     && packageLock.packages['node_modules/electron-updater'].version === '6.8.9'
     && packageLock.packages['node_modules/electron-updater/node_modules/builder-util-runtime'].version === '9.7.0',
   'runtime updater stack includes the cross-origin credential redirect fix');
-  check(packageLock.packages['node_modules/js-yaml'].version === '4.3.2',
+  check(packageLock.packages['node_modules/js-yaml'].version === '4.3.3',
   'runtime YAML parser also bounds repeated empty merge sources');
 
   // 打包进程即使继承测试环境变量，也不得暴露任何测试出口。

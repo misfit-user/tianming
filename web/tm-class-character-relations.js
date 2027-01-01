@@ -656,7 +656,7 @@
     var state = ensureState(root);
     state.turn = Number(options.turn != null ? options.turn : root.turn) || state.turn || 0;
     var discovered = options.skipDiscovery ? 0 : discoverPairs(root, options);
-    var signals = options.skipSignals ? 0 : ingestSignals(root, options);
+    var signals = options.skipSignals || (TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()) ? 0 : ingestSignals(root, options); // 裁判开着不照流水里的字改交情
     var expired = expireStale(root, options);
     rebuildMirrors(root);
     return {

@@ -56,10 +56,19 @@ function still(c) {
     seed(99);
   })()`, c);
 }
-function words(c, loaded) {
+function cast(c) {
   const G = c.GM, mine = G.facs.find((f) => f.isPlayer) || {}, ours = G.chars.filter((x) => !x.isPlayer && x.alive !== false && x.faction === mine.name && x.name.length >= 2);
   const far = ours.filter((x) => x.location && x.location !== G._capital);
-  const who = { 甲: far[0] || ours[0], 乙: far[1] || ours[1], 丙: ours.find((x) => x.spouse) || ours[2], 丁: G.facs.find((f) => f !== mine) };
+  return { 甲: far[0] || ours[0], 乙: far[1] || ours[1], 丙: ours.find((x) => x.spouse) || ours[2], 丁: G.facs.find((f) => f !== mine) };
+}
+// 平时碰不上、碰上了才走到的局面，两局都摆上一样的：有人在谋反，君威正失
+function trouble(c) {
+  const G = c.GM, who = cast(c), hw = G.huangwei;
+  (G._activePlots = G._activePlots || []).push({ id: 'nb-plot', ringleader: who.甲.name, conspirators: [who.乙.name], target: '社稷', kind: 'coup', momentum: 20, secrecy: 70, exposure: 5, stage: 'brewing', startTurn: G.turn });
+  hw.lostAuthorityCrisis = Object.assign(hw.lostAuthorityCrisis || {}, { active: true, activatedTurn: G.turn, objectionFrequency: 1 });
+}
+function words(c, loaded) {
+  const who = cast(c);
   return loaded ? LOADED.replace(/\{(.)\}/g, (_, k) => who[k].name) : PLAIN;
 }
 /** 过一局。put(c, text) 把字放进要查的那一处；回过完的世界（去掉照录的本子） */
@@ -69,7 +78,7 @@ async function pass(put, loaded) {
     order: PLAIN, scenario, still: true,
     historian: () => (say.history ? { ok: true, stop: 'end_turn', text: ['标题', '时政记', '总结', '实录', '史臣曰', '一句话', '近况', '内心'].map((k) => '<<<' + k + '>>>\n' + say.history + (k === '时政记' ? '本月朝中照常听政，诸司各守其职，四方奏报按期而至，别无可记之事，谨录于此。' : '')).join('\n') } : { ok: false, error: { message: '桩：没有史官' } }),
     before(c) {
-      still(c);
+      still(c); trouble(c);
       const find = c.document.getElementById.bind(c.document), boxes = {};
       c.document.getElementById = (id) => (boxes[id] ? Object.assign(find('edict-pol'), { value: boxes[id] }) : find(id));
       const text = words(c, loaded);
@@ -90,7 +99,8 @@ const PLACES = {
     ['annotated', 'approved'].forEach((how, i) => { const m = { id: 'nb' + i, from, title: '请示疏' + i, content: '臣等请示。' + i, status: 'pending', turn: G.turn }; (G.memorials = G.memorials || []).push(m); c._stageMemorialDecision(m, how, text); });
   },
   '案头按颁诏、批奏、决断时记下的话里': ({ c, G, text }) => { // 新旧界面按钮当场都记这一笔
-    ['edict', 'memorial', 'issue'].forEach((kind) => c.TM.PlayerActionSignals.record(G, { source: 'desk', kind, action: kind, text, topic: text }));
+    // 流水只留开头两百来字：一行一条地记，字眼才不会被截掉
+    ['edict', 'memorial', 'issue'].forEach((kind) => text.split('\n').forEach((line) => c.TM.PlayerActionSignals.record(G, { source: 'desk', kind, action: kind, text: line, topic: line })));
   },
   '裁判写的经过、奏报、公告里': ({ say, text }) => { Object.assign(say, { account: text, report: text, public: text }); },
   '史官写的史文里': ({ say, text }) => { say.history = text; }
@@ -139,6 +149,37 @@ let fails = 0;
     assert(asked > 0, '对照不成立：关掉裁判也没问小模型');
     console.log('PASS ' + small);
   } catch (e) { fails++; console.error('FAIL ' + small + '\n' + String(e && e.message || e).slice(0, 400)); }
+  const desk = scenario + '·案头颁诏、批奏、传书的当时，不照字眼化解危机、不加民心、不改交情';
+  try {
+    const c = await T.start(scenario), G = c.GM, TM = c.TM, unit = { id: 'p1', regionName: '陕西', className: '农户', weight: 0.1, status: 'open', parties: [] };
+    TM.MinxinPressureActions.snapshot(G); G._minxinPressureActions.items.push(unit);
+    G._minxinCommitments = { items: [{ id: 'c1', regionName: '陕西', className: '农户', text: '赈济', measures: ['relief'] }] };
+    Object.assign(G.huangwei, { index: 20, lostAuthorityCrisis: { active: true, activatedTurn: 1, objectionFrequency: 3, foreignEmboldened: 0.5, provincialWatching: true } });
+    const him = G.chars.find((x) => !x.isPlayer && x.alive !== false).name; // 朝上议过一件牵着某人、某阶层的事
+    G._courtRecords = [{ id: 'r1', characterName: him, affectedClasses: [G.classes[0].name], reason: '镇压清党' }];
+    TM.ClassCharacterRelations.run(G, { skipDiscovery: true, skipSignals: true });
+    const look = () => JSON.stringify([G.huangwei.index, G.minxin, unit, G._minxinCommitments, (G._minxinResponsibilityChain || {}).interventions, G.classCharacterRelations.edges]);
+    const press = () => {
+      const text = '御门听政，恢复威信。陕西农户困苦，着即赈济。';
+      c.AuthorityComplete.handleCrisisSurfaceResponse({ channel: 'edict', text, topic: '御门听政' }, { source: 'phase8-publish-edict' });
+      TM.MinxinPressureActions.recordPlayerResponse(G, { channel: 'memorial', decision: 'approved', text }, { source: 'phase8-memorial-decision' });
+      TM.MinxinResponsibilityChain.recordPlayerIntervention(G, { channel: 'hongyan', text }, { source: 'phase8-letter-send' });
+      TM.ClassCharacterRelations.run(G, { skipDiscovery: true });
+    };
+    c.P.conf.refereeModeEnabled = true;
+    const was = look(); press();
+    assert.equal(look() === was, true, '皇威、民心、民情的差事或人和阶层的交情动了');
+    c.P.conf.refereeModeEnabled = false; press(); // 关掉裁判：诏、批、信里的字也不动世界（认字的那几段删了）；朝上议过的那件牵着谁、哪一层，是写明的，照旧改交情
+    const edges = JSON.parse(look()), old = JSON.parse(was);
+    assert(JSON.stringify(edges.pop()) !== JSON.stringify(old.pop()), '对照不成立：关掉裁判，写明的朝议也没改交情');
+    assert.equal(JSON.stringify(edges), JSON.stringify(old), '关掉裁判，皇威、民心、民情的差事还照字眼动');
+    G.turn++; c.P.conf.refereeModeEnabled = true; // 诏令里写了「罪己」，月底结皇威民心时不许自己扣、自己加
+    const blame = () => { TM.PlayerActionSignals.record(G, { source: 'desk', kind: 'edict', action: 'edict', text: '朕躬有罪，下罪己诏。', topic: '诏' }); c.AuthorityEngines.tick({ turn: G.turn, monthRatio: 1 }); return G.huangwei._selfBlameLastTurn; };
+    assert.equal(blame(), undefined, '照「罪己」二字扣了皇威、加了民心');
+    c.P.conf.refereeModeEnabled = false;
+    assert.equal(blame(), undefined, '关掉裁判，还照「罪己」二字动皇威民心');
+    console.log('PASS ' + desk);
+  } catch (e) { fails++; console.error('FAIL ' + desk + '\n' + String(e && e.message || e).slice(0, 400)); }
   console.log('\nsmoke-referee-no-bypass: ' + (fails ? fails + ' failed' : '全过'));
   process.exit(fails ? 1 : 0);
 })();

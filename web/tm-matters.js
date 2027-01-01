@@ -594,7 +594,7 @@
     return { value: value, weight: weight, score: Math.round(value * weight * 1000) / 1000, note: note || '' };
   }
 
-  // seenKinds：本次立案里已经出现过的 domain|kind（「新异」只给头一件）
+  // seenKinds：本次立案里已经出现过的 kind（「新异」只给头一件）
   function salience(cand, gm, seenKinds) {
     var turn = currentTurn(gm);
     var urgency, urgencyNote;
@@ -609,14 +609,14 @@
       if (bySev == null && byPri == null) { urgency = 0.3; urgencyNote = '无限期、无严重度，取缺省 0.3'; }
       else urgencyNote = '严重度 ' + (bySev == null ? '—' : bySev) + '，priority ' + (byPri == null ? '—' : Math.round(byPri * 100) / 100) + '，取大';
     }
-    var kindKey = cand.domain + '|' + cand.kind;
+    var kindKey = cand.kind; // 只看来源写明的类别：domain 是照字眼归的，不拿来定轻重
     var novel = !(seenKinds && seenKinds[kindKey]);
     if (!novel) {
       // 已经见过同类的，不算新异
     } else if (gm && gm.matters && gm.matters.byId) {
       var ms = gm.matters;
-      var existsOpen = Object.keys(ms.byId).some(function (id) { var m = ms.byId[id]; return m && m.key !== cand.key && m.domain === cand.domain && m.kind === cand.kind; });
-      var existsClosed = arr(ms.closed).some(function (m) { return m && m.domain === cand.domain && m.kind === cand.kind; });
+      var existsOpen = Object.keys(ms.byId).some(function (id) { var m = ms.byId[id]; return m && m.key !== cand.key && m.kind === cand.kind; });
+      var existsClosed = arr(ms.closed).some(function (m) { return m && m.kind === cand.kind; });
       if (existsOpen || existsClosed) novel = false;
     }
     if (seenKinds) seenKinds[kindKey] = 1;

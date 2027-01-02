@@ -16,9 +16,11 @@ const LOADED_PROSE = [
 const BOOKS = new Set(['_aiDispatchStats', '_edictTracker', 'edicts', 'qijuHistory', 'shijiHistory', 'playerDecisions', '_aiMemory', '_memoryArchiveFull', '_lastEndturnAiContext', '_chronicleSysState',
   '_stateBoard', '_yearlyDigest', '_lastAIDiagnostics', '_postTurnJobs', '_historyIndex', '_turnAiResults', '_turnContext',
   'chronicleAfterwords', '_memoryDiagnosticsLog', // 后记照抄正文、记忆的字数账
-  '_npcFactionAiTurnLedger', '_npcFactionLlmDispatchLedger', '_npcFactionLlmLedger', '_npcFactionLlmPickLog', '_npcActionState']); // 派单流水看机器快慢，不是世界
+  '_costHistory', '_npcFactionAiTurnLedger', '_npcFactionLlmDispatchLedger', '_npcFactionLlmLedger', '_npcFactionLlmPickLog', '_npcActionState']); // 派单流水看机器快慢，不是世界
 const CLOCK = /^(?:at|ts|ms|token|startedAt|finishedAt|startMs|createdAt|scheduledAt|timestamp|sinceStartMs|totalMs|generatedAt|updatedAt|_campaignId|_timelineId)$|iming/;
 
+// 编号里夹着的那八位是钟：假钟叫一次走一下，等模型时多看一眼少看一眼，编号就错开，不是世界不一样
+const STAMP = new RegExp((1800000000000).toString(36).slice(0, 4) + '[0-9a-z]{4}', 'g');
 const MEASURE = (k, x) => /(?:^h|H)ash$|Length$/.test(k) || k === 'chars' && typeof x === 'number'; // 照原文算出来的指纹、字数
 
 function fill(c, text) {
@@ -37,7 +39,7 @@ function still(c) {
   })()`, c);
 }
 function flat(v, quoted, depth, seen) {
-  if (typeof v === 'string') return quoted.some((q) => v.includes(q)) ? '〔照录原话〕' : v;
+  if (typeof v === 'string') return quoted.some((q) => v.includes(q)) ? '〔照录原话〕' : v.replace(STAMP, '');
   if (!v || typeof v !== 'object') return typeof v === 'function' ? undefined : v;
   if (seen.includes(v) || depth > 14) return '…';
   seen.push(v);

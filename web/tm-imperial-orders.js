@@ -282,7 +282,9 @@ function refreshReports(g){
  });
 }
 function tick(g){
- ingestEdicts(g);var today=day(g);all(g).forEach(x=>{
+ // 裁判开着：诏令派给了谁、办什么，由裁判读原文来定，这里不照字面分派
+ if(!(TM.Referee&&TM.Referee.Harness&&TM.Referee.Harness.isEnabled()))ingestEdicts(g);
+ var today=day(g);all(g).forEach(x=>{
   var source=String(x.c.sourceId||'');
   var edict=source.startsWith('edict:')?arr(g._edictTracker).find(e=>e.id===source.slice(6)):null;
   if(edict&&['cancelled','revoked','rejected'].includes(edict.status)&&x.c.verificationStatus!=='verified'){
@@ -301,7 +303,7 @@ function tick(g){
   if(proof.ok){
    update(g,x.name,c,{status:'completed',feedback:c.feedback||'已查见与本项命令绑定的执行凭据'});return;
   }
-  if(today>=c.dueDay){
+  if(today>=c.dueDay&&c.refereeRuled==null){ // 裁判判了办成的，等皇帝验收，不再催逾期
    c.overdue=true;c.status='delayed';
    var last=Number.isFinite(c.lastUpdateTurn)?Math.max(0,c.lastUpdateTurn-1)*days(g):c.assignedDay||0;
    if(today>c.dueDay+2*days(g)&&today-last>2*days(g)){

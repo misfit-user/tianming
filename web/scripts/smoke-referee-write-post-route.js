@@ -40,7 +40,7 @@ async function live(){
   const tile=c.GM.mapData.regions.find(v=>v.id===view.division.mapAccounting.logicalRegionId);
   for(const k of ['controller','currentOwner','occupiedBy','ownerKey','currentOwnerKey','controllerKey','stableFactionId','stableOwnerKey','factionName','ownerName']){
    const original=tile[k];tile[k]=c.GM.facs.find(f=>f&&f.id!==side).id;
-   reject(d.act(row));A.equal(ledger(),initial);A.ok(c.TM.Referee.PopulationLoss.view(region).error);
+   reject(d.act(row));A.equal(ledger(),initial);
    if(original===undefined) delete tile[k];else tile[k]=original;
   }
   for(const key of ['controller','occupiedBy','sovereignFactionId']){

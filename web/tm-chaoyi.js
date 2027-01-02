@@ -230,6 +230,7 @@ function _cy_jishiAdd(kind, topic, speaker, line, meta) {
     var isEmperor = speaker === '皇帝';
     GM.jishiRecords.push({
       turn: turn,
+      day: (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : undefined,
       char: isEmperor ? '皇帝' : (speaker || ''),
       playerSaid: isEmperor ? lineStr : ('【' + modeLbl + '】' + topicStr),
       npcSaid: isEmperor ? '' : lineStr,

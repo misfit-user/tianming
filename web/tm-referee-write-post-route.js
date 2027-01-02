@@ -126,8 +126,8 @@
   }
   R.PostRoute={view:view,land:land,matches:matches,matcher:matcher};
   W.define({name:'postRoute',field:'route_disruptions',
-    description:'先看 postRoute:州编号。只认正式州编号、全局唯一全名或地图唯一一格一叶的确切地点，不按模糊字眼识路。按现有传书能力只收本方确管且不歧义的州，阻断或复通裁判所记的一条；不动民变和旧报，不直接发信或通知。',
+    description:'驿路断了（block）、复通（restore），一次一州。先看 postRoute:州编号。只复通这里断的；民变断的路不归它。',
     parameters:{type:'object',additionalProperties:false,required:['region','side','action','reason'],properties:{
-      region:{type:'string'},side:{type:'string'},action:{type:'string',enum:['block','restore']},reason:{type:'string',minLength:1,maxLength:120},
-      matter:{type:'string'},again:{type:'string'}}},look:look,run:run});
+      region:{type:'string',description:'州编号或全名' },side:{type:'string',description:'哪一方管着' },action:{type:'string',enum:['block','restore']},reason:{type:'string',minLength:1,maxLength:120,description:'怎么断的、怎么通的' },
+      matter:W.MATTER,again:{type:'string',description:'同一件里又来一笔时，为什么不是重复' }}},look:look,run:run});
 })(typeof window!=='undefined'?window:globalThis);

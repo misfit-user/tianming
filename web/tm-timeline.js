@@ -26,7 +26,7 @@
   var VALID_KINDS = { arrival: 1, due: 1, deadline: 1 };
   var FORBIDDEN_PATH_SEG = { __proto__: 1, constructor: 1, prototype: 1 };
 
-  var _handlers = Object.create(null);
+  var _handlers = Object.create(null), _backs = Object.create(null);
 
   function _gm(G) { return G || global.GM || null; }
 
@@ -649,17 +649,28 @@
     return { ok: true, entry: entry };
   }
 
-  function registerHandler(name, fn) {
+  /** opts.back(G, entry, 缘由)：依据没了时交回原处理器自己收拾，不进裁判的回案（演员拿的主意作废了归他自己重想） */
+  function registerHandler(name, fn, opts) {
     if (!name || typeof fn !== 'function') return;
     _handlers[String(name)] = fn;
+    if (opts && typeof opts.back === 'function') _backs[String(name)] = opts.back; else delete _backs[String(name)];
   }
 
   function unregisterHandler(name) {
     if (!name) return;
     delete _handlers[String(name)];
+    delete _backs[String(name)];
   }
 
   // ───────────────────────── 日拍推进（5.3 第 2 步）─────────────────────────
+
+  function _handBack(G, entry) {
+    var back = _backs[String((entry.payload && entry.payload.handler) || '')];
+    if (!back) return false;
+    try { back(G, entry, entry.invalidReason); }
+    catch (err) { if (global.console && console.warn) console.warn('[TM.Timeline] 交回原处理器没成:', err); }
+    return true;
+  }
 
   function _slimReceipt(r) {
     if (!r || typeof r !== 'object') return r == null ? null : { value: _clip(r, 120) };
@@ -777,6 +788,7 @@
         entry.invalidReason = basisRes.reason;
         entry.failedBasis = basisRes.failedBasis || null;
         _pushBounded(tl.history, entry, HISTORY_LIMIT);
+        if (_handBack(G, entry)) continue;
         var revInv = {
           id: entry.id,
           day: entry.day,
@@ -812,6 +824,7 @@
         entry.resolvedDay = day;
         entry.invalidReason = (execRes && execRes.reason) || '兑现失败';
         _pushBounded(tl.history, entry, HISTORY_LIMIT);
+        if (_handBack(G, entry)) continue;
         var revErr = {
           id: entry.id,
           day: entry.day,

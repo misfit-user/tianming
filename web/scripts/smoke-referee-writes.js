@@ -129,16 +129,16 @@ function direct(c, opts) {
       lookAll(); const rid = 'x' + (++seq); round++;
       return plain(tool.handler(input, { docket, round, receiptId: rid, seen: book.bind(rid, round) }));
     },
-    // 结一件：照结案的工具（推3）那样调 closeMatter
-    close: (id, account) => plain(w.closeMatter({ docket }, id, { account }))
+    // 结一件：照结案的工具那样调 closeMatter
+    close: (id, account, result, more) => plain(w.closeMatter({ docket }, id, Object.assign({ account, result: result === undefined ? '已办' : result }, more)))
   };
 }
-// 测试自备的「结案」（正式的结案工具是推3 的事）：参数照桩工具 close，办法是写口那份 closeMatter（先过结案核）
+// 测试自备的「结案」（正式的在 casebook）：参数照桩工具 close，办法是写口那份 closeMatter
 function conclude(w) {
   return {
-    name: 'conclude', description: '结案（过结案核）', effect: 'control',
-    parameters: { type: 'object', properties: { id: { type: 'string' }, account: { type: 'string' } }, required: ['id', 'account'] },
-    handler: (input, ctx) => w.closeMatter(ctx, input.id, { account: input.account })
+    name: 'conclude', description: '结案', effect: 'control',
+    parameters: { type: 'object', properties: { id: { type: 'string' }, account: { type: 'string' }, terms: { type: 'array' } }, required: ['id', 'account'] },
+    handler: (input, ctx) => w.closeMatter(ctx, input.id, { account: input.account, result: '已办', terms: input.terms })
   };
 }
 
@@ -241,7 +241,7 @@ function conclude(w) {
     need(person(c, '袁崇焕').alive === true, '袁崇焕活着');
   });
 
-  await test('已殁、已诈死的再写一次：未变；缺死因、无源的病故不落，世界原样；下了狱的病故有出处，照落；属国之主死由世子继，回执照实写', async () => {
+  await test('已殁、已诈死的再写一次：未变；缺死因不落；病故、寿终照落，不照死因的字眼另要出处（谁死由裁判判）；属国之主死由世子继，回执照实写', async () => {
     const c = load(null, legacyWorld());
     const d = direct(c);
     need(d.call({ who: '毛文龙', kind: '死', cause: '被斩' }).changed === true, '先斩了');
@@ -251,11 +251,7 @@ function conclude(w) {
     need(!blank.ok && blank.reason === '缺死因，这笔不落', blank.reason);
     const epitaphs = c.GM._epitaphs.length;
     const sick = d.call({ who: '刘兴祚', kind: '死', cause: '病故' });
-    need(!sick.ok && /^死因「病故」是没有这回合起因的那类/.test(sick.reason), sick.reason);
-    need(person(c, '刘兴祚').alive === true && c.GM._epitaphs.length === epitaphs, '无源的病故没落，墓志铭也没多');
-    person(c, '刘兴祚')._imprisoned = true;
-    const jailed = d.call({ who: '刘兴祚', kind: '死', cause: '病故' });
-    need(jailed.ok && jailed.changed && person(c, '刘兴祚').alive === false, '下了狱的病故有出处，照落');
+    need(sick.ok && sick.changed && person(c, '刘兴祚').alive === false && c.GM._epitaphs.length === epitaphs + 1, '裁判判的病故没落：' + sick.reason);
     const am = d.call({ who: '阿敏', kind: '诈死', cause: '诈死脱身' });
     need(am.ok && am.changed, am.reason);
     const amAgain = d.call({ who: '阿敏', kind: '死', cause: '被斩' });
@@ -266,7 +262,7 @@ function conclude(w) {
     eq(plain(d.w.book.list()).map((e) => e.who.name), ['毛文龙', '刘兴祚', '阿敏', '李倧']);
   });
 
-  await test('归哪一件：没开卷、没写件号的不落；件号不在案单上、已结的不落；写明件号的记在那件下', async () => {
+  await test('归哪一件：没开卷、没写件号的不落；件号不在案单上的不落；写明件号的记在那件下，结过的件还能补账（隔离试验不许）', async () => {
     const c = load(null, legacyWorld());
     const w = c.TM.Referee.Writes.create();
     const docket = c.TM.Referee.Docket.create([{ title: '甲' }, { title: '乙' }]);
@@ -276,17 +272,15 @@ function conclude(w) {
     const none = h({ who: '毛文龙', kind: '死', cause: '被斩' });
     need(!none.ok && none.reason === '这笔不知归哪一件：先调卷开一件，或写明件号（matter）', none.reason);
     need(!h({ who: '毛文龙', kind: '死', cause: '被斩', matter: 'm9' }).ok, '件号不在案单上');
-    docket.close('m1', { account: '办了' });
-    const closed = h({ who: '毛文龙', kind: '死', cause: '被斩', matter: 'm1' });
-    need(!closed.ok && closed.reason === 'm1 已结，不能再往里记账', closed.reason);
     need(person(c, '毛文龙').alive === true, '都没落');
+    docket.close('m2', { account: '办了' });
     const ok = h({ who: '毛文龙', kind: '死', cause: '被斩', matter: 'm2' });
     need(ok.ok && ok.changed && /记在 m2「乙」下。$/.test(ok.text), ok.text);
     eq(plain(ok.matters), ['m2']);
     eq(plain(w.book.of('m2')).map((e) => e.who.name), ['毛文龙']);
   });
 
-  await test('账簿的归属和毛病由运行器记：写口给的明细里写了件号、回执号、写口名、字段、轮次也盖不了，这笔照记在它办的那件下；写了毛病（slip）、落下的批（landed）也不作数，这件照常结案', async () => {
+  await test('账簿的归属和毛病由运行器记：写口给的明细里写了件号、回执号、写口名、字段、轮次也盖不了，这笔照记在它办的那件下；写了毛病（slip）、落下的批（landed）也不作数', async () => {
     const c = load(null, legacyWorld());
     c.TM.Referee.Writes.define({
       name: 'stamp', field: 'test', writes: 'self', description: '（测试用）明细里带了归属那几样',
@@ -305,7 +299,7 @@ function conclude(w) {
     eq(d.docket.get('m1').status, 'closed');
   });
 
-  await test('写口落了却没给明细：账照记（归属照记、标出毛病），回执说已落、别再写；这件结案时标未成，以回执为准，经过不收', async () => {
+  await test('写口落了却没给明细：账照记（归属照记、标出毛病），回执说已落、别再写；结案时照实提一句，结论照裁判的记', async () => {
     const c = load(null, legacyWorld());
     c.TM.Referee.Writes.define({
       name: 'bare', field: 'test', writes: 'self', description: '（测试用）落了不给明细',
@@ -318,9 +312,9 @@ function conclude(w) {
     need(r.ok && r.changed && r.text === '加了一\n记在 m1「甲」下。\n这笔已落，账上记了；写口的回执出了毛病（写口没给明细），别再写一次。', r.text);
     eq(plain(d.w.book.of('m1')), [{ matter: 'm1', tool: 'bare', field: 'test', receipt: 'x1', round: 2, slip: '写口没给明细', landed: [] }]);
     const shut = d.close('m1', '加了一');
-    need(!shut.ok && shut.reason === 'm1 标未成：x1 bare：写口没给明细。这几笔已落、账上记不全（写口的毛病，不是你写错了），这件结不了正常的案。以回执为准，经过不收，不用再办', shut.reason);
+    need(shut.ok && /回执没给全：写口没给明细/.test(shut.text), shut.text || shut.reason);
     const item = d.docket.get('m1');
-    eq([item.status, item.account || ''], ['failed', '']);
+    eq([item.status, item.account], ['closed', '加了一']);
   });
 
   await test('正式写口只自报落了、落账器没落下什么：照没落算，账上不记，回执说是写口的毛病，写口那句不作数（写法缺省是经落账器，登记了自己报的假写口才照它报的算）；写法写错的登记不上', async () => {
@@ -685,64 +679,45 @@ function conclude(w) {
     eq(c.TM.Referee.checkInput({ type: 'object', properties: { amount: { type: 'number' } } }, { amount: -Infinity }), '「amount」不是有限数');
   });
 
-  await test('结案核：「毛文龙被斩」写进经过而没落账，结案被退回，回执写明哪一句对不上、调哪个写口补；补了账才结得了', async () => {
-    const m = model();
-    const account = '毛文龙被斩于双岛，东江诸将惶惶';
+  await test('结案照裁判说的记：经过里写了「毛文龙被斩」而没落账，程序不看字、不退回；补了账再结一次，照后一次的记，不多算一动', async () => {
+    const m = model(), account = '毛文龙被斩于双岛，东江诸将惶惶';
     const s = await stub([
       m.use([['open', { id: 'm1' }], ['peek', { who: '毛文龙' }]]),
-      m.use([['conclude', { id: 'm1', account }]]),
-      m.use([['death', { who: '毛文龙', kind: '死', cause: '被斩' }]]),
-      m.use([['conclude', { id: 'm1', account }]]),
+      m.use([['conclude', { id: 'm1', account }], ['open', { id: 'm2' }]]),
+      m.use([['death', { who: '毛文龙', kind: '死', cause: '被斩', matter: 'm1' }]]),
+      m.use([['conclude', { id: 'm1', account, terms: [{ order: '斩毛文龙', result: '已办', receipts: ['r5'] }] }]]),
+      m.use([['conclude', { id: 'm2', account: '无事' }]]),
       m.say('收工。')
     ]);
-    const c = load(s.url, legacyWorld());
-    const w = c.TM.Referee.Writes.create();
-    const f = fixture(c, { addTools: () => w.tools.concat(peek(c), conclude(w)), items: [{ title: '处置东江' }], firstMessage: '这次推演的案单：\n- m1「处置东江」' });
+    const c = load(s.url, legacyWorld()), w = c.TM.Referee.Writes.create();
+    const f = fixture(c, { addTools: () => w.tools.concat(peek(c), conclude(w)), items: [{ title: '处置东江', orders: ['着袁崇焕斩毛文龙'] }, { title: '别事' }], firstMessage: '这次推演的案单' });
     const r = await f.run.go();
-    noViolations(s);
-    await s.close();
+    noViolations(s); await s.close();
     eq(plain(r.stop).reason, 'done');
-    const rows = plain(f.run.receipts()).filter((x) => x.tool === 'conclude');
-    eq(rows.map((x) => [x.id, x.tag]), [['r3', '未落'], ['r5', '']]);
-    need(rows[0].content === '【回执 r3·未落】m1 没结：结案核退回（第 1 次；退回 2 次后再对不上就标未成）。经过写了「毛文龙被斩」，账上没有这条死讯，世上毛文龙（明·东江总兵）仍在。补账（调 death），或者改经过', rows[0].content);
-    need(rows[1].content === '【回执 r5】m1「处置东江」已结', rows[1].content);
-    const item = plain(f.run.docket.get('m1'));
-    eq([item.status, item.returns, item.account], ['closed', 1, account]);
-    eq(plain(f.run.docket.log()).map((e) => [e.type, e.id]), [['return', 'm1'], ['close', 'm1']]);
+    const rows = plain(f.run.receipts()).filter((x) => x.tool === 'conclude').map((x) => x.content);
+    need(/m1「处置东江」已结，记「已办」。\n令的原文：着袁崇焕斩毛文龙\n这件名下一笔账都没有落。\n/.test(rows[0]) && !/退回|标未成/.test(rows[0]), rows[0]);
+    need(/照这回说的改记「已办」/.test(rows[1]) && /1\. 〔已办〕斩毛文龙 —— r5：毛文龙（明·东江总兵）·生死：存 → 殁/.test(rows[1]), rows[1]);
+    eq(plain(f.run.docket.log()).map((e) => [e.type, e.id]), [['close', 'm1'], ['close', 'm2']]);
     need(person(c, '毛文龙').alive === false, '补的那笔落了');
   });
 
-  await test('结案核只比死：别的势力的人照样比；死了的、诈死的不比（在哪件下落的都算）；下狱归人事（推2-3），施事的「斩获甚众」不算他死；名和字各写一次只报一条', async () => {
-    const c = load(null, legacyWorld());
-    const d = direct(c, { items: [{ title: '处置东江' }, { title: '后金动向' }] });
-    need(d.call({ who: '毛文龙', kind: '死', cause: '被斩' }).changed && d.call({ who: '阿敏', kind: '诈死', cause: '诈死脱身' }).changed, '先在 m1 下落了两笔');
-    person(c, '皇太极').zi = '天聪';
-    const a = d.close('m2', '毛文龙被斩以后，元素下狱，阿敏自尽，袁崇焕斩获甚众。皇太极为乱兵所杀，天聪遇害的消息传遍辽东。');
-    need(!a.ok && a.reason === 'm2 没结：结案核退回（第 1 次；退回 2 次后再对不上就标未成）。经过写了「皇太极为乱兵所杀」，账上没有这条死讯，世上皇太极（后金·大汗）仍在。补账（调 death），或者改经过', a.reason);
-    need(person(c, '袁崇焕').alive === true && !person(c, '袁崇焕')._imprisoned, '世界不动');
-    need(d.close('m1', '毛文龙被斩，阿敏诈死遁去').ok, 'm1 的经过和世上对得上，结了');
-  });
-
-  await test('结案核退回到上限还不符，标未成，以回执为准；同名的都列出来（扫法按名字认，分不清写的是哪一位）', async () => {
-    const c = load(null, legacyWorld());
-    const d = direct(c);
-    const say = '王忠病故于任上';
-    const why = '经过写了「王忠病故」，账上没有这条死讯，世上王忠（明·知县）〔c-wz1〕、王忠（后金·牛录额真）〔c-wz2〕都仍在';
-    const a = d.close('m1', say);
-    need(!a.ok && a.reason === 'm1 没结：结案核退回（第 1 次；退回 2 次后再对不上就标未成）。' + why + '。补账（调 death），或者改经过', a.reason);
-    const b = d.close('m1', say);
-    need(!b.ok && b.reason.startsWith('m1 没结：结案核退回（第 2 次；'), b.reason);
-    const f = d.close('m1', say);
-    need(!f.ok && f.reason === 'm1 标未成：结案核退回 2 次仍对不上（' + why + '）。这件以回执为准，经过不收，不用再办', f.reason);
-    const item = plain(d.docket.get('m1'));
-    eq([item.status, item.returns, item.account, item.reason, item.by], ['failed', 2, '', '退回 2 次仍对不上：' + why, 'check']);
-    const again = d.close('m1', '王忠无恙');
-    need(!again.ok && again.reason === 'm1 未成，不能再结', again.reason);
+  await test('结案只查编号和写法：结论写在四样之内；没有的、别件的、几项共用的回执照实说；说没办成就记没办成', async () => {
+    const c = load(null, legacyWorld()), d = direct(c, { items: [{ title: '处置东江', orders: ['斩毛文龙；赈东江军民'] }, { title: '后金动向' }] });
+    need(!d.close('m1', '办了', '大功告成').ok && !d.close('m1', '', '已办').ok, '写法不对的收了');
+    need(!d.close('m1', '办了', '已办', { terms: [{ order: '斩毛文龙', result: '已核' }] }).ok, '逐项的结论写错也收了');
+    eq(d.docket.get('m1').status, 'active');
+    d.call({ who: '毛文龙', kind: '死', cause: '被斩' }); d.call({ who: '阿敏', kind: '诈死', cause: '诈死脱身', matter: 'm2' });
+    const got = d.close('m1', '斩了，赈务没动', '部分落实', { terms: [{ order: '斩毛文龙', result: '已办', receipts: ['x1', 'x9'] }, { order: '赈东江军民', result: '未办成', receipts: ['x1', 'x2'] }, { order: '另加的话', result: '还在办' }], lasting: '一次性' });
+    need(got.ok && /x9：没有这张回执/.test(got.text) && /x2：记在 m2 名下，/.test(got.text) && /x1 同时写在第 1、2 项名下/.test(got.text) && /原文里没有这一句/.test(got.text), got.text);
+    const it = plain(d.docket.get('m1'));
+    eq([it.status, it.result, it.outcome, it.unmet, it.lasting], ['closed', '部分落实', 'partial', ['赈东江军民'], '一次性']);
+    eq(it.terms.map((t) => t.quoted), [true, true, false]);
+    need(d.close('m1', '细想没办成', '未办成').ok, '改口不收'); eq([d.docket.get('m1').status, d.docket.get('m1').by], ['failed', 'model']);
   });
 
   // Codex 12-12：拿真写口一路走到底（落账、结案核、账簿、回执），再中途关了游戏续办。续办是读回按键前的存档、照日志重办，
   // 终态要和没断过的一样：死讯照样重落一次，不能按回执编号去重吞掉，也不能落两次
-  await test('贯穿：生死经循环落账、结案核退回、补账、退回后又写一次（未变）、结了；中途关了游戏，读回按键前的存档照日志续办，世界、事件簿、账簿、回执、案单与一口气办完的逐条相同', async () => {
+  await test('贯穿：先结了、补账、又写一次（未变）、改口再结；中途关了游戏，读回按键前的存档照日志续办，世界、事件簿、账簿、回执、案单与一口气办完的逐条相同', async () => {
     const J = boot('http://127.0.0.1:9/v1/messages').TM.Referee.Journal;
     const FP = { fingerprint: 'fp-through', world: 'camp|tl' };
     const account = '毛文龙被斩于双岛，东江诸将惶惶';
@@ -750,8 +725,8 @@ function conclude(w) {
     const steps = [
       m.use([['open', { id: 'm1' }], ['peek', { who: '毛文龙' }]]),
       m.use([['conclude', { id: 'm1', account }]]),
-      m.use([['death', { who: '毛文龙', kind: '死', cause: '被斩' }]]),
-      m.use([['death', { who: '毛文龙', kind: '死', cause: '被斩' }], ['nap', {}]]),
+      m.use([['death', { who: '毛文龙', kind: '死', cause: '被斩', matter: 'm1' }]]),
+      m.use([['death', { who: '毛文龙', kind: '死', cause: '被斩', matter: 'm1' }], ['nap', {}]]),
       m.use([['conclude', { id: 'm1', account }]]),
       m.say('收工。')
     ];
@@ -780,7 +755,7 @@ function conclude(w) {
     await ref.s.close();
     const A = end(ref);
     eq(A.receipts.filter((r) => r.tool === 'death' || r.tool === 'conclude').map((r) => [r.id, r.tool, r.tag]),
-      [['r3', 'conclude', '未落'], ['r4', 'death', '已落'], ['r5', 'death', '未变'], ['r7', 'conclude', '']]);
+      [['r3', 'conclude', ''], ['r4', 'death', '已落'], ['r5', 'death', '未变'], ['r7', 'conclude', '']]);
     need(A.receipts[3].content === '【回执 r4·已落】毛文龙（明·东江总兵）·生死：存 → 殁，死因「被斩」。原任东江总兵，已出缺。东江军主帅出缺，士气 70 → 55。\n记在 m1「处置东江」下。', A.receipts[3].content);
     const mao = A.world.chars.find((ch) => ch.name === '毛文龙');
     need(mao.alive === false && mao.deathReason === '被斩' && mao.positionAtDeath === '东江总兵', '毛文龙真死');
@@ -789,9 +764,9 @@ function conclude(w) {
     eq(A.world._epitaphs.map((e) => e.name || e.charName || e.char), ['毛文龙']);
     eq(A.events.filter((e) => e.startsWith('死亡：')), ['死亡：毛文龙：被斩']);
     eq(A.book.map((e) => [e.tool, e.field, e.who, e.kind, e.cause, e.receipt, e.round]), [['death', 'character_deaths', { id: 'c-mwl', name: '毛文龙', side: '明' }, '死', '被斩', 'r4', 3]]);
-    eq([A.item.status, A.item.returns, A.item.account], ['closed', 1, account]);
+    eq([A.item.status, A.item.returns, A.item.account], ['closed', 0, account]);
 
-    // 写着日志办，办到 nap 掐断：死讯已落、退回后又写的那一笔办了（未变），日志存到第 4 次回答
+    // 写着日志办，办到 nap 掐断：死讯已落、又写的那一笔办了（未变），日志存到第 4 次回答
     const store = J.memoryStore();
     let hung = null;
     const hanging = new Promise((r) => { hung = r; });

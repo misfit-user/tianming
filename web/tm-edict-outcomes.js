@@ -43,6 +43,11 @@
           while(G._edictTracker.some(function(x){return x&&x.id===id;}))id=base+'-'+n++;
           t={id:id,content:item.content,category:item.category,turn:turn,status:'pending',assignee:'',feedback:'',progressPercent:0};
           G._edictTracker.push(t);
+          // 补记行动单（推演两分·演1）：一道诏书是一条「文」加一条「自由」。效果本就由诏令追踪进案，单子上只注明，不另立一件
+          if (TM.Acts) {
+            var act = TM.Acts.byPlayer(G, { kind: '文', sub: '诏令', to: [{ type: 'realm', name: '有司' }], text: t.content, args: { carries: true } }, { call: 'edict:' + t.id, did: [{ what: '颁下', ref: 'edict:' + t.id }] });
+            TM.Acts.byPlayer(G, { kind: '自由', text: t.content, cause: act ? act.id : '' }, { call: 'edict:' + t.id, line: 1, filed: 'edictTracker:' + t.id });
+          }
         }
         if(!t.id)t.id='edict-'+t.turn+'-'+hash(t.category+'\n'+t.content);
         t.lastSubmittedTurn=turn;
@@ -125,12 +130,6 @@
   }
   var TRANSIT_NOTE='信使尚在途中，执行结果须待送达后核实。';
   // 单条在途只进本件的原回报册；不做 receive 的补缺、效力裁判或其他诏令结算。
-  function recordTransit(G,t) {
-    t.status='pending_delivery';t.progressPercent=0;t.feedback=TRANSIT_NOTE;
-    record(G,t,{turn:G.turn,edictId:t.id,content:t.content,category:t.category,status:t.status,
-      reportedStatus:t.status,assignee:'',feedback:TRANSIT_NOTE,progressPercent:0,nextStep:'',
-      note:TRANSIT_NOTE,clauses:[],effects:[],coverage:'reported'});
-  }
   function record(G,t,entry) {
     if(!Array.isArray(t.outcomes))t.outcomes=[];
     var i=t.outcomes.findIndex(function(r){return r.turn===entry.turn;});
@@ -209,6 +208,16 @@
     if(unknown.length&&check.required.length){var t=check.required[0],r=list(t.outcomes).find(function(x){return x.turn===turn;});if(r)r.unmatched=unknown.map(function(f){return {edictId:str(f&&f.edictId),content:str(f&&f.content),feedback:str(f&&f.feedback)};});}
     if(book&&book.reconcilePayment)list(G._edictTracker).forEach(function(t){if(t&&t._armyPayReceipt)book.reconcilePayment(t,turn);});
     return forTurn(G,turn);
+  }
+  // 裁判逐道令判完的着落：状态、各款结果记进诏令簿。各款自己写了到没到、办没办，不再拿整封诏的在途情形盖掉
+  function recordVerdict(G,id,v) {
+    var t=list(G&&G._edictTracker).find(function(x){return x&&x.id===id;}),turn=Number(G&&G.turn)||0;
+    if(!t||isReceipt(t)||t._offTreeAppoint||/^(cancelled|revoked|withdrawn|aborted|archived)$/.test(t.status))return false;
+    t.status=LABELS[v.status]?v.status:'executing';t.feedback=str(v.feedback);t.progressPercent=Math.max(0,Math.min(100,Number(v.progressPercent)||0));
+    if(TM.EdictEfficacy)TM.EdictEfficacy.judge(G,t,v);
+    record(G,t,{turn:turn,edictId:t.id,content:t.content,category:t.category,status:t.status,reportedStatus:t.status,assignee:t.assignee||'',feedback:t.feedback,
+      progressPercent:t.progressPercent,nextStep:'',note:'',clauses:copy(list(v.clauses)),effects:[],coverage:'reported',source:'referee'});
+    return true;
   }
   function forTurn(G,turn) {
     var out=[];list(G&&G._edictTracker).forEach(function(t){list(t&&t.outcomes).forEach(function(r){if(r.turn===turn)out.push(copy(r));});});return out;
@@ -321,5 +330,5 @@
     }
     return true;
   }
-  TM.EdictOutcomes={recordTransit:recordTransit,courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport};
+  TM.EdictOutcomes={courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport,recordVerdict:recordVerdict};
 })(typeof window!=='undefined'?window:globalThis);

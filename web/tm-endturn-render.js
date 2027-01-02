@@ -531,8 +531,8 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
     shiluText = _formal.shiluText;
     szjSummary = _formal.szjSummary;
     szjTitle = _formal.szjTitle;
-    playerStatus = playerInner = hourenXishuo = xinglu = '';
-    personnelChanges = suggestions = []; edicts = {};
+    playerStatus = _formal.playerStatus; playerInner = _formal.playerInner; personnelChanges = _formal.personnelChanges;
+    hourenXishuo = ''; suggestions = [];
   }
   if(recordLineage && recordLineage.source==='referee-receipts'){
     if(!_refereePublic)throw Error('裁判公开史写口未装载');
@@ -569,7 +569,7 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
   turnSummary = _unescNarr(turnSummary);
   szjSummary = _unescNarr(szjSummary);
   // 1.4 措施4: 死亡角色二次过滤——标记叙事中已死角色的主动行为
-  if (GM.chars && zhengwen) {
+  if (GM.chars && zhengwen && !(typeof TM !== 'undefined' && TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled())) { // 裁判开着：史官的话照原样，不替他加注
     var _deadNames = GM.chars.filter(function(c) { return c.alive === false && c.dead; }).map(function(c) { return c.name; });
     _deadNames.forEach(function(dn) {
       if (dn.length < 2) return;

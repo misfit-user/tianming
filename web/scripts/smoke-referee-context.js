@@ -245,6 +245,23 @@ async function windowBefore(steps, k) {
     await t.s.close();
   });
 
+  await test('开卷就过了水位（窗口设得小）：还没有前情可压，不另花一次写摘要，第一条消息原样发；真装不下，停下来说清是窗口小', async () => {
+    const m = model(), steps = [m.use([['open', { id: 'm1' }]]), closeBoth(m), m.say('收工。')];
+    const est = (await probe(steps)).est[0];
+    const t = await session([steps[0], m.say(SUMMARY), steps[1], steps[2]], opts({ context: { window: Math.round(est * 0.6), reserve: 0 } }), { usage }); // 办过一轮以后照旧压
+    const r = await t.run.go();
+    noViolations(t.s);
+    need(r.stop.reason === 'done', JSON.stringify(r));
+    eq([firstText(t.s.seen[0]), t.s.seen[0].body.messages.length], [FIRST, 1]);
+    eq(plain(t.run.trace()).filter((e) => e.type === 'summary').map((e) => e.data.round), [1]);
+    await t.s.close();
+    const long = { status: 400, json: { type: 'error', error: { type: 'invalid_request_error', message: 'prompt is too long: 999999 tokens > 1000 maximum' } } };
+    const u = await session([long, long, long], opts(), { usage });
+    const full = await u.run.go();
+    need(full.stop.reason === 'context-full' && /窗口太小（光规矩、工具和案单就约 \d+ 千字），请换窗口大些的模型/.test(full.stop.message), JSON.stringify(full.stop));
+    await u.s.close();
+  });
+
   await test('撞过「上下文超长」：预算降到那次分量的九成，往后到水位就主动压（有摘要），不必再撞', async () => {
     const m = model();
     const t = await session([

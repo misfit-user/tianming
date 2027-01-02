@@ -22,9 +22,9 @@ function setup(){
     TMMapLocations:{placeRegionIds(loc){return [loc==='京师'?'home-cell':'remote-cell'];}}},
     after:['tm-edict-confirmed-intent.js','tm-hongyan-edict-ui.js']});
   c.TM.Player={getOriginalPlayerId:()=>actor.id,getCharacter:()=>actor};
-  c.TM.Referee.Writes={define(){},DEGREES:['轻'],localLedgerOwner:()=>fac,
+  c.TM.Referee.Writes={localLedgerOwner:()=>fac,
     find(_kind,key){return {it:all.find(p=>p.id===key||p.name===key)}},mapAuthority:()=>true};
-  for(const f of ['tm-referee-write-civic.js','tm-referee-write-governance.js']) load(c,f);
+  load(c,'tm-edict-origin.js');
   c.TM.Seat={namedPlayerAuthority:()=>c.GM.playerCharacterId===actor.id&&!actor.deposed?{a:actor,f:fac,ruler:true}:null};
   c.TM.Qiju={recordEntry(row){c.GM.qijuHistory.push(row);}};
   c._edictEl=id=>id==='edict-polished-text'?text:null;
@@ -58,7 +58,7 @@ function setup(){
   A.equal(free._governanceOrigin,undefined);
   const explicit=x.publish('命远方主管详核学籍！',{kind:'dispatch',toId:x.local.id});
   A.equal(explicit._governanceOrigin.toId,x.local.id);A.equal(explicit._confirmedEdictIntent.action.region,'remote-cell');
-  const y=x.c.TM.Referee.Civic;
+  const y=x.c.TM.EdictOrigin;
   A.ok(y.originalDeclaration(x.g,explicit));
   x.local.location='京师';A.equal(y.originalDeclaration(x.g,explicit),null);
 }
@@ -113,6 +113,23 @@ for (const conflict of [false,true]) {
     A.equal(g._edictTracker.filter(t=>t.content===text).length,1);
   }
   A.equal(events.filter(x=>x[0]==='国策'&&/颁布国策：崇文兴学/.test(x[1])).length,conflict?0:1);
+}
+// 裁判开着：点选的立策照样入册、照样留原号；别的栏里怎么写都不认，废不废由裁判读原文
+{
+  const x=setup(), {c,g}=x, rows={};
+  for (const name of ['edict-pol','edict-mil','edict-dip','edict-eco','edict-oth']) rows[name]={value:''};
+  let id=0;
+  Object.assign(c,{_$:key=>rows[key], uid:()=> 'ref-'+ ++id, getCurrentGameDay:()=>180,
+    _isSameLocation:(a,b)=>a===b, recordPlayerDecision(){},addEB(){},
+    resetTurnChanges(){},generateChancellorSuggestions:()=>[],_dbg(){},clamp:n=>n});
+  Object.assign(g,{vars:{},memorials:[],facs:[],_capital:'京师',letters:[]});
+  for (const f of ['tm-endturn-mode-contract.js','tm-edict-outcomes.js','tm-endturn-edict.js','tm-endturn-prep.js']) load(c,f);
+  c.TM.Endturn.ModeContract.selectedMode=()=>'referee';
+  const e=x.publish('以劝学为久远之计。',{kind:'enact',name:'崇文兴学'});
+  rows['edict-pol'].value='将「廉政」定为国策。废止国策「崇文兴学」。';
+  c._endTurn_collectInput();
+  A.deepEqual(plain((g.customPolicies||[]).map(p=>p.name)),['崇文兴学'],'裁判开着时点选的立策要入册');
+  A.equal(g.customPolicies[0]._admission.edictId,e.id);
 }
 {
   const x=setup(), choice={kind:'quota',to:375};

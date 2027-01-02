@@ -281,12 +281,11 @@
   }
   Writes.define({
     name:'territory',field:'admin_division_updates',
-    description:'一处舆图格正式易主，只收单格编号、原主、新主与缘由。先看 territory:格编号；只有舆图与源分账都可互证、两方都有正式行政账才记。'+
-      '先确认现实结果，不替玩家或演员发兵、宣战，不改官署或税法；另有占领、归属互相矛盾、整道多格或没有正式分账时不记。真有同件另一笔同向变化用 again。',
+    description:'舆图上的一格易主。先看 territory:格编号，再照现值写。打下来了、割让了才写；发兵、宣战、官署、税法都不在这里。占领和归属互相矛盾的、没有正式分账的不落。',
     parameters:{type:'object',additionalProperties:false,required:['region','from','to','reason'],properties:{
-      region:{type:'string',description:'单个舆图格编号（不是州名、省道组或行政树编号）'},
-      from:{type:'string',description:'原主势力编号或唯一全名'},to:{type:'string',description:'接管势力编号或唯一全名'},
-      reason:{type:'string',description:'事实依据（至多120字）'},again:{type:'string',description:'确为另一笔的原因'},matter:{type:'string',description:'归哪一件'}
+      region:{type:'string',description:'一格的编号，不是州名'},
+      from:{type:'string',description:'原主'},to:{type:'string',description:'新主'},
+      reason:{type:'string',description:'事实依据，120 字以内'},again:{type:'string',description:'同一件里又来一笔时，为什么不是重复'},matter:Writes.MATTER
     }},look:look,run:run
   });
 })(typeof window !== 'undefined' ? window : globalThis);

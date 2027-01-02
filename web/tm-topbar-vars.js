@@ -1640,6 +1640,21 @@ function _renderAllVarsBody() {
     html += '</div></div>';
   }
 
+  // 裁判自立的册子（名册、清单）：公开了的才列
+  var ledgers = typeof TM !== 'undefined' && TM && TM.Referee && TM.Referee.Ledgers ? TM.Referee.Ledgers.listPublic(GM) : [];
+  if (ledgers.length > 0) {
+    html += '<div class="all-vars-group all-vars-measures-group"><div class="all-vars-group-title">推演自立的册子（' + ledgers.length + '）</div>';
+    ledgers.forEach(function(l) {
+      var who = _allVarsResolveOwner(l.owner);
+      html += '<div class="all-vars-card all-vars-measure-card" data-vname="' + _allVarsEsc([l.name, who, l.description].concat(l.rows).join(' ').toLowerCase()) + '" title="' + _allVarsEsc('公开凭据：' + l.basis) + '">' +
+        '<div class="all-vars-measure-head"><span class="all-vars-card-name">' + _allVarsEsc(l.name) + '</span><span class="all-vars-measure-owner">' + _allVarsEsc(who) + '</span></div>' +
+        '<div class="all-vars-measure-meta">' + l.rows.length + ' 条' + (l.updatedTurn > 0 ? ' · 第 ' + l.updatedTurn + ' 回合记到' : '') + '</div>' +
+        (l.description ? '<div class="all-vars-card-desc">' + _allVarsEsc(l.description) + '</div>' : '') +
+        l.rows.map(function(t) { return '<div class="all-vars-card-desc">· ' + _allVarsEsc(t) + '</div>'; }).join('') + '</div>';
+    });
+    html += '</div>';
+  }
+
   if (extraKeys.length > 0) {
     html += '<div class="all-vars-group">';
     html += '<div class="all-vars-group-title">运行时变量（' + extraKeys.length + '）</div>';
@@ -1657,7 +1672,7 @@ function _renderAllVarsBody() {
     html += '</div></div>';
   }
 
-  if (!visibleScenarioVars.length && !measureKeys.length && !extraKeys.length) {
+  if (!visibleScenarioVars.length && !measureKeys.length && !ledgers.length && !extraKeys.length) {
     html += '<div class="all-vars-empty">此剧本未定义额外变量。<br>（七大官方变量已在顶栏展示）</div>';
   }
 

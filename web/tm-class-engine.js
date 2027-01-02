@@ -332,22 +332,6 @@
     });
   }
 
-  // 裁判只回答已核验的这一条；警报正文、回应近账和 120 条截断仍由同一个引擎负责。
-  function answerOpenAlert(alert, root, cls, action, reason) {
-    var m=root&&root.minxin;
-    if (!m||!Array.isArray(m.alerts)||m.alerts.indexOf(alert)<0||!cls||!alert||alert.acknowledged||alert.resolved||
-        !Array.isArray(root.classes)||root.classes.indexOf(cls)<0||alert.id!=='class:'+cls.name||
-        (action!=='defer'&&action!=='partial')||!reason||
-        (m.alertResponseLog!==undefined&&!Array.isArray(m.alertResponseLog))) return false;
-    var log=(m.alertResponseLog||[]).slice();
-    recordAlertResponse(alert,log,alert.id,action,reason,root.turn);
-    var last=log[log.length-1];
-    last.source='referee-alert';last.classId=cls.id;
-    last.alertTurn=alert.turn;last.alertText=alert.text;last.phase=alert.phase;
-    m.alertResponseLog=log.slice(-120);
-    return true;
-  }
-
   function applyAlertResponses(root, responses, options) {
     var source = ensureRootContainers(root);
     options = options || {};
@@ -384,20 +368,6 @@
     required.forEach(function(id) {
       var alert = byId[id];
       if (!alert || alert.resolved || seen[id]) return;
-      // 同回合裁判已单笔应答的原警，不再因旧回写没有重送这一笔记漏答；旧档与下一回合照旧。
-      if (alert.acknowledged && alert.responseTurn === parseTurnNumber(source.turn || options.turn) &&
-          source.minxin.alertResponseLog.some(function(v) {
-            return v && v.source === 'referee-alert' && v.turn === alert.responseTurn && v.alertId === id &&
-              v.className === alert.className && v.action === alert.responseAction && v.reason === alert.responseReason &&
-              (v.alertTurn === alert.turn || (v.alertTurn === v.turn - 1 && alert.turn === v.turn)) &&
-              v.alertText === alert.text && v.phase === alert.phase && v.classId &&
-              (alert.classId == null || alert.classId === v.classId) && Array.isArray(source.classes) &&
-              source.classes.filter(function(c) { return c && (c.name === alert.className || c.id === v.classId); }).length === 1 &&
-              source.classes.some(function(c) {
-                return c && c.id === v.classId && c.name === alert.className && c.revoltState &&
-                  c.revoltState.phase === alert.phase && c.revoltState.lastTurn === alert.turn;
-              });
-          })) return;
       alert.missedCount = parseTurnNumber(alert.missedCount) + 1;
       alert.lastMissedTurn = parseTurnNumber(source.turn || (options && options.turn));
       source.minxin.alertResponseLog.push({
@@ -1283,8 +1253,6 @@
     applyPartyOutcomeToClasses: applyPartyOutcomeToClasses,
     decayRecentPolicyScores: decayRecentPolicyScores,
     buildAlertPrompt: buildAlertPrompt,
-    alertText: alertText,
-    answerOpenAlert: answerOpenAlert,
     applyAlertResponses: applyAlertResponses,
     activeAlerts: activeAlerts,
     refreshClassPhase: refreshClassPhase,

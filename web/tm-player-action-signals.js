@@ -539,7 +539,8 @@
     store.items.push(signal);
     if (store.items.length > MAX_ITEMS) store.items = store.items.slice(-MAX_ITEMS);
     if (raw.mirrorLegacy !== false) mirrorLegacy(root, signal);
-    mirrorSocialPolitical(root, signal, raw);
+    // 裁判开着：玩家写的话只留在这本流水里，动不动阶层党派由裁判读原文定
+    if (!(TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled())) mirrorSocialPolitical(root, signal, raw);
     return clone(signal);
   }
 

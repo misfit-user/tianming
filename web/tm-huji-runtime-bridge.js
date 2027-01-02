@@ -1461,7 +1461,7 @@
       var hukouLedger = syncHukou(root, aggregate, options);
       var corveeLedger = buildCorveeLedger(root, config, aggregate, options);
       var militaryServicePool = buildMilitaryPool(root, config, aggregate, options);
-      if (options.includePlayerSignals) scanPlayerSignals(root, store, options);
+      if (options.includePlayerSignals && !(TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled())) scanPlayerSignals(root, store, options); // 裁判开着不照诏书字眼记户籍操作
       var hardEffects = null;
       if (options.applyHardEffects !== false) {
         hardEffects = applyHardEffects(root, {

@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-07-04T05:30:45.053Z",
+  "updatedAt": "2026-12-31T15:54:10.636Z",
   "entries": {
     "index.html": {
       "dangling": [
@@ -15,11 +15,13 @@
     "editor.html": {
       "dangling": [
         "AIChange",
+        "Acts",
         "ClassEngine",
         "EngineConstants",
         "MemorySourceBound",
+        "OwnRecord",
+        "Referee",
         "Renli",
-        "Roster",
         "ThreeSystems",
         "_registry",
         "errors",

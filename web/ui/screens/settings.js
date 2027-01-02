@@ -282,6 +282,12 @@ export function openSettings({ tab = 'ai' } = {}) {
       const msrCap = input(String(ref.measureCap), { type: 'number', width: '5.5rem' });
       msrCap.dataset.refereeMeasureCap = '1';
       msrCap.addEventListener('change', () => { msrCap.value = String(cfg.setRefereeMeasureCap(msrCap.value)); });
+      const limit = (kind, label) => {
+        const box = input(String((ref.limits || {})[kind] || 0), { type: 'number', width: '5.5rem' });
+        box.dataset.refereeLimit = kind;
+        box.addEventListener('change', () => { box.value = String(cfg.setRefereeLimit(kind, box.value)); });
+        return h('label.st-num', h('span', label), box);
+      };
       const modeSwitch = kaiguan('新裁判推演模式（默认关·实验）', {
         checked: ref.enabled,
         onchange: (on) => {
@@ -325,9 +331,43 @@ export function openSettings({ tab = 'ai' } = {}) {
       replaceChildren(sec,
         h('h5', '新裁判线（实验）'),
         row('推演方式', modeSwitch, '过回合改由多轮工具核办案单＋独立史官按公开回执成史，不混入旧主写回。关闭即恢复默认推演。'),
-        row('上限', h('div.st-nums', h('label.st-num', h('span', '心得上限'), insCap), h('label.st-num', h('span', '记量上限'), msrCap)),
+        row('推演上限', h('div.st-nums', limit('calls', '调用（次）'), limit('tokens', '用字（万）'), limit('minutes', '时长（分）')),
+          '零为不限，这是默认：案单办完自然停。平常一回合约二十到七十轮、二十到五十万字。到了上限，手上这一轮办完就停下来问你：放宽接着办，或就此收束。'),
+        row('条数上限', h('div.st-nums', h('label.st-num', h('span', '心得上限'), insCap), h('label.st-num', h('span', '记量上限'), msrCap)),
           '心得上限 1–1000（默认 200）；自定义记量上限 1–500（默认 100）。'),
         row('本局心得', insBox));
+    }
+    draw();
+    return sec;
+  }
+
+  function actorsSection() {
+    if (typeof cfg.actors !== 'function' || !cfg.actors()) return null;
+    const sec = h('section.st-group');
+    function draw() {
+      const a = cfg.actors();
+      const u = a.usage;
+      const onoff = kaiguan('人物自己动（默认关·实验）', {
+        checked: a.enabled,
+        onchange: (on) => {
+          const r = cfg.setActorsEnabled(on);
+          if (r && r.ok === false) toast(r.error);
+          draw();
+        }
+      });
+      onoff.dataset.actorsToggle = '1';
+      const floors = a.floors.map(({ kind, n }) => {
+        const box = input(String(n), { type: 'number', width: '4.5rem' });
+        box.dataset.actorFloor = kind;
+        box.addEventListener('change', () => { box.value = String(cfg.setActorFloor(kind, box.value)); });
+        return h('label.st-num', h('span', kind), box);
+      });
+      replaceChildren(sec,
+        h('h5', '人物（实验）'),
+        row('人物自己动', onoff, '信到了谁手里、差事派给了谁，那几天谁自己拿主意；每走三十日大约多调二十四次模型。'
+          + (a.enabled && !a.referee ? '眼下没开新裁判推演模式，先开了它才生效。' : '')),
+        row('保底', h('div.st-nums', floors), '每三十日至少几样；设成零就只看事。'),
+        u && u.on ? row('这三十日', h('small.st-note', `用了 ${num(u.used)} / ${num(u.quota)} 次` + (u.over ? `，保底多花 ${num(u.over)} 次` : '') + (u.souls ? `，赋予人格的 ${num(u.souls)} 次` : '') + (u.thinking ? `，眼下 ${num(u.thinking)} 人在思量` : ''))) : null);
     }
     draw();
     return sec;
@@ -344,6 +384,7 @@ export function openSettings({ tab = 'ai' } = {}) {
     return h('div.st-form',
       h('p.st-lead', '诸开关随点随存，作用于此后的推演。标「实验」者尚在试行。'),
       refereeSection(),
+      actorsSection(),
       cfg.toggles().map((g) => h('section.st-group', h('h5', g.group),
         g.group === '即时时钟' ? monthlyRow : null,
         h('div.st-toggles', g.rows.map((r) => kaiguan(r.label, { checked: r.on, onchange: (on) => { try { cfg.setToggle(r.key, on); if (r.key === 'clock:monthly') render(); } catch (e) { toast(e.message); } } }))))));

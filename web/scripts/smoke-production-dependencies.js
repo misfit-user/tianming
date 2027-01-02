@@ -42,8 +42,8 @@ test('production closure contains neither adm-zip nor a vulnerable YAML version'
   const lock = require(path.join(root, 'package-lock.json'));
   assert.equal(pkg.dependencies['adm-zip'], undefined);
   assert.equal(lock.packages['node_modules/adm-zip'].dev, true);
-  assert.equal(updaterRequire('js-yaml/package.json').version, '4.3.2');
-  assert.equal(lock.packages['node_modules/js-yaml'].version, '4.3.2');
+  assert.equal(updaterRequire('js-yaml/package.json').version, '4.3.3');
+  assert.equal(lock.packages['node_modules/js-yaml'].version, '4.3.3');
   // Inspect npm's actual installed runtime closure, not only the root dependency label.
   const npmCli = path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js');
   const r = spawnSync(process.platform === 'win32' ? process.execPath : 'npm',

@@ -152,6 +152,7 @@ function _tmVitalNegatedAfter(sent, deathEndAbs) {
  *  claimType: 'death_of_living'（称在世者已死） | 'alive_of_dead'（称已故者仍在）。gm 缺省取全局 GM。 */
 function _tmDetectVitalConflict(text, gm, deathSubject) {
   try {
+    if (typeof TM !== 'undefined' && TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()) return null; // 裁判开着：记的话对不对得上生死，不由程序照字眼拦
     if (!text || typeof text !== "string") return null;
     var full = text.length > _TM_VITAL_SCAN_CAP ? text.slice(0, _TM_VITAL_SCAN_CAP) : text;
     if (!_TM_VITAL_ANY_RE.test(full)) return null;          // 无任何生死词→放行（绝大多数记忆走这条）
@@ -428,18 +429,8 @@ var NpcMemorySystem = {
       }
     }
 
-    // 4.4: 结构化记忆类型推断
+    // 是恩是怨由写的人说（meta.type），没说就是一般的事：不照句子里的字猜（规划稿第〇章）
     var memType = (meta && meta.type) || 'general';
-    if (memType === 'general') {
-      if (/背叛|叛|反|谋|阴谋/.test(event)) memType = 'betrayal';
-      else if (/恩|救|助|赏|赐|提拔|擢升/.test(event)) memType = 'kindness';
-      else if (/辱|羞|贬|斥|罢/.test(event)) memType = 'humiliation';
-      else if (/升|任|封|授|入仕|及第/.test(event)) memType = 'promotion';
-      else if (/亡|死|丧|失|败/.test(event)) memType = 'loss';
-      else if (/婚|嫁|娶|联姻/.test(event)) memType = 'marriage';
-      else if (/战|征|伐|胜|败/.test(event)) memType = 'military';
-      else if (/问对|谈|说|议/.test(event)) memType = 'dialogue';
-    }
 
     GM._personalMemorySequence = (Number(GM._personalMemorySequence) || 0) + 1; // arch-ok: owning personal-memory writer allocates its persistent record IDs here
     var memEntry = {
@@ -806,7 +797,9 @@ var NpcMemorySystem = {
     function combine(text) {
       var topic = opts.topic || opts.query || '';
       var recalled = topic && typeof TM !== 'undefined' && TM.PersonalMemoryRecall ? TM.PersonalMemoryRecall.personal(GM,ch,topic,6) : '';
-      return [opts.personalOnly ? '' : liveParts.concat(opts.noWorld ? [] : worldParts).join('。'),text,recalled ? '议题相关原始记忆：'+recalled : ''].filter(Boolean).join('。');
+      // 本人言行（一个人只有一份）：在别的场合说过、写过、收到过的，这里一并带上，各场合扮他都读得到。玩家自己扮的人，主意在玩家
+      var own = typeof TM !== 'undefined' && TM.OwnRecord && !ch.isPlayer ? TM.OwnRecord.text(GM, ch, { topic: topic, skip: opts.skipRecord }) : '';
+      return [opts.personalOnly ? '' : liveParts.concat(opts.noWorld ? [] : worldParts).join('。'),text,recalled ? '议题相关原始记忆：'+recalled : ''].filter(Boolean).join('。') + own;
     }
     if(this._memCache[charName] && this._personalStamps[charName]===personalStamp) return combine(this._memCache[charName]);
 
@@ -861,6 +854,12 @@ var NpcMemorySystem = {
     // 4.4: 近期记忆（按重要性前4，结构化格式含类型和重要度）
     // 刀B·单点收口：与本局 GM 生死态冲突的记忆条目不注入（getMemoryContext=问对/奏疏/朝议/廷议/御前/鸿雁/时政/势力/编制 等所有场景共用总入口·此处过滤·全部间接消费者自动受益）
     var _gmcMem = (typeof _tmFilterMemories === 'function') ? _tmFilterMemories(ch._memory, GM) : ch._memory;
+    // 信的全文在本人言行里，铭记四条不再让信的摘要占去（信已收卷、查不到原件的照旧）
+    if (_gmcMem && typeof TM !== 'undefined' && TM.OwnRecord && Array.isArray(GM.letters) && GM.letters.length) {
+      var _keptLetters = {};
+      GM.letters.forEach(function(l) { if (l && l.id != null) { _keptLetters['letter:' + l.id + ':in'] = 1; _keptLetters['letter:' + l.id + ':out'] = 1; } });
+      _gmcMem = _gmcMem.filter(function(m) { return !(m && m.sourceId && _keptLetters[m.sourceId]); });
+    }
     if (_gmcMem && _gmcMem.length > 0) {
       var sorted = _gmcMem.slice().sort(function(a, b) { return b.importance - a.importance; });
       var top = sorted.slice(0, 4);
@@ -868,7 +867,7 @@ var NpcMemorySystem = {
       var circled = ['①','②','③','④','⑤','⑥','⑦','⑧'];
       // 开局前的事回合数记成 0 或负数（天启真档魏忠贤有「T-1800」，0 回合的原来还会写成当前回合），写「开局前」；
       // 类型写中文，general 和认不出的英文代号不写（原来每条都带「类型:general」，2026-11-09）
-      var typeCn = { political: '政事', dialogue: '对谈', career: '仕途', commitment: '承诺', trauma: '创伤', scandal: '丑闻',
+      var typeCn = { political: '政事', dialogue: '对谈', letter: '书信', career: '仕途', commitment: '承诺', trauma: '创伤', scandal: '丑闻',
         social_formation: '结社', scheme: '谋划', military: '军务', family: '家事' };
       parts.push('铭记：' + top.map(function(m) {
         var label = circled[memIdx++] || (memIdx + '.');

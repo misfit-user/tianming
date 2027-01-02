@@ -413,7 +413,7 @@ function openEditorHtml(scnId){
       if (preInfo && preInfo.turn) {
         var preMsg = '上次过回合推演中断（' + (preInfo.scenarioName || '') + ' 第' + preInfo.turn + '回合';
         if (preInfo.eraName) preMsg += ' · ' + preInfo.eraName;
-        preMsg += '）·恢复至本回合操作前？\n（本回合的诏令/批复/对话/调动将保留·AI推演需重新执行）';
+        preMsg += '）·恢复至本回合操作前？\n（本回合的诏令/批复/对话/调动将保留·AI推演需重新执行；裁判推演诏令不改就从断处接着办）';
         if (confirm(preMsg)) {
           showLoading('展卷恢复中……', 40);
           TM_SaveDB.load('pre_endturn').then(async function(record) {

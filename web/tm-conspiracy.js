@@ -855,6 +855,7 @@
       if (!Array.isArray(G._agencyMoveReported)) G._agencyMoveReported = [];
       var seen = G._agencyMoveReported;
       function _mvCat(text) {
+        if (global.TM && TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()) return ''; // 裁判开着不照字眼定是哪一类
         if (/通敌|外藩|敌国|私通北|私通external/.test(text)) return '疑通外镇';
         if (/结党|串联|密会|过从|朋党|联络/.test(text)) return '暗结朋党';
         if (/贿|银|贪|私相授受|财/.test(text)) return '贿门私通';
@@ -890,7 +891,7 @@
         G.currentIssues.push({
           id: 'iss_spy_move_' + (G.turn || 0) + '_' + m.actor + '_' + c, _spyMoveKey: k,
           title: title,
-          description: '密探风闻：' + m.actor + ' 近日行事多避耳目，迹类「' + c + '」，未得实据。若欲穷治，可下诏命有司查办其人。',
+          description: '密探风闻：' + m.actor + ' 近日行事多避耳目，' + (c ? '迹类「' + c + '」，' : '') + '未得实据。若欲穷治，可下诏命有司查办其人。',
           category: '朝局', status: 'pending', raisedTurn: G.turn || 0, _info: true, _spyReport: true
         });
         reported++;
@@ -904,6 +905,7 @@
     G = G || _G(); if (!G) return { targeted: 0, swept: 0 };
     if (G._conspiracyLastScanTurn === G.turn) return { targeted: 0, swept: 0 };
     G._conspiracyLastScanTurn = G.turn;
+    if (global.TM && TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()) return { targeted: 0, swept: 0 }; // 裁判开着：查谁、查得出什么，裁判读原文落账
     var text = _gatherPlayerTurnText(G);
     if (!text) return { targeted: 0, swept: 0 };
     var scan = scanCounterIntel(text, G);

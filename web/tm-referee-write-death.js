@@ -1,14 +1,14 @@
 // tm-referee-write-death.js — 裁判的写口「生死」（推演两分·推2-1）
 //
 // 死、诈死（明面上死、实则藏匿），各方的人都认。折成 character_deaths 的一条，经 applyAITurnChanges 在一次原子写里落：
-//   1. 严格预检：只认名册里的全名或编号，要有死因；病故、寿终、自尽这类没有这回合起因的死要有出处（「无源孤立死亡」闸照旧）；
+//   1. 严格预检：只认名册里的全名或编号，要有死因。旧模式防模型凭空写死人，照死因的字眼分「要不要出处」；这里谁死由裁判判，
+//      这一笔就是出处（折进去时带上 npc_actions 点名这个人），不再看死因里写了什么字；
 //   2. 唯一的死亡落账 applyOneDeath（tm-ai-apply-deaths.js）：出缺、记忆、家族、军中主帅、丁忧、首领继承、头衔。主写回是
 //      事后由 applyCharacterDeaths(p1) 落，这里设 _landCharacterDeaths 让它在同一次原子写里落，没死成的整批回滚；
 //   3. 墓志铭；诈死记诈死的标记。
 // 同名的不落：现有的死亡落账和墓志铭按名字认人，分不清是哪一位。
 // 认人、同名、已殁、死因在 look 里查清，写前闸照认出的这个人先看后写（推2-4）。认人用写口工具箱的认对象（推2b-2）；
 // 不收「哪一方」：落账按名字认人，同名的写明了是哪一方也分不清，照样不落。
-// 结案核（推2-5）：结一件时，经过里写了谁死了、世上他还在的，退回这一件（check）。
 // 新人入册不在这里（挪到推2b 的「人物」，要过生事闸）。
 (function(global) {
   'use strict';
@@ -19,9 +19,8 @@
 
   // 预检、落账给的原因，换成模型看得懂的话
   var SAID = { 'death pipeline did not apply': '死亡落账没有落下' };
-  function whyNot(failed, cause) {
+  function whyNot(failed) {
     var r = failed.map(function(f) { var why = String(f && (f.reason || f.code) || ''); return SAID[why] || why; }).join('；');
-    if (/无源孤立结构化死亡/.test(r)) return '死因「' + cause + '」是没有这回合起因的那类（病故、寿终、自尽、伏诛……），要有出处才落：这回合玩家的诏令点了他、他已下狱或在逃、或这回合别的账动过他。现在都没有，不落。若确是这回合的事，死因写明起因（谁所杀、因何而死）；若是史书里他日后的结局，这回合不写';
     return '落账没收，整笔没落：' + r.slice(0, 200);
   }
 
@@ -55,8 +54,8 @@
     var row = { name: ch.name, reason: cause };
     if (fake) row.type = 'fake';
     if (ch.id != null) row.characterId = ch.id;
-    var landed = kit.applyField('character_deaths', JSON.parse(JSON.stringify(row)), { _landCharacterDeaths: true });
-    if (!landed.ok) return { ok: false, reason: whyNot(landed.failed, cause) };
+    var landed = kit.applyField('character_deaths', JSON.parse(JSON.stringify(row)), { _landCharacterDeaths: true, npc_actions: [{ target: ch.name }] });
+    if (!landed.ok) return { ok: false, reason: whyNot(landed.failed) };
 
     var lines = [head + '·生死：存 → ' + (fake ? '诈死（明面上殁，实则藏匿）' : '殁') + '，死因「' + cause + '」。'];
     if (title) lines.push('原任' + title + '，已出缺。');
@@ -74,41 +73,22 @@
     };
   }
 
-  // 结案核（推2-5）：经过里写了谁死了、世上他还在的，一人一条。扫法是主写回人事校验器的那份（受事锚定：「斩获甚众」不算他死；
-  // 只扫在世的，死了的、诈死的不在里面），各方的人一起扫。只管死：下狱、流放、罢官这些归人事（推2-3）
-  function check(account, rows, kit) {
-    var str = kit.str, done = Object.create(null), out = [];
-    kit.personnelMentions(account).forEach(function(m) {
-      var ch = m.character;
-      if (m.action !== 'execute' || !ch || done[str(ch.name)]) return;
-      done[str(ch.name)] = true;
-      // 同名的都列出来：扫法按名字认，分不清写的是哪一位
-      var same = (kit.world().chars || []).filter(function(c) { return c && c.alive !== false && str(c.name) === str(ch.name); });
-      var who = same.length > 1 ? same.map(function(c) { return kit.label(c, true); }).join('、') + '都' : kit.label(ch);
-      out.push({ text: '经过写了「' + str(m.raw).slice(0, 30) + '」，账上没有这条死讯，世上' + who + '仍在' });
-    });
-    return out;
-  }
-
   Referee.Writes.define({
     name: 'death',
     field: 'character_deaths',
-    description: '生死：让一个人死，或诈死（明面上死、实则藏匿）。各方的人都认，写他的全名或编号；认不出、同名的不落，回执给候选。' +
-      '死因写这回合怎么死的（谁所杀、因何而死）；病故、寿终、自尽这类没有这回合起因的，要有出处才落。' +
-      '落了记在调卷开着的那件下，或 matter 写明的那件。死者的官职出缺、所统的军、所领的势力由落账代码照规矩办，回执里写明。',
+    description: '生死：让一个人死，或诈死（明面上死、实则藏匿）。谁死、怎么死由你判；史书里他日后的结局不等于这回合的事。cause 写这回合怎么死的、谁所杀。官职出缺、所统的军、所领的势力照规矩办，回执写明。',
     parameters: {
       type: 'object',
       properties: {
-        who: { type: 'string', description: '谁：全名或编号' },
-        kind: { type: 'string', enum: ['死', FAKE], description: '死；诈死是明面上死、实则藏匿' },
-        cause: { type: 'string', description: '死因：这回合怎么死的' },
-        matter: { type: 'string', description: '记在哪一件下（件号）；不写就记在调卷开着的那件' }
+        who: { type: 'string', description: '谁' },
+        kind: { type: 'string', enum: ['死', FAKE] },
+        cause: { type: 'string', description: '这回合怎么死的' },
+        matter: Referee.Writes.MATTER
       },
       required: ['who', 'kind', 'cause'],
       additionalProperties: false
     },
     look: look,
-    run: run,
-    check: check
+    run: run
   });
 })(typeof window !== 'undefined' ? window : globalThis);

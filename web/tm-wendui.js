@@ -1965,6 +1965,11 @@ function closeWenduiModal() {
       _wdCleansePendingAudiences(function(q){ return q && q.name !== _targetName; });
     }
     var _ch = findCharByName(_targetName);
+    // 补记行动单（推演两分·演1）：说过话才算见了一面；说的话在纪事里，单子上不另抄
+    if (_ch && typeof TM !== 'undefined' && TM.Acts && (GM.jishiRecords || []).some(function(r) { return r && r.char === _targetName && r.turn === GM.turn && r.npcSaid && (r.mode === _closingMode); })) {
+      TM.Acts.byPlayer(GM, { kind: '见', sub: '问对', to: [{ id: _ch.id, name: _ch.name }], secret: _closingMode === 'private' },
+        { call: 'wendui:' + GM.turn + ':' + _ch.id + ':' + _closingMode, did: [{ what: '见了面', ref: 'talk:问对:' + GM.turn + ':' }], filed: '问对' });
+    }
     if (_ch) {
       _ch._lastMetTurn = GM.turn;
       // ⑧ 私下召见后妃即帝幸眷顾·重置冷落计数(与留宿同源·闭合 _generateConsortAudiences 的"久未蒙幸"循环)

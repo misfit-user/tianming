@@ -14,6 +14,8 @@
 //      回信作为一封新的实程驿递信走原路寄回原发件人信箱。
 //   4. 按日投信（演0）：挂入 TM.Clock.stepDay（在时间线到期之前执行），按日序逐日投递在途信件与待入队来函，
 //      并在玩家收到新信或回函时经未读计数触发时钟自动暂停（autoPause.interaction）。
+//   5. 信归本人（12-28）：他写过的、收到过的信登记进本人言行（TM.OwnRecord），下回不论在哪个场合扮他都读得到；
+//      同一个人同一时刻只开一次酌覆，几封信到了，一封一封地想，后一封看得见前一封怎么答的。
 (function (global) {
   'use strict';
 
@@ -269,6 +271,42 @@
     return '';
   }
 
+  /**
+   * 本人写过的、真收到的信（按稳定编号认人；没有编号的旧信照唯一姓名认）。信就存在 GM.letters 里，不另抄一份。
+   * 截获、追回、在途，写信的人都照样记得自己写了什么；收信的人只有真送到了才算。
+   */
+  function ownLetters(G, ch) {
+    var cid = str(ch && ch.id), name = str(ch && ch.name), rows = [];
+    var unique = !!name && arr(G && G.chars).filter(function (c) { return c && str(c.name) === name; }).length === 1;
+    function me(id, label) { return str(id) ? !!cid && str(id) === cid : unique && str(label) === name; }
+    arr(G && G.letters).forEach(function (l) {
+      if (!l || !str(l.id) || !str(l.content) || (l._sid && G.sid && l._sid !== G.sid)) return;
+      var ref = 'letter:' + str(l.id), got = l.status === 'delivered' || l.status === 'returned' || l.status === 'replying';
+      if (l._deliveryOutcome === 'recipient_unavailable') got = false;
+      var gotDay = l._deliveredDay != null ? l._deliveredDay : l._deliveryDay, gotTurn = l._deliveredTurn || l.deliveryTurn;
+      if (me(l.fromId || l.senderId, l.from)) {
+        rows.push({
+          ref: ref, day: l._sentDay, turn: l.sentTurn, mine: true, head: '致' + (str(l.to) || '某人') + '书', text: l.content,
+          mark: l.status === 'recalled' ? '已追回' : '',
+          knowers: got ? [{ id: str(l.toId), name: str(l.to), via: '收信', from: name, day: gotDay }] : []
+        });
+        return;
+      }
+      if (!got || !me(l.toId || l.recipientId, l.to)) return;
+      var writer = str(l.from) || '来人', oldReply = str(l.reply) && !l._isForged ? str(l.reply) : '';
+      var knowers = [{ id: str(l.fromId), name: writer, via: '写信', day: l._sentDay }];
+      rows.push({
+        ref: ref, day: gotDay, turn: gotTurn, mine: false, head: '收' + writer + '来书', text: l.content, knowers: knowers,
+        mark: l._replyDeclined ? '决意不复' + (str(l._replyDeclinedReason) ? '，缘由：' + str(l._replyDeclinedReason) : '')
+          : l._replyLetterId || oldReply ? '已复' : l._heldUntilDay != null ? '压着没批' + (l._heldReason ? '，' + l._heldReason : '') : l._courierPhase === PHASES.DELIVERED_AWAITING_DECISION && l._replyExpected !== false ? '还没作复' : ''
+      });
+      // 旧式信件的回书写在原信上
+      if (oldReply) rows.push({ ref: ref + ':reply', day: gotDay, turn: gotTurn, mine: true, head: '复' + writer + '书', text: oldReply, knowers: knowers });
+    });
+    return rows;
+  }
+  if (TM.OwnRecord && typeof TM.OwnRecord.register === 'function') TM.OwnRecord.register('letters', ownLetters);
+
   function recordDeliveryReceipt(G, letter, recipient) {
     if (!letter || letter._receiptRecorded || !recipient || !isAlive(recipient)) return false;
     letter._receiptRecorded = true;
@@ -287,7 +325,8 @@
       nms.remember(recipient.name, memTxt, emo, weight, writer, {
         characterRef: recipient,
         _noMirror: true,
-        type: 'dialogue',
+        type: 'letter',
+        sourceId: 'letter:' + str(letter.id) + ':in',
         source: 'witnessed',
         credibility: 100
       });
@@ -575,7 +614,7 @@
           var tLabels = { report: '奏报', plea: '陈情', warning: '急报', intelligence: '密信', personal: '私函' };
           var who = (toCh && toCh.name) || (!letter.toId && letter.to !== '玩家' ? letter.to : '');
           global.NpcMemorySystem.remember(fromCh.name, (who ? '致' + who : '寄出') + (tLabels[nl.type] || '书') + '：' +
-            letter.content.slice(0, 60), '平', 5, who, { characterRef: fromCh, relationshipHandled: true, _noMirror: true });
+            letter.content.slice(0, 60), '平', 5, who, { characterRef: fromCh, relationshipHandled: true, _noMirror: true, type: 'letter', sourceId: 'letter:' + id + ':out' });
         }
         G.letters.push(letter); // arch-ok TM.CourierLetters enqueues in-transit letters
         count++;
@@ -585,6 +624,40 @@
     });
     G._pendingNpcLetters = []; // arch-ok TM.CourierLetters clears flushed NPC letter queue
     return count;
+  }
+
+  /**
+   * 旧推演直接写成「已送达」的 NPC 来信：即时制下照寄信人与收信人的所在算路程，上路，到日才到。
+   * 旧回合制（非真实驿递）原样返回，一个字段也不动。
+   */
+  function putOnRoad(G, letter, opts) {
+    opts = opts || {};
+    if (!G || !letter || letter.status !== 'delivered' || !isAuthenticMode(G, opts.P, null)) return letter;
+    var from = resolveChar(G, letter.fromId, letter.from), to = letter.toId ? resolveChar(G, letter.toId, letter.to) : currentPlayerChar(G);
+    var now = nowDayOf(G, opts.nowDay), days = calcTravelDays(str(from && from.location) || str(letter.fromLocation), str(to && to.location) || str(letter.toLocation),
+      letter.urgency, letter._sendMode);
+    if (from && from.id != null) letter.fromId = from.id;
+    letter.status = 'traveling';
+    letter._sentDay = now;
+    letter._deliveryDay = now + days;
+    letter._travelDays = days;
+    letter.deliveryTurn = (Number(letter.sentTurn) || Number(G.turn) || 1) + Math.max(1, Math.ceil(days / dpvOf(G)));
+    letter._courierMode = 'authentic';
+    letter._courierPhase = PHASES.IN_TRANSIT;
+    return letter;
+  }
+
+  /** 信太多时收卷：先收寄出最早、已经了结的；在途的、等着作复的一封不动，哪怕超出上限 */
+  function keepWithin(letters, max) {
+    var list = arr(letters);
+    if (list.length <= max) return list;
+    function open(l) {
+      return !l || l.status === 'traveling' || l.status === 'replying' || l.status === 'intercepted_forging' ||
+        (l.status === 'delivered' && l._courierPhase === PHASES.DELIVERED_AWAITING_DECISION) || (l._npcInitiated && l._playerRead === false) || l.playerRead === false;
+    }
+    function sentAt(l) { return typeof l._sentDay === 'number' ? l._sentDay : ((Number(l.sentTurn || l.turn) || 1) - 1) * 30; }
+    var drop = new Set(list.filter(function (l) { return !open(l); }).sort(function (a, b) { return sentAt(a) - sentAt(b); }).slice(0, list.length - max));
+    return list.filter(function (l) { return !drop.has(l); });
   }
 
   /**
@@ -703,7 +776,7 @@
 
     if (global.NpcMemorySystem && typeof global.NpcMemorySystem.remember === 'function' && !senderIsPlayer) {
       global.NpcMemorySystem.remember(sender.name, '致' + recipient.name + '书：' + content.slice(0, 60),
-        '平', 5, recipient.name, { characterRef: sender, relationshipHandled: true, _noMirror: true });
+        '平', 5, recipient.name, { characterRef: sender, relationshipHandled: true, _noMirror: true, type: 'letter', sourceId: 'letter:' + id + ':out' });
     }
     return { ok: true, letter: letter };
   }
@@ -767,6 +840,16 @@
     orig._replyDeclined = true;
     orig._replyDeclinedDay = nowDayOf(G, spec.nowDay);
     orig._replyDeclinedReason = str(spec.reason || '收阅暂未作复').slice(0, 120);
+    return { ok: true, original: orig };
+  }
+
+  /** 收件人先压下不批（行动单「批·压下」）：写了几日后再议的，到那天他自己再拿起来想；没写的一直压着 */
+  function hold(G, letterId, untilDay, why) {
+    var orig = arr(G && G.letters).find(function (l) { return l && l.id === letterId; });
+    if (!orig) return { ok: false, reason: 'letter_not_found' };
+    orig._heldUntilDay = typeof untilDay === 'number' ? untilDay : -1;
+    if (orig._heldUntilDay > 0) orig._heldTimes = (Number(orig._heldTimes) || 0) + 1;   // 放过几回了：老放着的，下回得办
+    orig._heldReason = str(why).slice(0, 120);
     return { ok: true, original: orig };
   }
 
@@ -834,7 +917,7 @@
     var roleDesc = str(actor.officialTitle || actor.title || actor.role || '无官职');
     var locDesc = str(actor.location || orig.toLocation || '远方');
     var brief = (TM.Person && typeof TM.Person.brief === 'function')
-      ? TM.Person.brief(actor, { occasion: 'letter', detail: 'full', topic: str(orig.content).slice(0, 80) })
+      ? TM.Person.brief(actor, { occasion: 'letter', detail: 'full', topic: str(orig.content).slice(0, 80), skipRecord: 'letter:' + str(orig.id) })
       : ('姓名：' + actor.name + '；当前职任：' + roleDesc + '；所在：' + locDesc);
     var prompt = '你是' + actor.name + '（现任：' + roleDesc + '，所在：' + locDesc + '）。\n' +
       brief + '\n\n你刚刚通过驿递收到来自' + (orig.from || '寄信人') + '的来信：\n「' + orig.content + '」\n\n' +
@@ -895,12 +978,20 @@
     return s;
   }
 
+  function minderOf(G, l) {
+    var actor = resolveChar(G, l && l.toId, l && l.to);
+    return 'who:' + (actor ? str(actor.id) || str(actor.name) : str(l && (l.toId || l.to)));
+  }
+
   function isLetterDueForNpcDecision(G, l, nowDay, cfg, busy) {
     if (!l || l.status !== 'delivered') return false;
     if (l._courierPhase !== PHASES.DELIVERED_AWAITING_DECISION) return false;
     if (!isAuthenticMode(G, cfg, l)) return false;
     if (l._replyLetterId || l._repliedByLetterId || l._replyDeclined || l._localActivity || l._replyExpected === false) return false;
     if (busy && busy.has(l.id)) return false;
+    if (l._heldUntilDay != null && (l._heldUntilDay < 0 || nowDay < l._heldUntilDay)) return false;
+    // 他正为别的信拿主意：等他想完，再读这一封（同一个人不能同时有两个在想）
+    if (busy && busy.has(minderOf(G, l))) return false;
     var attempts = Number(l._npcDecisionAttempts) || 0;
     if (attempts >= 2) return false;
     if (l._npcDecisionLastDay != null && nowDay < Number(l._npcDecisionLastDay) + 3) return false;
@@ -941,7 +1032,9 @@
       // 交叠批次逐封复核资格与当下日期：前封异步耗时期间，后封若已被别拍试过/冷却中/已回/换角，绝不重发或倒写重试日
       var liveDay = Math.max(day, nowDayOf(G));
       if (!isLetterDueForNpcDecision(G, letter, liveDay, cfg, busy)) { summary.skipped++; continue; }
+      var minder = minderOf(G, letter);
       busy.add(letter.id);
+      busy.add(minder);
       letter._npcDecisionAttempts = (Number(letter._npcDecisionAttempts) || 0) + 1;
       letter._npcDecisionLastDay = Math.max(Number(letter._npcDecisionLastDay) || 0, liveDay);
       try {
@@ -961,6 +1054,7 @@
       } finally {
         letter._npcDecisionLastDay = Math.max(Number(letter._npcDecisionLastDay) || 0, nowDayOf(G));
         busy.delete(letter.id);
+        busy.delete(minder);
       }
     }
     return summary;
@@ -974,6 +1068,8 @@
     opts = opts || {};
     var empty = { ok: true, processed: 0, replied: 0, declined: 0, failed: 0, skipped: 0 };
     if (!G || typeof G !== 'object') return { started: false, count: 0, promise: Promise.resolve(empty) };
+    // 开了「人物自己动」，收信的人自己拿主意（tm-actors.js），这里不再另问一个他
+    if (TM.Actors && TM.Actors.on(G)) return { started: false, count: 0, promise: Promise.resolve(empty) };
     var cfg = opts.P || global.P || {};
     var caller = opts.call || (typeof global.callAI === 'function' ? global.callAI : null);
     var hasKey = !!(opts.call || (cfg.ai && str(cfg.ai.key)) || (cfg.api && str(cfg.api.key || cfg.api.apiKey)));
@@ -1110,8 +1206,16 @@
         return true;
       });
       arrivedMems.forEach(function (mem) {
-        if (typeof global.addEB === 'function') global.addEB('奏疏', (mem.from || '远臣') + '自' + (mem._remoteFrom || '远方') + '的奏疏到达');
+        var where = (mem.from || '远臣') + '自' + (mem._remoteFrom || '远方');
+        if (typeof global.addEB === 'function') global.addEB('奏疏', where + '的奏疏到达');
+        if (TM.Qiju && typeof TM.Qiju.recordEntry === 'function') {
+          TM.Qiju.recordEntry({ turn: Number(G.turn) || 1, date: typeof global.getTSText === 'function' ? global.getTSText(Number(G.turn) || 1) : '',
+            content: '【驿递奏疏】收到' + where + '所上奏疏。' });
+        }
       });
+      if (arrivedMems.length && opts.silent !== true && typeof global.renderMemorials === 'function') {
+        try { global.renderMemorials(); } catch (_rmErr) { /* 无界面环境跳过重画 */ }
+      }
     }
 
     // 6. 汇总今日可由 NPC 独立酌覆的已送达私信编号，供时钟日拍或调用方异步触发
@@ -1132,10 +1236,14 @@
     dispatch: dispatch,
     deliverLetter: deliverLetter,
     flushPendingNpcLetters: flushPendingNpcLetters,
+    putOnRoad: putOnRoad,
+    keepWithin: keepWithin,
+    ownLetters: ownLetters,
     pendingRecipientInbox: pendingRecipientInbox,
     canReply: canReply,
     submitReply: submitReply,
     declineReply: declineReply,
+    hold: hold,
     requestNpcReply: requestNpcReply,
     listDueNpcDecisions: listDueNpcDecisions,
     processPendingNpcDecisions: processPendingNpcDecisions,

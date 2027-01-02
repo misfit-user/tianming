@@ -138,7 +138,7 @@ const events = (list, requests) => list.map((e) => e.type === 'delegate' ? '开'
     need(r.stop.reason === 'limit' && t.s.seen.length === 3, JSON.stringify([r.stop, t.s.seen.length]));
     eq([r.total.calls, t.w.grain], [3, 80]);
     const rc = plain(t.run.receipts())[0];
-    eq([rc.ok, rc.content], [false, '【回执 r1】子裁判 s1 停在半路（到了设置里的上限（调用 3/3），这一轮已办完），落账：已落 2；没结的照旧没结：\n- m1「赈济河南」〔在办〕']);
+    eq([rc.ok, rc.content], [false, '【回执 r1】子裁判 s1 停在半路（到了设置里的上限（调用 3 次，上限 3 次），这一轮已办完），落账：已落 2；没结的照旧没结：\n- m1「赈济河南」〔在办〕']);
     // 子裁判调卷开的件：主案单上是「在办」，但主案单「调卷开着的那件」不跟着换（回来时不算到它开的那件上）
     eq([t.run.docket.get('m1').status, t.run.docket.active()], ['active', null]);
 
@@ -255,12 +255,12 @@ const events = (list, requests) => list.map((e) => e.type === 'delegate' ? '开'
   await test('并着办时子裁判没开成（规矩包出错）：交回停在半路，也等轮到它才交回；别位照办', async () => {
     const m = model();
     const scripts = {
-      main: [m.use([['delegate', { items: ['m1'] }], ['delegate', { items: ['m2'] }], ['delegate', { items: ['m3'] }]]), m.use([['close', { id: 'm2', account: '自己办了' }]]), m.say('收工。')],
+      main: [m.use([['delegate', { items: ['m1'] }], ['delegate', { items: ['m2'], rules: ['fiscal'] }], ['delegate', { items: ['m3'] }]]), m.use([['close', { id: 'm2', account: '自己办了' }]]), m.say('收工。')],
       s1: sub(m, 'm1', -1, -10), s3: sub(m, 'm3', -3, -30)
     };
     const r = routed(scripts, { s1: 5, s3: 5 });
     const seen = [];
-    const rules = (items) => { if (items[0].id === 'm2') throw new Error('规矩包坏了'); return ''; };
+    const rules = (names) => { if (names[0] === 'fiscal') throw new Error('规矩包坏了'); return ''; };
     const t = await session([], { delegate: { rules }, items: three, onEvent: (e) => seen.push(e) }, { route: r.route });
     const out = await t.run.go();
     need(out.stop.reason === 'done', JSON.stringify(out.stop));

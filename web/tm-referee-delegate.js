@@ -30,7 +30,8 @@
       type: 'object',
       properties: {
         items: { type: 'array', items: { type: 'string' }, description: '分给它的件的编号，如 ["m3","m5"]' },
-        brief: { type: 'string', description: '交代：要它怎么办、留意什么（可不写）' }
+        brief: { type: 'string', description: '交代：要它怎么办、留意什么（可不写）' },
+        rules: { type: 'array', items: { type: 'string' }, description: '随件附上哪几套规矩包，写名字，如 military、fiscal，至多 3 套（可不写，它自己也能取）' }
       },
       required: ['items'],
       additionalProperties: false
@@ -63,7 +64,7 @@
     return '';
   }
 
-  // 子裁判的第一条消息：分给它的件、交代、规矩包（调用方给）、玩家的令原文
+  // 子裁判的第一条消息：分给它的件、交代、规矩包（主裁判点名的）、玩家的令原文
   function firstMessage(docket, ids, brief, keep, name, rules) {
     var lines = ['【分办】主裁判把下面这几件交给你办（你是子裁判 ' + name + '）：', docket.render(ids.map(function(id) { return docket.get(id); }))];
     if (str(brief).trim()) lines.push('交代：' + clip(brief, BRIEF_CHARS));
@@ -188,7 +189,7 @@
   async function runOne(host, job, signal, turn) {
     var o = host.opts, run = null, out = null;
     try {
-      var rules = o.delegate && typeof o.delegate.rules === 'function' ? o.delegate.rules(job.ids.map(function(id) { return host.docket.get(id); })) : '';
+      var rules = o.delegate && typeof o.delegate.rules === 'function' ? o.delegate.rules(job.rules) : '';
       run = Referee.createRun({
         system: o.system, keep: host.keep, tools: o.tools,
         firstMessage: firstMessage(host.docket, job.ids, job.brief, host.keep, job.name, rules),

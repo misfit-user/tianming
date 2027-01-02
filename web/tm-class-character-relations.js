@@ -173,13 +173,15 @@
     return normalizeName(className) + '::' + normalizeName(characterId || characterName);
   }
 
+  // 裁判开着：诉求、心思、抱负这些是写给人看的话，不拿来认谁跟谁一路；只看名目、身份、官职、党籍
+  function prose(v) { return TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled() ? '' : v; }
   function classText(cls) {
     return textOf([
       classNameOf(cls),
       cls && cls.className,
       cls && cls.id,
-      cls && cls.demands,
-      cls && cls.currentDemand,
+      prose(cls && cls.demands),
+      prose(cls && cls.currentDemand),
       cls && cls.economicRole,
       cls && cls.role,
       cls && cls.status,
@@ -209,11 +211,11 @@
       ch && ch.party,
       ch && ch.faction,
       ch && ch.stance,
-      ch && ch.personalGoal,
-      ch && ch.innerThought,
+      prose(ch && ch.personalGoal),
+      prose(ch && ch.innerThought),
       ch && ch.familyTier,
       ch && ch.family,
-      toArray(ch && ch.stressSources).join(' '),
+      prose(toArray(ch && ch.stressSources).join(' ')),
       toArray(ch && (ch.tags || ch.labels || ch.keywords || ch.traits || ch.traitIds)).join(' ')
     ]).toLowerCase();
   }
@@ -370,7 +372,7 @@
     var ct = classText(cls);
     var catClass = Object.create(null);
     Object.keys(CATEGORY).forEach(function(k) { if (hasAny(ct, CATEGORY[k].classTokens)) catClass[k] = 1; });
-    var demand = String(cls && (cls.demands || cls.currentDemand) || '');
+    var demand = String(prose(cls && (cls.demands || cls.currentDemand)) || '');
     var demandTokens = [];
     if (demand && normalizeName(demand).length >= 2) {
       demand.split(/[\s,.;:!?，。；、]+/).forEach(function(tok) { tok = normalizeName(tok); if (tok.length >= 2) demandTokens.push(tok); });
@@ -712,7 +714,7 @@
     var state = ensureState(root);
     state.turn = Number(options.turn != null ? options.turn : root.turn) || state.turn || 0;
     var discovered = options.skipDiscovery ? 0 : discoverPairs(root, options);
-    var signals = options.skipSignals ? 0 : ingestSignals(root, options);
+    var signals = options.skipSignals || (TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()) ? 0 : ingestSignals(root, options); // 裁判开着不照流水里的字改交情
     var expired = expireStale(root, options);
     rebuildMirrors(root);
     return {

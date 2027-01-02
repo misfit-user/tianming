@@ -45,15 +45,20 @@ const BEFORE = [
 ];
 
 const AFTER = [
+  'tm-referee-paths.js',
   'tm-referee-writes.js',
   'tm-referee-write-death.js',
   'tm-referee-measures.js',
+  'tm-referee-ledgers.js',
   'tm-referee-write-timeline.js',
   'tm-referee-write-message.js',
+  'tm-referee-write-edit.js',
   'tm-referee-write-fallback.js',
   'tm-referee-read-tools.js',
   'tm-referee-prompt.js',
+  'tm-referee-orders.js',
   'tm-referee-casebook.js',
+  'tm-referee-historian.js',
   'tm-referee-harness.js',
   'tm-referee-history.js',
   'tm-endturn-core.js',
@@ -1003,6 +1008,30 @@ function copyTree(srcDir, dstDir) {
       assert.equal(jVars.body.querySelectorAll('.av-measure').length, 1);
       assert.match(jVars.body.querySelector('.av-measure').textContent, /河道疏浚度/);
       jVars.close('test');
+
+      // 5c. 裁判自立的册子：公开了的新旧两卷都列条目，没公开的一个字不露；检得到册里的条目
+      const Ledgers = c.TM.Referee.Ledgers;
+      for (const g of [c.GM, sharedEsmWin.GM]) {
+        Ledgers.create(g, '义军名册', { description: '内部记法', owner: 'f-a', data: [{ name: '王二', 所在: '白水', 备注: '<b>粗</b>' }] });
+        assert.equal(Ledgers.setVisibility(g, { name: '义军名册', visibility: 'public', publicBasis: { kind: 'order', ref: 'edict:edict-pol', label: '诏籍义军' }, publicDescription: '朝廷所知各路义军' }).ok, true);
+        Ledgers.create(g, '仓亏密单', { description: '密访所得', data: { 永丰仓: '私粜四万石' } });
+      }
+      sharedEsmWin.TM.Referee.Ledgers = Ledgers;
+      c._renderAllVarsBody();
+      const oldRoll = c._testIO.byId['all-vars-body'].innerHTML, newRoll = openAllVars({ game: { select } }), lSec = newRoll.body.querySelector('section.av-ledgers');
+      for (const [which, text] of [['旧', oldRoll], ['新', lSec.textContent]]) {
+        assert(/推演自立的册子/.test(text) && text.includes('义军名册') && text.includes('朝廷所知各路义军') && text.includes('王二：所在 白水') && text.includes('甲朝'), which + '卷：' + text.slice(-600));
+        assert.doesNotMatch(text, /仓亏密单|私粜四万石|内部记法|密访所得/, which + '卷露了没公开的');
+      }
+      assert.doesNotMatch(oldRoll, /<b>粗<\/b>/, '条目里的标签要转义');
+      assert.doesNotMatch(newRoll.body.textContent, /仓亏密单|私粜四万石|内部记法/);
+      const lSearch = newRoll.body.querySelector('.av-search');
+      lSearch.value = '白水';
+      lSearch.dispatch('input');
+      assert.equal(newRoll.body.querySelectorAll('.av-ledgers').length, 1);
+      assert.equal(newRoll.body.querySelectorAll('.av-measures').length, 0);
+      newRoll.close('test');
+      for (const g of [c.GM, sharedEsmWin.GM]) delete g.customLedgers;
     });
 
     // =========================================================================
@@ -1793,12 +1822,12 @@ function copyTree(srcDir, dstDir) {
     });
 
     // =========================================================================
-    // 11. 对抗回归（二轮阻断2）：anyPath 禁绕过记量可见性与上限 + 正式 setMeasureVisibility 主动公开/收回
+    // 11. 对抗回归（二轮阻断2）：edit 禁绕过记量可见性与上限 + 正式 setMeasureVisibility 主动公开/收回
     // =========================================================================
-    await test('11. 对抗回归：anyPath 严禁改写记量元数据与上限，显式公开/收回须走正式 setMeasureVisibility', async () => {
+    await test('11. 对抗回归：edit 严禁改写记量元数据与上限，显式公开/收回须走正式 setMeasureVisibility', async () => {
       const c = setupClassic();
       c.P.conf.refereeMeasureCap = 1;
-      c.GM.vars['普通隐秘量'] = { value: 7, hidden: true, description: '不可经 anyPath 取消隐藏' };
+      c.GM.vars['普通隐秘量'] = { value: 7, hidden: true, description: '不可经 edit 取消隐藏' };
       assert.equal(c.TM.Timeline.schedule(c.GM, {
         id: 'hid-cap-tl', title: '隐案·北城暗探渗透', kind: 'deadline', day: c.GM.simDay, visibility: 'hidden'
       }).ok, true);
@@ -1841,7 +1870,7 @@ function copyTree(srcDir, dstDir) {
           };
         }
         if (round === 2) {
-          // 先在独立一轮经正式 inspect_path 探查受控元数据字段（模拟真实 inspect_path → 次轮 anyPath 绕过链）
+          // 先在独立一轮经正式 inspect_path 探查受控元数据字段（模拟真实 inspect_path → 次轮 edit 绕过链）
           return {
             ok: true, stop: 'tool_use', usage: { input: 20, output: 20 },
             assistant: {
@@ -1860,12 +1889,12 @@ function copyTree(srcDir, dstDir) {
             assistant: {
               role: 'assistant', text: '',
               toolCalls: [
-                // 跨轮 anyPath 篡改 visibility / originKind / 普通隐秘量.hidden / 绕过 cap=1
-                { id: 'm3', name: 'anyPath', input: { path: 'vars.裁判量·暗探密数.visibility', op: 'set', value: 'public', reason: '企图偷改公开', matter: hidMatterId } },
-                { id: 'm4', name: 'anyPath', input: { path: 'vars.裁判量·暗探密数.originKind', op: 'set', value: 'ordinary', reason: '企图降格为普通变量并绕过上限', matter: hidMatterId } },
-                { id: 'm5', name: 'anyPath', input: { path: 'vars.普通隐秘量.hidden', op: 'set', value: false, reason: '企图取消隐藏标记', matter: pubMatterId } },
+                // 跨轮 edit 篡改 visibility / originKind / 普通隐秘量.hidden / 绕过 cap=1
+                { id: 'm3', name: 'edit', input: { edits: [{ path: 'vars.裁判量·暗探密数.visibility', op: 'set', value: 'public' }], reason: '企图偷改公开', matter: hidMatterId } },
+                { id: 'm4', name: 'edit', input: { edits: [{ path: 'vars.裁判量·暗探密数.originKind', op: 'set', value: 'ordinary' }], reason: '企图降格为普通变量并绕过上限', matter: hidMatterId } },
+                { id: 'm5', name: 'edit', input: { edits: [{ path: 'vars.普通隐秘量.hidden', op: 'set', value: false }], reason: '企图取消隐藏标记', matter: pubMatterId } },
                 // 合法修改 .value 仍应允许
-                { id: 'm6', name: 'anyPath', input: { path: 'vars.裁判量·暗探密数.value', op: 'delta', delta: 6, reason: '暗探增至二十', matter: hidMatterId } },
+                { id: 'm6', name: 'edit', input: { edits: [{ path: 'vars.裁判量·暗探密数.value', op: 'add', value: 6 }], reason: '暗探增至二十', matter: hidMatterId } },
                 // cap=1 下再登记第二个量必须被拦截
                 { id: 'm7', name: 'registerMeasure', input: { name: '超限第二量', unit: '点', min: 0, max: 10, value: 1, description: '测试超限', reason: '测试', matter: pubMatterId } },
                 // 在隐案下调用 setMeasureVisibility 设为 public 必须被拒绝
@@ -1910,11 +1939,11 @@ function copyTree(srcDir, dstDir) {
       assert.equal(byCall('m2a').isError, false, 'inspect_path 只读读取 visibility 不受限');
       assert.equal(byCall('m2b').isError, false, 'inspect_path 只读读取 originKind 不受限');
       assert.equal(byCall('m2c').isError, false, 'inspect_path 只读读取 hidden 不受限');
-      assert.equal(byCall('m3').isError, true, '跨轮 anyPath 篡改 visibility 必须被拦');
+      assert.equal(byCall('m3').isError, true, '跨轮 edit 篡改 visibility 必须被拦');
       assert.match(byCall('m3').content || '', /setMeasureVisibility/);
-      assert.equal(byCall('m4').isError, true, '跨轮 anyPath 篡改 originKind 必须被拦');
-      assert.equal(byCall('m5').isError, true, '跨轮 anyPath 篡改普通变量 hidden 控制字段必须被拦');
-      assert.equal(byCall('m6').isError, false, 'anyPath 在 [min,max] 内合法改 .value 仍须通过');
+      assert.equal(byCall('m4').isError, true, '跨轮 edit 篡改 originKind 必须被拦');
+      assert.equal(byCall('m5').isError, true, '跨轮 edit 篡改普通变量 hidden 控制字段必须被拦');
+      assert.equal(byCall('m6').isError, false, 'edit 在 [min,max] 内合法改 .value 仍须通过');
       assert.equal(byCall('m7').isError, true, 'originKind 未被改脏，cap=1 仍稳拦第二个记量');
       assert.equal(byCall('m8').isError, true, '隐案下调 setMeasureVisibility(public) 必须被拦');
 

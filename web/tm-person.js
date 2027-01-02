@@ -176,11 +176,14 @@
     memory: function (ch, opts) {
       var memInfo = '';
       if (typeof NpcMemorySystem !== 'undefined') {
-        var _mem = (opts && opts.topic) ? NpcMemorySystem.getMemoryContext(ch.name, { topic: opts.topic }) : NpcMemorySystem.getMemoryContext(ch.name);
+        var _mem = (opts && (opts.topic || opts.skipRecord)) ? NpcMemorySystem.getMemoryContext(ch.name, { topic: opts.topic, skipRecord: opts.skipRecord, noWorld: opts.noWorld }) : NpcMemorySystem.getMemoryContext(ch.name);
         if (_mem) memInfo = '\n【记忆】此角色记得：' + _mem;
         // 4.6: 注入对话记忆——从NPC记忆中提取type='dialogue'的条目
         if (ch._memory && ch._memory.length > 0) {
-          var _dialogueMems = ch._memory.filter(function(m) { return m.type === 'dialogue'; });
+          // 收到的信是别人的话，不能写成「上次你说过」（旧档里收信也记作 dialogue，照开头认出来）
+          // 当面说过的原话在本人言行里（TM.OwnRecord 从纪事读），这里只补纪事已经收走的
+          var _ownWords = TM.OwnRecord ? TM.OwnRecord.of(root.GM, ch).filter(function(e) { return /^talk:/.test(e.ref); }).map(function(e) { return e.turn; }) : [];
+          var _dialogueMems = ch._memory.filter(function(m) { return m.type === 'dialogue' && !/^收.{1,24}亲笔/.test(m.event || '') && _ownWords.indexOf(m.turn) < 0; });
           if (_dialogueMems.length > 0) {
             var _recentDialogues = _dialogueMems.slice(-3);
             memInfo += '\n【往次问对记忆】';
@@ -251,8 +254,12 @@
 
   // ── 人2：人格核只有一个来源，各机制、各档一字不差（tuiyan.md 7.2；施工单 E:/tianming-tmp/orders/人2-各机制接人物底子-施工单.md）──
   // 开关 P.conf.personUnifiedEnabled，默认关：关着时各机制照旧各拼各的，提示词逐字不变；开着时都从这里取。
+  // 「人物自己动」开着也算开：他自己拿主意时读的是这一份，别的场合扮他就不能读另一份（推演两分·演3）。
   function on() {
-    try { return !!(typeof P !== 'undefined' && P && P.conf && P.conf.personUnifiedEnabled === true); } catch (_) { return false; }
+    try {
+      if (typeof P !== 'undefined' && P && P.conf && P.conf.personUnifiedEnabled === true) return true;
+      return !!(typeof TM !== 'undefined' && TM && TM.Actors && typeof GM !== 'undefined' && TM.Actors.on(GM));
+    } catch (_) { return false; }
   }
   function _s(v) { return v == null ? '' : String(v).trim(); }
   // 片段收尾补换行（人设长文、识别状态、记忆这几块有的不带结尾换行，后一块会粘在同一行）
@@ -273,7 +280,9 @@
       if (!id) return;
       var def = null;
       for (var i = 0; i < defs.length; i++) { if (defs[i] && defs[i].id === id) { def = defs[i]; break; } }
-      var name = def && def.name ? _s(def.name) : (/[\u4e00-\u9fff]/.test(id) ? id : '');
+      // 剧本没定义、特质库里有的代号，用库里的中文名：代码判性情时认得它，扮他的人也要看得到
+      var known = !def && typeof TRAIT_LIBRARY !== 'undefined' && TRAIT_LIBRARY && TRAIT_LIBRARY[id];
+      var name = def && def.name ? _s(def.name) : known && known.name ? _s(known.name) : (/[\u4e00-\u9fff]/.test(id) ? id : '');
       if (name && !seen[name]) { seen[name] = 1; out.push(name); }
     });
     return out;
@@ -409,7 +418,7 @@
       if (cls && _s(cls.demands)) out += '【阶层诉求】' + _s(cls.demands).slice(0, 40) + '\n';
     }
     if (typeof ch.family === 'string' && ch.family && typeof GM !== 'undefined' && GM) {
-      var clan = (GM.chars || []).filter(function (c) { return c && c.alive !== false && c.name !== ch.name && c.family === ch.family; });
+      var clan = (GM.chars || []).filter(function (c) { return c && c.alive !== false && c.name !== ch.name && c.family === ch.family && !(_s(c.faction) && _s(ch.faction) && c.faction !== ch.faction); });   // 「李氏」这样只写姓的，隔着国的不算一家
       if (clan.length) out += '【同族】' + clan.slice(0, 3).map(function (c) { return c.name; }).join('、') + '\n';
     }
     return out;
@@ -467,6 +476,7 @@
   //   detail:'full' 其他场合（书信、御前深问、势力首领）：人格核 + 人设长文 + 处境 + 背景 + 记忆 + 心里有数 + 认知画像与应对规矩。
   //   detail:'brief'（常朝、廷议、御前直陈、朝议插话，一场好几个人、每人一次调用）：人格核 + 人设长文 + 处境一行 + 记忆
   //     + 承诺、野心 + 认知画像（与完整档同一段，只少被问到不知之事怎么应对那几条）。
+  //   occasion:'actor'（tm-actor-model.js）：完整档，只是记忆里不带天下大势。
   //   detail:'line'：名单一行。
   //   都不含场合规矩（怎么说、对谁说、返回格式归各机制）。
   // 片段只有【标题】没有内容时不写（交办凭据的 helper 在 TM.ImperialOrders 在时总带标题，哪怕此人什么交办都没有）。
@@ -476,7 +486,9 @@
     opts = opts || {};
     if (!ch) return '';
     var name = opts.name || ch.name;
-    var memOpts = opts.topic ? { topic: opts.topic } : null;
+    var skip = opts.skipRecord || (TM.OwnRecord ? TM.OwnRecord.nowTalking(root.GM, opts.occasion, opts.topic) : '');
+    // 演员自己拿主意时，天下大势另按他听没听说给，记忆里不带
+    var memOpts = opts.topic || skip ? { topic: opts.topic, skipRecord: skip, noWorld: opts.occasion === 'actor' } : null;
     var view = opts.occasion === 'wendui' ? { speakerOnly: true } : null;
     if (opts.detail === 'line') return line(ch, opts);
     if (opts.detail === 'brief') {

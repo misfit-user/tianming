@@ -125,7 +125,7 @@ function bootLegacyRuntime() {
   ctx.window = ctx;
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  for (const rel of ['tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
+  for (const rel of ['tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-historian.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
     vm.runInContext(fs.readFileSync(path.join(WEB, rel), 'utf8'), ctx, { filename: rel });
   }
   return { ctx, toasts, domById, getSaveCalls: () => saveCalls };
@@ -166,6 +166,15 @@ async function main() {
     assert.equal(ctx.P.conf.refereeMeasureCap, 500);
     ctx._setRefereeInsightCap(120);
     assert.equal(ctx.P.conf.refereeInsightCap, 120);
+
+    // 一次推演的上限：缺省不限；乱填归零，设了就照设的拦
+    const limitsNow = () => JSON.parse(JSON.stringify(ctx.TM.Referee.Harness.limitsOf(ctx.P)));
+    assert.deepEqual(limitsNow(), {});
+    ctx._setRefereeLimit('refereeCallCap', '40'); ctx._setRefereeLimit('refereeTokenCap', 60); ctx._setRefereeLimit('refereeMinuteCap', 15); ctx._setRefereeLimit('key', 9);
+    assert.deepEqual(limitsNow(), { calls: 40, tokens: 600000, ms: 900000 });
+    assert.equal(ctx.P.conf.key, undefined);
+    ctx._setRefereeLimit('refereeCallCap', '不限'); ctx._setRefereeLimit('refereeTokenCap', -5); ctx._setRefereeLimit('refereeMinuteCap', '');
+    assert.deepEqual(limitsNow(), {});
 
     // Add 3 insights on same turn, delete middle, add 4th -> ID MUST NOT collide!
     const a1 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, {
@@ -317,7 +326,7 @@ async function main() {
     ctx.window = ctx;
     ctx.globalThis = ctx;
     vm.createContext(ctx);
-    for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
+    for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-historian.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
       vm.runInContext(fs.readFileSync(path.join(WEB, rel), 'utf8'), ctx, { filename: rel });
     }
     ctx._prepareGMForSave = (gm, p) => ({ GM: gm, P: p });
@@ -468,7 +477,7 @@ async function main() {
     ctx.window = ctx;
     ctx.globalThis = ctx;
     vm.createContext(ctx);
-    for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
+    for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-historian.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
       vm.runInContext(fs.readFileSync(path.join(WEB, rel), 'utf8'), ctx, { filename: rel });
     }
     ctx._prepareGMForSave = (gm, p) => ({ GM: gm, P: p });
@@ -594,7 +603,7 @@ async function main() {
       ctx.window = ctx;
       ctx.globalThis = ctx;
       vm.createContext(ctx);
-      for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
+      for (const rel of ['tm-save-lifecycle.js', 'tm-save-close-flush.js', 'tm-endturn-mode-contract.js', 'tm-referee-prompt.js', 'tm-referee-historian.js', 'tm-referee-harness.js', 'tm-player-settings.js']) {
         vm.runInContext(fs.readFileSync(path.join(WEB, rel), 'utf8'), ctx, { filename: rel });
       }
       ctx._prepareGMForSave = (gm, p) => ({ GM: gm, P: p });
@@ -709,6 +718,7 @@ async function main() {
 
   await test('2. 新界面典章设置：玩法页展示新裁判开关、上限与本局心得列表，点击删除与清空即时同步', async () => {
     const { ctx } = bootLegacyRuntime();
+    for (const rel of ['tm-timeline.js', 'tm-actor-mind.js', 'tm-actor-inbox.js', 'tm-actors.js']) vm.runInContext(fs.readFileSync(path.join(WEB, rel), 'utf8'), ctx, { filename: rel });
     const a1 = ctx.TM.Referee.Prompt.addInsight(ctx.GM, ctx.P, {
       name: '赈灾实拨核验',
       when: '灾荒开仓放粮时',
@@ -771,6 +781,26 @@ async function main() {
       modeInput.dispatch('change');
       assert.equal(ctx.P.conf.refereeModeEnabled, true);
       assert.equal(cfgMod.referee().enabled, true);
+
+      const boxes = body.querySelectorAll('[data-referee-limit]');
+      assert.deepEqual(boxes.map((x) => [x.dataset.refereeLimit, x.value]), [['calls', '0'], ['tokens', '0'], ['minutes', '0']]);
+      boxes[1].value = '80'; boxes[1].dispatch('change');
+      assert.equal(ctx.P.conf.refereeTokenCap, 80); assert.equal(cfgMod.referee().limits.tokens, 80);
+      boxes[1].value = '0'; boxes[1].dispatch('change');
+      assert.equal(cfgMod.referee().limits.tokens, 0);
+      // 人物自己动（演2）：缺省关，开了存下；保底逐样改，越界的收回来；旧界面那一份照着同一处读
+      const actorsInput = body.querySelector('[data-actors-toggle="1"] input');
+      assert.equal(actorsInput.checked, false, 'actors switch starts off');
+      actorsInput.checked = true;
+      actorsInput.dispatch('change');
+      assert.equal(ctx.P.conf.actorsEnabled, true);
+      const floorBox = body.querySelector('[data-actor-floor="奏疏"]');
+      assert.equal(floorBox.value, '2', '奏疏缺省每三十日两道');
+      floorBox.value = '99';
+      floorBox.dispatch('change');
+      assert.equal(floorBox.value, '10'); assert.equal(ctx.TM.Actors.floors()['奏疏'], 10); assert.equal(ctx.TM.Actors.floors()['来信'], 0);
+      const oldPanel = ctx._renderActorSettingsHtml();
+      assert.match(oldPanel, /id="s-actors-enabled" checked/); assert.match(oldPanel, /data-actor-floor="奏疏" min="0" max="10" value="10"/);
 
       // Verify both insights rendered
       let items = body.querySelectorAll('[data-referee-insight-id]');

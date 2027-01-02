@@ -330,10 +330,11 @@ export function referee() {
     ? promptMod.insightCapOf(g, p)
     : Math.max(1, Math.min(parseInt(c.refereeInsightCap, 10) || 200, 1000));
   const measureCap = Math.max(1, Math.min(parseInt(c.refereeMeasureCap, 10) || 100, 500));
+  const limits = { calls: refereeLimit(c.refereeCallCap), tokens: refereeLimit(c.refereeTokenCap), minutes: refereeLimit(c.refereeMinuteCap) };
   const insights = promptMod && typeof promptMod.listInsights === 'function'
     ? promptMod.listInsights(g)
     : (g && Array.isArray(g._refereeInsights) ? g._refereeInsights.filter((r) => r && r.name).map((r) => ({ ...r })) : []);
-  return { enabled, insightCap, measureCap, insights, inGame: !!(g && g.running) };
+  return { enabled, insightCap, measureCap, limits, insights, inGame: !!(g && g.running) };
 }
 export function setRefereeEnabled(on) {
   if (rehearsal()) return offlineError();
@@ -370,6 +371,19 @@ export function setRefereeMeasureCap(value) {
     if (typeof w.saveP === 'function') w.saveP({ light: true });
   }
   return referee().measureCap;
+}
+// 一次推演的上限（次、万字、分钟），零为不限
+const REFEREE_LIMITS = { calls: 'refereeCallCap', tokens: 'refereeTokenCap', minutes: 'refereeMinuteCap' };
+const refereeLimit = (v) => Math.max(0, Math.min(parseInt(v, 10) || 0, 99999));
+export function setRefereeLimit(kind, value) {
+  const key = REFEREE_LIMITS[kind];
+  if (!key || rehearsal()) return referee().limits[kind] || 0;
+  if (typeof w._setRefereeLimit === 'function') w._setRefereeLimit(key, value);
+  else {
+    conf()[key] = refereeLimit(value);
+    if (typeof w.saveP === 'function') w.saveP({ light: true });
+  }
+  return referee().limits[kind];
 }
 export function removeRefereeInsight(idOrName) {
   const g = w.GM || null;
@@ -510,6 +524,21 @@ export function importMusic(files) {
 export function removeTrack(id) {
   const a = w.AudioSystem;
   return !!(a && typeof a.removeUserTrack === 'function' && a.removeUserTrack(String(id)));
+}
+// 人物自己动（默认关；裁判推演模式下、钟走着才跑）：开关、各样产出的保底、名额用到哪了
+export function actors() {
+  const A = w.TM && w.TM.Actors;
+  if (!A) return null;
+  return { enabled: conf().actorsEnabled === true, referee: referee().enabled, floors: Object.entries(A.floors()).map(([kind, n]) => ({ kind, n })), usage: w.GM ? A.usage(w.GM) : null };
+}
+export function setActorsEnabled(on) {
+  if (rehearsal()) return offlineError();
+  w._setActorsEnabled(!!on);
+  return { ok: true, enabled: conf().actorsEnabled === true };
+}
+export function setActorFloor(kind, value) {
+  if (!rehearsal()) w._setActorFloor(kind, value);
+  return w.TM.Actors.floors()[kind];
 }
 // 退出游戏：桌面版无边框全屏，得有个门；window.close() 走主进程的存盘握手再退。浏览器关不掉玩家自己开的页，不给这个门
 export function canQuit() {

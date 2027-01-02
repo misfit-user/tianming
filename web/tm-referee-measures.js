@@ -218,7 +218,7 @@
     var existing = get(game, norm.full);
     if (existing) {
       return { ok: false, reason: '「' + norm.full + '」已登记（现值 ' + existing.entry.value + str(existing.entry.unit) +
-        '），不可重复登记；如需调整请用 anyPath 修改 vars.' + norm.full + '.value' };
+        '），不可重复登记；如需调整请用 edit 改 ' + norm.full };
     }
     var cap = capOf(game, cfg);
     var curCount = list(game).length;

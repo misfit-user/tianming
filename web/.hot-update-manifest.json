@@ -3236,8 +3236,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "a883a10b2c548dd69c048421de0aafbdd8999c1e01f9eaf6e424f61965405156",
-      "size": 115714
+      "sha256": "f106edff405c47fef60d8bfad4c98c7384c9170f2b584d041a53945368f2ffbe",
+      "size": 115718
     },
     {
       "path": "INDEX.md",
@@ -4091,13 +4091,13 @@
     },
     {
       "path": "tm-act-kinds.js",
-      "sha256": "beee6615f6d99c6b6e8369115b0ea3f4ff6fe199d383cada4cd03493227968a8",
-      "size": 31819
+      "sha256": "4050161c3799ed0250564ce9de69fb23278210859fb06367a67749d4aff64a09",
+      "size": 33875
     },
     {
       "path": "tm-actor-inbox.js",
-      "sha256": "e593c3b47c0df5eccfcad0366d903d8fb57a3ba0ac8525011a1f998a6411f0fa",
-      "size": 20785
+      "sha256": "8a924d0de76dd02183528f4b2f5f5311b0a543941eb101cc591cbd56b7e50b34",
+      "size": 23340
     },
     {
       "path": "tm-actor-log.js",
@@ -4116,13 +4116,13 @@
     },
     {
       "path": "tm-actor-model.js",
-      "sha256": "d020f66fffb5195d0aa049469972c41d8957937cb1690c454688a85b03238c64",
-      "size": 28595
+      "sha256": "ea9785c61629db634bfb245d819ca2c75fd71f5d249485f96b6ccb5a19d869d3",
+      "size": 29899
     },
     {
       "path": "tm-actors.js",
-      "sha256": "b982be4cdfed3de1d1b287d78d58c179f3983f462e7c968a8ba760dceabca38f",
-      "size": 42936
+      "sha256": "c0a9f95101809d56a7ec70cb076303498a7d77e320f438d5bc303fcd9792b7cd",
+      "size": 42993
     },
     {
       "path": "tm-acts.js",
@@ -5031,8 +5031,8 @@
     },
     {
       "path": "tm-faction-diplomacy.js",
-      "sha256": "7a459e4af3ae7432649ebfd81a91c1636b8e7dc8f22b7820c5e48b6da1dc9e97",
-      "size": 34326
+      "sha256": "bd856943b189ecc5ba10ad7bedb82580027b6c2f33d9ba968897d7f3d79c9bd6",
+      "size": 35701
     },
     {
       "path": "tm-faction-goal-stack.js",
@@ -6076,8 +6076,8 @@
     },
     {
       "path": "tm-party-inference.js",
-      "sha256": "dd7af58e8f8a70ce7571c17975c46ba4bbbf6eb8534dad83f15ea9832b52a622",
-      "size": 30660
+      "sha256": "46ac7685ad0b69aa3a73571fdeb5ac293f15db64065a9277a50f8d6c6298f89f",
+      "size": 32215
     },
     {
       "path": "tm-patches-start.js",
@@ -6151,8 +6151,8 @@
     },
     {
       "path": "tm-political-actions.js",
-      "sha256": "3266d90fb0a3ce723847155ee78ec12fc015017fb4c56d595bd067eca8c461e2",
-      "size": 49123
+      "sha256": "ea86a5d86cdccfe7d5b01c93200c4f7aeca90ea2116070566c8555be2da17408",
+      "size": 49177
     },
     {
       "path": "tm-post-turn-jobs.js",
@@ -6596,8 +6596,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "b996e36cd87113a95d6c385163878c5bcac90f4543db42db4e6f42ebec93cb23",
-      "size": 186391
+      "sha256": "9d1792c0e89a6a200386b4667d22d70c5ff6d2634c8b9e2cc2c3a4a201f9227a",
+      "size": 186395
     },
     {
       "path": "tm-start-selector.js",

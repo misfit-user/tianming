@@ -69,9 +69,9 @@
   }
   // 手上有约书等着他答复的
   function awaited(ch,fac){return !!TM.FactionDiplomacy&&TM.FactionDiplomacy.due(ch,fac);}
-  // 人物自己动开着（演员线）：平日的主意归 TM.Actors 一处拿，这里不再替同一个人另想一遍，只请有约书等着答复的人（演员还答不了约书）
+  // 人物自己动开着（演员线）：平日的主意归 TM.Actors 一处拿，约书也由他自己答（演5c），这里不再替同一个人另想一遍，只请约上还有东西没交割的人
   function yields(){return !!TM.Actors&&TM.Actors.taken(G()).people;}
-  function askable(fac){var rows=principals(fac);return yields()?rows.filter(function(r){return awaited(r.actor,fac);}):rows;}
+  function askable(fac){var rows=principals(fac);return yields()?rows.filter(function(r){return !!TM.FactionDiplomacy&&TM.FactionDiplomacy.owes(r.actor,fac);}):rows;}
   function choose(fac,power,own){
     var rows=own?askable(fac):principals(fac,power),st=ledger().state(G());if(!st.politicalSchedule)st.politicalSchedule={};
     var plans=ledger().ensurePlans(G());function waiting(ch){return plans.some(function(p){return p.actorId===ch.id&&p.kind==='political_candidate'&&p.status==='active';})||awaited(ch,fac);}

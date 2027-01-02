@@ -112,10 +112,25 @@
 
   // ─── 批：到本站文书的准、驳、转呈、压下。当场定，回批按路程走 ───
   var VERDICTS = ['准', '驳', '转呈', '压下'];
+  // 别国递来的约书（演5c）：答复走外交那本账，允是签字，改约是还价；两边都签了才成约
+  var PACT = { 允: 'accept', 不允: 'reject', 改约: 'counter', 缓议: 'defer' };
+  var PACT_WHY = { final_signature_authority_required: '他没有定约的权，只能递话', current_representative_authority_required: '他代表不了这一方', counter_terms_required: '改约要写明改成怎样', proposal_already_resolved: '这份约书已经了结' };
+  function pactOf(sheet, ch) {
+    var D = TM.FactionDiplomacy, id = /^pact:/.test(str(sheet.on)) ? str(sheet.on).slice(5) : '';
+    return id && D && D.awaiting ? D.awaiting().filter(function (r) { return r.id === id && r.actor === ch; })[0] || null : null;
+  }
+  function answerPact(sheet, ch) {
+    var r = pactOf(sheet, ch), bound = r && TM.PoliticalActions.bind(r.organization, str(ch.id), { source: 'actor', sourceId: 'pact:' + sheet.id }), got;
+    if (!bound) return no('这份约书他答不了');
+    got = TM.FactionDiplomacy.applyResponses(r.organization, [{ proposalId: r.id, proposalVersion: r.version, decision: PACT[sheet.verdict], counterTerms: sheet.verdict === '改约' ? sheet.text : undefined, reason: sheet.text }], null, { binding: bound }).results[0] || {};
+    if (got.outcome !== 'submitted' && got.outcome !== 'completed') return no(PACT_WHY[got.reason] || '没能答复');
+    return { ok: true, did: [{ what: got.outcome === 'completed' ? '两边都签了，约成' : '答复了约书：' + sheet.verdict, ref: str(sheet.on) }], arrivals: [] };
+  }
   register('批', {
-    who: channel('pi'),
+    who: function (G, sheet, ctx) { return /^pact:/.test(str(sheet.on)) ? OK : channel('pi')(G, sheet, ctx); },     // 答不答得了约书，外交那本账看他的权
     check: function (G, sheet, ctx) {
       var l = letterOf(G, sheet.on);
+      if (/^pact:/.test(str(sheet.on))) return !PACT[sheet.verdict] ? no('答约书写允、不允、改约、缓议之一') : pactOf(sheet, ctx.ch) ? OK : no('这份约书不在他手上，或已经了结');
       if (VERDICTS.indexOf(sheet.verdict) < 0) return no('批语写准、驳、转呈、压下之一');
       if (!l || str(l.toId) !== str(ctx.ch.id) || !TM.CourierLetters.canReply(G, l, ctx.ch)) return no('这件文书不在他案头，或已经批过');
       if (sheet.verdict === '转呈') return people(sheet).length ? reader(G, people(sheet)[0]) : no('没写转呈给谁');
@@ -123,6 +138,7 @@
     },
     act: function (G, sheet, ctx) {
       var l = letterOf(G, sheet.on), CL = TM.CourierLetters, r;
+      if (/^pact:/.test(str(sheet.on))) return answerPact(sheet, ctx.ch);
       if (sheet.verdict === '压下') {
         var wake = sheet.after > 0 ? sheet.day + Math.round(sheet.after) : null;
         CL.hold(G, l.id, wake, sheet.text);
@@ -141,7 +157,7 @@
     // 准了的是一道令：落到实处怎样归裁判。批奏疏由奏疏那一路立案，这里不重复立
     leave: function (s) { return s.verdict === '准' && /^letter:/.test(s.on || '') ? [{ from: '令下', title: '准了' + (s.title ? '「' + s.title + '」' : '来文所请') + '，落到实处怎样' }] : []; },
     news: function () { return []; },
-    title: function (s) { return (s.verdict || '批') + '了' + (s.title ? '「' + s.title + '」' : '来文'); }
+    title: function (s) { return /^pact:/.test(str(s.on)) ? '答复约书：' + s.verdict : (s.verdict || '批') + '了' + (s.title ? '「' + s.title + '」' : '来文'); }
   });
 
   // ─── 见：同在一地才见得成。先登门，见不见由对方定，他另交一张「应见」「不见」；说出口的话成为在场者的共知，想探的、想瞒的只归本人（演4）───

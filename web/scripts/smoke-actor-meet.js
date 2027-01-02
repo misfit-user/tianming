@@ -100,7 +100,7 @@ const quietDown = (c) => { c.P.conf.actorFloors = { 奏疏: 0, 文事: 0, 来信
     let stop = true, free = () => {}; const was = seen.minutes.length, held = new Promise((r) => { free = r; });
     say = { 魏忠贤: () => ({ acts: [{ kind: '见', sub: '应见', text: '我没有话说。' }] }), 崔呈秀: () => ({ acts: [{ kind: '见', sub: '应见', text: '我听毕尚书的。' }] }) };
     note = async () => { if (stop) await held; return '<<<纪要\n经过：三人议辽饷，没有说定。\n应承：\n无\n纪要毕>>>'; };
-    const a = visit(bi, [wei, cui], '今日只议辽饷一件。');
+    G().actors.quota = []; const a = visit(bi, [wei, cui], '今日只议辽饷一件。');
     for (let i = 0; i < 12 && seen.minutes.length === was; i++) { const r = await c.TM.Clock.stepDay(c.GM, { silent: true, enforceMaxInterval: false }); if (r.reason === 'decision-pending') i--; await A.delay(40); }
     assert.equal(seen.minutes.length, was + 1); assert.match(seen.minutes[was], /我没有话说/); assert.match(seen.minutes[was], /我听毕尚书的/);
     const day = A.day(c); await c.TM.Clock.stepDay(c.GM, { silent: true, enforceMaxInterval: false }); assert.equal(A.day(c), day + 1, '整理着的时候钟照走');

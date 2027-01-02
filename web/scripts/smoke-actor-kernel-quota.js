@@ -200,7 +200,7 @@ const quietDown = (c) => { c.P.conf.actorFloors = { 奏疏: 0, 文事: 0, 来信
     // 月结里替敌国决断边事的那一次：自己动过的那一国不再替他决
     const border = async () => { const got = [], was = d.callAI; d.P.ai.url = 'https://smoke.invalid/v1'; d.callAI = async (q) => { got.push(q); return '{"moves":[]}'; }; await d.TM.BorderInvasion.tickAI(D); d.callAI = was; return got.join(''); };
     assert.ok(!(await border()).includes('【后金】')); d.P.conf.actorsEnabled = false; assert.ok((await border()).includes('【后金】')); d.P.conf.actorsEnabled = true;
-    // 回合之间替各方主事人拿主意的、替十几个人编心路的（还改人的心思），也让开；关了照旧。有约书等着他答复的才请他，演员还答不了约书
+    // 回合之间替各方主事人拿主意的、替十几个人编心路的（还改人的心思），也让开；关了照旧。约书也由他自己答（演5c）
     const pol = d.TM.PoliticalActions, jin = D.facs.find((f) => f.name === '后金');
     const asks = () => [pol.askable(jin).length > 0, d.CharArcs.shouldAdvance()];
     assert.deepEqual(asks(), [false, false]); d.P.conf.actorsEnabled = false; assert.deepEqual(asks(), [true, true]); d.P.conf.actorsEnabled = true;
@@ -208,7 +208,7 @@ const quietDown = (c) => { c.P.conf.actorFloors = { 奏疏: 0, 文事: 0, 来信
     const han = D.facs.find((f) => f.name === '朝鲜'), king = pol.principals(han)[0], bind = pol.bind(han, king.actor.id, { actingPositionId: king.assignment.pos.id });
     const sent = d.TM.FactionDiplomacy.recordProposals(han, [{ toFactionId: jin.id, type: 'deal', terms: '互市马匹，各守边界', actingPositionId: king.assignment.pos.id }], D.turn, { binding: bind });
     assert.equal(sent.recorded, 1, JSON.stringify(sent)); D.turn += 2; d.TM.FactionDiplomacy.advance();
-    assert.equal(pol.askable(jin).length, 1, '约书送到了，只请收到的那位答复'); D.turn -= 2;
+    assert.equal(pol.askable(jin).length, 0, '约书送到了，也不另请'); assert.equal(d.TM.FactionDiplomacy.awaiting().length, 1); D.turn -= 2;
     D.clock.lastInferenceDay = A.day(d) + 1; assert.equal(X.taken(D).sides['后金'], undefined, '上次推演以前动的不算');
   });
 

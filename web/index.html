@@ -1024,7 +1024,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-npc-decision.js?v=20261229-actor-kernel"></script>
 <script src="tm-npc-decision-ai-driven.js?v=20261229-actor-kernel"></script>
 <script src="tm-office-tenure.js?v=20261002-office-tenure"></script>
-<script src="tm-political-actions.js?v=20261229-actor-model"></script>
+<script src="tm-political-actions.js?v=20270102-actor-powers"></script>
   <script src="tm-npc-daily-activities.js?v=20260929-local-npc"></script>
   <script src="tm-npc-local-ai.js?v=20261230-actor-review"></script>
   <script src="tm-npc-daily-ui.js?v=20260929-local-npc"></script>
@@ -1036,7 +1036,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-player-settings.js?v=20261230-actor-merge"></script>
 <script src="tm-player-core.js?v=20261213-vassal"></script>
 <script src="tm-courier-letters.js?v=20270102-actor-works"></script>
-<script src="tm-act-kinds.js?v=20270102-actor-works"></script><!-- 行动的种类目录(推演两分·演1)·八种，每种六格 -->
+<script src="tm-act-kinds.js?v=20270102-actor-powers"></script><!-- 行动的种类目录(推演两分·演1)·八种，每种六格 -->
 <script src="tm-acts.js?v=20270102-actor-works"></script><!-- 行动单(推演两分·演1)·所有人做事用同一张单子·须在鸿雁之后(同一封信先认鸿雁那本) -->
 <script src="tm-knowing.js?v=20270102-actor-works"></script><!-- 所知(推演两分·消1)·消息册、知情账和一个读法·须在行动单、裁判发消息的写口之后 -->
 <script src="tm-hongyan-office.js?v=20261231-referee-verdict4"></script>
@@ -1194,7 +1194,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-faction-npc-llm-enrich.js?v=20260928-release1353"></script>
 <!-- 2026-05-10·Phase G·NPC LLM 决策接管·真改机制·替代模板 -->
 <script src="tm-faction-npc-llm-decision.js?v=20261229-actor-model"></script>
-<script src="tm-faction-diplomacy.js?v=20261213-linked-defense"></script>
+<script src="tm-faction-diplomacy.js?v=20270102-actor-powers"></script>
 <script src="tm-negotiation.js?v=20260929-political-actions"></script><!-- 批己·谈判多轮会话引擎·招抚/议和/势力外交共用状态机·玩家可回价续谈·flag negotiationSessionsEnabled 默认ON -->
 <!-- 2026-05-10 Phase H3: in-turn NPC background LLM driver -->
 <script src="tm-faction-npc-in-turn-driver.js?v=20261229-actor-model"></script>
@@ -1345,7 +1345,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-revolt-guerrilla.js?v=20261114-minbian2c"></script><!-- 民变重做·民2c：游击的连带·地块「某股盘踞」(征收打折)·驿路阻断·户口逃散·本州民心 -->
 <script src="tm-revolt-band.js?v=20261118-chengshi"></script><!-- 民变重做·民2d-1/收口/成势：民变的军与账·起事即立一支军·剿抚由推演判(战果写口、revolt_suppress/amnesty)·军打没了溃散了即了结·人数落账·各股实情给推演看·打赢占城即立成势力 -->
 <script src="tm-capital-fall.js?v=20261118-chengshi"></script><!-- 民变重做·成势：京师陷落·京城所在的地块归了朝廷以外的势力就破京(谁攻下的都一样)·定命交AI·死亡只走玩家之死裁决器 -->
-<script src="tm-party-inference.js?v=20260928-release1353"></script><!-- 批乙·党派/阶层演绎层(AI主导)·forgeIdentity立身份+tickInference逐回合党派行动(联名/清议/杯葛/结盟交恶/议程转向/倒阁/煽动阶层)·宪法闸落账·flag partyInferenceEnabled默认ON·AI缺席模板兜底 -->
+<script src="tm-party-inference.js?v=20270102-actor-powers"></script><!-- 批乙·党派/阶层演绎层(AI主导)·forgeIdentity立身份+tickInference逐回合党派行动(联名/清议/杯葛/结盟交恶/议程转向/倒阁/煽动阶层)·宪法闸落账·flag partyInferenceEnabled默认ON·AI缺席模板兜底 -->
 <script src="tm-captive-court.js?v=20261214-release-opts"></script><!-- 批七·悬朝演绎层(北狩残局朝廷侧)·君被虏朝廷AI当一等演员(观望/监国/立新君)·归銮后复辟旨即夺门谋划·随revoltEntityEnabled -->
 <script src="tm-historical-presets.js?v=20260928-release1353"></script>
 <script src="tm-prophecy.js?v=20260928-release1353"></script>
@@ -1440,9 +1440,9 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-perspective-infer.js?v=20261206-perspective-phase3"></script>
 <script src="tm-actor-log.js?v=20261229-actor-kernel"></script><!-- 演员日志的本机存处(推演两分·演2) -->
 <script src="tm-actor-mind.js?v=20270102-actor-meet"></script><!-- 演员线·他心里的东西:交接、扮演想法、常例、对人的看法 -->
-<script src="tm-actor-inbox.js?v=20270102-actor-works"></script><!-- 演员线·今天有什么到了谁手里 -->
-<script src="tm-actors.js?v=20270102-actor-works"></script><!-- 演员内核(推演两分·演2)·挂在日拍上·须在时间线、行动单、驿递、按视角推演之后 -->
-<script src="tm-actor-model.js?v=20270102-actor-works"></script><!-- 演员调模型(推演两分·演3)·拼他的请求、读他交回的主意 -->
+<script src="tm-actor-inbox.js?v=20270102-actor-powers"></script><!-- 演员线·今天有什么到了谁手里 -->
+<script src="tm-actors.js?v=20270102-actor-powers"></script><!-- 演员内核(推演两分·演2)·挂在日拍上·须在时间线、行动单、驿递、按视角推演之后 -->
+<script src="tm-actor-model.js?v=20270102-actor-powers"></script><!-- 演员调模型(推演两分·演3)·拼他的请求、读他交回的主意 -->
 <script src="tm-actor-meet.js?v=20270102-actor-meet"></script><!-- NPC 之间的见(推演两分·演4)·说完了的整理一份纪要·须在演员调模型之后 -->
 <script src="tm-circuit-governance.js?v=20260928-release1353"></script>
 <script src="tm-circuit-governor-effects.js?v=20260928-release1353"></script>

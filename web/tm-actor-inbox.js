@@ -13,7 +13,7 @@
   // 〔初值〕同一条账 120 日后不再记着；压力过 80 算心里憋屈；开着演员以前早有的交办不回头补问
   var KEEP_SEEN = 120, DESK_DAYS = 3, STRAIN = 80, TIE = 40, CARE = 3, GRIEF = 90, VOW_DAYS = 15, DONE = /^(completed|failed|cancelled|superseded)$/;
   // 先后（5.4）：冲着他来的 1，眼前的大事 2，到期的 3，保底 3.5，例行 4
-  var RANK = { 信: 1, 交办: 1, 详文: 1, 馈赠: 1, 来见: 1, 奉命: 1, 拟议: 1, 眼前: 2, 场合: 2, 到期: 3, 保底: 3.5, 例行: 4 };
+  var RANK = { 信: 1, 交办: 1, 详文: 1, 约书: 1, 馈赠: 1, 来见: 1, 奉命: 1, 拟议: 1, 眼前: 2, 场合: 2, 到期: 3, 保底: 3.5, 例行: 4 };
 
   function str(v) { return v == null ? '' : String(v).trim(); }
   function arr(v) { return Array.isArray(v) ? v : []; }
@@ -234,12 +234,39 @@
     });
   }
 
+  // 别国的约书送到了有权答复的那位手上
+  function pacts(G, day, each) {
+    var D = TM.FactionDiplomacy;
+    if (!D || !D.awaiting || G !== root.GM) return;
+    D.advance();
+    D.awaiting().forEach(function (p) {
+      var head = TM.Acts.person(G, p.other.leaderId || p.other.leaderCharacterId || p.other.leader);
+      each(p.actor, { id: 'pact:' + p.id + ':' + p.version, ref: 'pact:' + p.id, kind: '约书', day: day, from: head ? tag(head) : { id: '', name: str(p.other.name), office: '' }, title: p.other.name + '递来约书（' + p.type + (p.signed ? '，对方已签字' : '') + '）',
+        text: str(p.terms.text) + (p.terms.durationTurns ? '\n期限：' + p.terms.durationTurns + '个月' : '') + (arr(p.terms.obligations).length ? '\n约定要办的：' + p.terms.obligations.map(function (o) { return str(o.text || o.content || o.summary) || '交割公帑'; }).join('；') : '') });
+    });
+  }
+  // 带兵的人：军里欠饷、缺粮、士气坏、要哗变，新冒出来的当日知道〔初值〕；老毛病写在他手上那支军的后头（tm-actor-model.js），不反复叫
+  var CAMP = [['payArrearsMonths', 2, '已欠饷', '个月'], ['supply', -30, '粮草只剩', '成'], ['morale', -30, '士气只有', ''], ['mutinyRisk', 60, '哗变的险情有', '分']];
+  function camps(G, day, find, each) {
+    var b = TM.ActorMind.book(G), was = b.camps || {}, now = {};
+    arr(G.armies).forEach(function (a) {
+      var ch = a && !a.destroyed && !a.disbanded && str(a.id) && find(a.commanderId, a.commander), bad, w;
+      if (!ch) return;
+      bad = CAMP.map(function (c) { var v = a[c[0]] == null ? NaN : Number(a[c[0]]); return (c[1] > 0 ? v >= c[1] : v <= -c[1]) ? 1 : 0; }).join('');
+      now[a.id] = bad; w = was[a.id];
+      if (!w || !bad.split('').some(function (x, k) { return x === '1' && w[k] !== '1'; })) return;
+      each(ch, { id: 'camp:' + a.id + ':' + day, ref: 'camp:' + a.id, kind: '眼前', day: day, from: { id: '', name: '', office: '' }, title: '你统带的' + a.name + '不安稳', thread: 'camp:' + a.id,
+        text: a.name + '（' + (Number(a.soldiers != null ? a.soldiers : a.size) || 0) + '人' + (str(a.location || a.garrison) ? '，在' + str(a.location || a.garrison) : '') + '）' + CAMP.map(function (c, k) { return bad[k] === '1' ? c[2] + Math.round(c[0] === 'supply' ? Number(a.supply) / 10 : Number(a[c[0]])) + c[3] : ''; }).filter(Boolean).join('，') + '。' });
+    });
+    b.camps = now;
+  }
+
   function collect(G, day, ctx) {
     var b = TM.ActorMind.book(G), seen = b.seen = b.seen || {}, find = roster(G), out = [], first = b.since == null;
     if (first) b.since = day;
     Object.keys(seen).forEach(function (k) { if (day - seen[k] > KEEP_SEEN) delete seen[k]; });
     function each(ch, item, past) {
-      var key = item.id + (/^(visit|gift|due|vow|told|loss|bye):/.test(item.id) && ch ? '|' + str(ch.id) : '');
+      var key = item.id + (/^(visit|gift|due|vow|told|loss|bye|pact):/.test(item.id) && ch ? '|' + str(ch.id) : '');
       if (!ch || seen[key] != null || !free(G, ch)) return;
       seen[key] = day;
       if (!past) out.push({ ch: ch, item: item });
@@ -255,6 +282,8 @@
     occasions(G, day, watch, each);
     partings(G, day, watch, find, each);
     fights(G, day, find, each, first);
+    pacts(G, day, each);
+    camps(G, day, find, each);
     return out;
   }
 

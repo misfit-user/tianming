@@ -18,7 +18,7 @@
   var LIMITS = { quota: 24, days: 30, keep: 8, parallel: 3, land: 3, easy: 8, early: 3, pair: 3, souls: 6, soulDays: 10, leadDays: 30, leads: 3, turnDays: 2, local: 6, acts: 6, inbox: 12, watch: 40, patient: 10 };
   // 该他自己拿主意的，本地不替他定，留在他手上等下一回问他：等满几日就过了时候；0 是跟着差事走，差事了结才不再提。
   // 详文和礼有常例的照常例，不等。没列的：信和交办本地有应法；例行、保底是代码自己催的，误了就算
-  var WAITS = { 拟议: 10, 详文: 30, 馈赠: 30, 奉命: 0, 到期: 0, 来见: 30, 眼前: 30, 场合: 30 };
+  var WAITS = { 拟议: 10, 约书: 30, 详文: 30, 馈赠: 30, 奉命: 0, 到期: 0, 来见: 30, 眼前: 30, 场合: 30 };
   var FLOORS = { 奏疏: 2, 文事: 0, 来信: 0, 求见: 0 };
   var SLOTS = 12;
 
@@ -142,13 +142,13 @@
 
   /**
    * 引擎账上积下来、该某位管的事，交到他手里，报不报、怎么办由他自己定（演5a，5.2「眼前出的事」）。
-   * x：{ id, title, text }；同一个 id 再来的并在一件里。回 true 是他接着了，程序不必再替他出面写；没开、没模型、没有这么一位的回 false，照旧
+   * x：{ id, title, text, kind }，kind 不写算「眼前」；同一个 id 再来的并在一件里。回 true 是他接着了，程序不必再替他出面写；没开、没模型、没有这么一位的回 false，照旧
    */
   function hand(G, ref, x) {
     var ch = on(G) && hasModel() ? TM.Acts.person(G, ref) : null, had;
     if (!ch || !TM.ActorInbox.free(G, ch)) return false;
     had = arr(M().of(G, ch).inbox).filter(function (y) { return y.id === x.id; })[0];
-    if (!had) put(G, ch, nudge('眼前', x.id, M().today(G), x.title, str(x.text)));
+    if (!had) put(G, ch, nudge(x.kind || '眼前', x.id, M().today(G), x.title, str(x.text)));
     else if (had.text.indexOf(str(x.text)) < 0) had.text += '\n' + str(x.text);
     return true;
   }

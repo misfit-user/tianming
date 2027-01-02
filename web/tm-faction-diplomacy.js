@@ -29,7 +29,9 @@
     if(!org)return null;
     var rows=A(G().chars).filter(function(c){return P().live(c)&&(!explicit||S(c.id)===S(explicit))&&
       (role(c,org,{},!!requireSign)||TM.OfficeHolderState.activeAssignments(G(),c,{organizationId:org.id}).some(function(a){return hasPower(c,org,'diplomacy.decide',{actingPositionId:a.pos.id})||!requireSign&&hasPower(c,org,'diplomacy.negotiate',{actingPositionId:a.pos.id});}));});
-    rows.sort(function(a,b){return S(a.id).localeCompare(S(b.id));});return rows[0]||null;
+    // 文书先送到一方之主手上；他做不了主的，再照编号找有权的那位
+    function head(c){return S(c.id)===S(org.leaderId||org.leaderCharacterId)||!(org.leaderId||org.leaderCharacterId)&&c.name===org.leader?0:1;}
+    rows.sort(function(a,b){return head(a)-head(b)||S(a.id).localeCompare(S(b.id));});return rows[0]||null;
   }
   function councilRole(ch,org,ref){
     if(!P().live(ch))return null;var rows=[];
@@ -308,6 +310,13 @@
       obligations:known&&known.status==='accepted'?copy(p.obligations||[]):undefined};
   })).sort(function(a,b){function priority(x){return x.recipientId?0:A(x.obligations).some(function(o){return o.status==='unfulfilled';})?1:/^(accepted|rejected|cancelled)$/.test(x.status)?3:2;}return priority(a)-priority(b);});}
   function due(ch,org){return all().some(function(p){if([p.fromId,p.toId].indexOf(org.id)<0)return false;var known=p.knownState&&p.knownState[ch.id];return !!known&&(known.needsResponse||known.status==='accepted'&&A(p.obligations).some(function(o){return o.status==='unfulfilled';}));});}
+  // 文书送到了、等着谁答复：人物自己动（演员线）照它把约书递到那位手上；owes 是已经成约、还有没兑现的
+  function awaiting(){var out=[];all().forEach(function(p){if(p.schemaVersion!==2||terminal(p))return;Object.keys(p.knownState||{}).forEach(function(id){
+    var known=p.knownState[id],ch=person(id);if(!known||!known.needsResponse||p.knowledge[id]!==p.version||!P().live(ch)||P().controlled(ch,G()))return;
+    var org=[p.fromId,p.toId].map(function(x){return fac({id:x});}).find(function(o){return o&&role(ch,o,{treatyType:p.type},false);}),other=org&&fac({id:org.id===p.fromId?p.toId:p.fromId});
+    if(other)out.push({actor:ch,organization:org,other:other,id:p.id,version:p.version,type:TYPE_CN[p.type]||p.type,terms:version(p).terms,signed:!!signed(p,other.id)});
+  });});return out;}
+  function owes(ch,org){return all().some(function(p){var known=p.knownState&&p.knownState[ch.id];return [p.fromId,p.toId].indexOf(org.id)>=0&&!!known&&known.status==='accepted'&&A(p.obligations).some(function(o){return o.status==='unfulfilled';});});}
   function inputView(ch,org){var rows=visible(ch,org),active=rows.filter(function(p){return p.recipientId||A(p.obligations).some(function(o){return o.status==='unfulfilled';});}),rest=rows.filter(function(p){return active.indexOf(p)<0;}),offset=active.length?(G().turn*12)%active.length:0;return active.slice(offset).concat(active.slice(0,offset),rest).slice(0,12);}
   function formatIncomingProposals(org,turn,actor){return actor?visible(actor,org).map(function(p){return JSON.stringify(p);}):[];}
   function verify(ref,d,g,before){
@@ -375,7 +384,7 @@
   }
   if(global.TreatySystem)global.TreatySystem.onChange=function(){refreshCaches(G());};
   function diplomacyLog(g){return A((g||G())._factionDiplomacyLog);}
-  TM.FactionDiplomacy={recordProposals:recordProposals,applyResponses:applyResponses,submit:submit,advance:advance,visible:visible,inputView:inputView,due:due,get:get,verifyEvidence:verify,migrate:migrate,migrateTreaties:migrateTreaties,refreshCaches:refreshCaches,
+  TM.FactionDiplomacy={recordProposals:recordProposals,applyResponses:applyResponses,submit:submit,advance:advance,visible:visible,inputView:inputView,due:due,awaiting:awaiting,owes:owes,get:get,verifyEvidence:verify,migrate:migrate,migrateTreaties:migrateTreaties,refreshCaches:refreshCaches,
     resourceObligation:resourceObligation,fulfillResourceObligation:fulfillResourceObligation,recordPlayerProposal:recordPlayerProposal,recordPlayerResponse:recordPlayerResponse,formatIncomingProposals:formatIncomingProposals,formatPlayerProposalOutcomes:function(org,turn,actor){return actor?visible(actor,org).filter(function(p){return /^(accepted|rejected|cancelled)$/.test(p.status);}).map(function(p){return JSON.stringify(p);}):[];},diplomacyLog:diplomacyLog,
     summarize:function(g){return {recentEvents:diplomacyLog(g).length,pending:all(g).filter(function(p){return !terminal(p);}).length};},TYPE_CN:TYPE_CN};
 })(typeof window!=='undefined'?window:globalThis);

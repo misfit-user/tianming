@@ -31,9 +31,12 @@
   //  14 源余下 hook 自动检测（填充 AuthorityComplete 中空余 hook）
   // ═══════════════════════════════════════════════════════════════════
 
+  // 裁判开着：食言伤不伤君臣、废立和丑闻伤不伤皇威，地方虚报查不查得出、官该不该死，都由裁判判（规划稿 0.7）；条件见 signs
+  function _byReferee() { var S = global.TM && global.TM.Referee && global.TM.Referee.Signs; return !!(S && S.on()); }
+
   function _detectAdditionalHuangweiEvents(ctx, mr) {
     var G = global.GM;
-    if (!G.huangwei) return;
+    if (!G.huangwei || _byReferee()) return;
     // brokenPromise：许诺未兑现（detect 方案：官员近3回合内承诺未落地）
     if (!G._huangweiDetect) G._huangweiDetect = { brokenPromiseCheckedTurns: {} };
     var dt = G._huangweiDetect;
@@ -91,7 +94,7 @@
 
   function _detectAdditionalHuangquanEvents(ctx, mr) {
     var G = global.GM;
-    if (!G.huangquan) return;
+    if (!G.huangquan || _byReferee()) return;
     // cabinetization：制度化（内阁/军机处等）
     if (!G._cabinetInstitutionEverFired && Array.isArray(G.dynamicInstitutions)) {
       var cabinetish = G.dynamicInstitutions.some(function(inst) {
@@ -291,7 +294,7 @@
 
   function detectFraudulentReports(ctx) {
     var G = global.GM;
-    if (!G.fiscal || !G.fiscal.regions) return;
+    if (!G.fiscal || !G.fiscal.regions || _byReferee()) return;
     var auditStrength = (G.auditSystem && G.auditSystem.strength) || 0.3;
     var mode = getCurrentCorruptionMode();
     Object.keys(G.fiscal.regions).forEach(function(rid) {
@@ -348,6 +351,13 @@
   //  Tick + Init
   // ═══════════════════════════════════════════════════════════════════
 
+  /** 苗头：主上当面许过、到现在还没兑现的 */
+  function signs(G) {
+    return (G && G._imperialPromises || []).filter(function(p) { return p && !p.fulfilled; }).map(function(p) {
+      var ch = (G.chars || []).find(function(c) { return c && c.name === p.npc; });
+      return '许过' + p.npc + '「' + (p.detail || '恩赏') + '」，' + Math.max(0, (G.turn || 0) - (p.promiseTurn || 0)) + ' 期了；' + (!ch || ch.alive === false ? '人已不在' : '他现任' + (ch.officialTitle || '无职'));
+    });
+  }
   function tick(ctx) {
     ctx = ctx || {};
     var mr = ctx.monthRatio || 1;
@@ -367,6 +377,7 @@
   global.PhaseF4 = {
     init: init,
     tick: tick,
+    signs: signs,
     dispatchSecretEdict: dispatchSecretEdict,
     applyPermanentReformLegacy: applyPermanentReformLegacy,
     getMinxinByOldClass: getMinxinByOldClass,

@@ -1074,6 +1074,8 @@
   }
 
   function pushHujiTinyi(root, effectType, topic, priority, payload) {
+    var S = TM.Referee && TM.Referee.Signs;
+    if (S && S.on()) return false; // 裁判开着：户口、徭役的事付不付廷议，由裁判判（规划稿 0.7）；实数在钱粮、地方两面
     var id = 'huji-hard-' + effectType + '-' + (Number(root.turn) || 0);
     if (hasTinyiIssue(root, id, topic)) return false;
     var item = Object.assign({

@@ -1057,6 +1057,7 @@ var PositionSystem = (function() {
     var _ms = (typeof _getDaysPerTurn === 'function' ? _getDaysPerTurn() : 30) / 30;
     var gainPerTurn = (P.positionSystem.prestigeGainPerTurn || 2) * _ms;
 
+    var S = typeof TM !== 'undefined' && TM.Referee && TM.Referee.Signs, byReferee = !!(S && S.on()); // 裁判开着：年资照记，品级升不升由裁判判（规划稿 0.7）
     GM.chars.forEach(function(char) {
       if (char.dead) {
         return;
@@ -1064,6 +1065,7 @@ var PositionSystem = (function() {
 
       // 增加贤能积分（月基准，按天数缩放）
       char.prestige = (char.prestige || 0) + gainPerTurn;
+      if (byReferee) return;
 
       // 检查是否可以晋升
       while (checkRankPromotion(char)) {
@@ -1354,8 +1356,16 @@ var StressTraitSystem = {
   /**
    * 检查高压力后果（每回合调用）
    */
+  /** 苗头：心里压得太重的人，最重的在前 */
+  signs: function(g) {
+    return (g && g.chars || []).filter(function(c) { return c && c.alive !== false && c.stress > 70; }).sort(function(a, b) { return b.stress - a.stress; }).map(function(c) {
+      return c.name + (c.officialTitle ? '（' + c.officialTitle + '）' : '') + '心里压到 ' + Math.round(c.stress) + '（满 100）';
+    });
+  },
   checkHighStress: function() {
     if (!GM.chars) return;
+    // 裁判开着：撑不撑得住、失不失态，由裁判判（规划稿 0.7），见 signs
+    if (typeof TM !== 'undefined' && !!TM.Referee && !!TM.Referee.Signs && TM.Referee.Signs.on()) return;
     var _ms = _getDaysPerTurn() / 30;
 
     GM.chars.forEach(function(c) {

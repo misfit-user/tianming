@@ -1500,6 +1500,7 @@ function _ty3_calcUrgency(proposer, type) {
 // endturn hook·扫 NPC·按条件 push pending topic
 function _ty3_npcProposeTinyiTopicsTick() {
   if (typeof GM === 'undefined' || !Array.isArray(GM.chars)) return;
+  if (_ty3_held('')) return; // 裁判开着：谁请付廷议、议什么，由裁判判（规划稿 0.7）
   GM._pendingTinyiTopics = GM._pendingTinyiTopics || [];
   GM.chars.forEach(function(ch) {
     if (!ch || ch.alive === false || ch.isPlayer) return;

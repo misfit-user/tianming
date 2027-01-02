@@ -116,6 +116,8 @@
     G._capitalFallen = true;
     G._capitalFall = { turn: num(G.turn, 0), by: str(info.by), regionId: str(info.regionId), regionName: str(info.regionName), capital: str(info.capital) };
     eb('京师陷落！「' + (str(info.by) || '乱军') + '」入据' + (str(info.capital) || str(info.regionName) || '京城') + '·社稷倾覆在即');
+    var S = TM.Referee && TM.Referee.Signs;
+    if (S && S.on()) return { referee: true };   // 裁判开着（规划稿 0.7）：只记陷落，君上何去何从由裁判定（写口 capitalFall）
     if (typeof global.callAI === 'function') { scheduleScene(G, info); return { scheduled: true }; }
     return applyOutcome(G, info, { fate: 'death' });
   }
@@ -204,5 +206,11 @@
     return { fate: 'death', outcome: 'game-over' };
   }
 
-  TM.CapitalFall = { check: check, fall: fall, recover: recover, applyOutcome: applyOutcome, scheduleScene: scheduleScene, scene: scene, capitalInfo: capitalInfo };
+  /** 裁判看的：京师丢了，君上的去向还没有定 @returns {string[]} */
+  function signs(G) {
+    var f = G && G._capitalFallen && G._capitalFall, who = f && !f.fate ? playerChar(G) : null;
+    return f && !f.fate ? ['京师已在第 ' + f.turn + ' 期归了' + (f.by || '别家') + '，' + (who ? who.name + '（在' + (str(who.location) || '城中') + '）' : '君上') + '何去何从还没有定：照当时的处境定：殉国、被执或出走'] : [];
+  }
+
+  TM.CapitalFall = { signs: signs, check: check, fall: fall, recover: recover, applyOutcome: applyOutcome, scheduleScene: scheduleScene, scene: scene, capitalInfo: capitalInfo };
 })(typeof window !== 'undefined' ? window : globalThis);

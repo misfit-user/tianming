@@ -770,28 +770,30 @@
     return (o.post ? o.post : '') + (o.name || '（档里无此人）');
   }
 
+  // 一股的实情：首领、人数、能战的兵、本州主官、附近官军
+  function bandLine(G, r, leaves, pf) {
+    var L = leafOf(G, r, leaves), a = bandArmy(G, r), ch = findChar(G, r.leaderId, r.leaderName);
+    var s = '[id=' + str(r.id) + '] ' + (str(r.leaderName) || '无名') + '·' + place(r) + '·起于第' + num(r.turn, 0) + '回合·众约 ' + Math.round(num(r.followers, 0)) + ' 人';
+    if (a && !gone(a)) s += '，能战 ' + soldiersOf(a) + '（军「' + str(a.name) + '」，势力「' + CFG.faction + '」，士气 ' + Math.round(num(a.morale, 0)) + '）';
+    if (arr(r.lieutenantNames).length) s += '·骨干：' + r.lieutenantNames.slice(0, 3).join('、');
+    if (ch && (ch._imprisoned || ch.alive === false)) s += '·首领已' + (ch.alive === false ? '死' : '被擒');
+    if (r.cause) s += '·起因：' + str(r.cause).slice(0, 30);
+    if (r.slogan) s += '·号「' + str(r.slogan).slice(0, 20) + '」';
+    var off = officialText(G, L);
+    if (off) s += '·本州主官：' + off;
+    var near = nearbyArmies(G, r, L, leaves, pf);
+    s += '·附近官军：' + (near.length ? near.map(function (x) {
+      return str(x.a.name) + ' ' + soldiersOf(x.a) + (x.a.commander ? '（帅' + str(x.a.commander) + '）' : '') + '驻' + (x.loc || '?') + (x.rank === 0 ? '·本州' : '·本省');
+    }).join('；') : '本州本省无');
+    return s;
+  }
   function promptBlock(G) {
     var bands = ongoingBands(G);
     if (!bands.length) return '';
     var R = RC(), leaves = R ? R.realmLeaves(G) : [], pf = playerFactionName(G);
     bands = bands.slice().sort(function (x, y) { return num(y.followers, 0) - num(x.followers, 0); });
     var lines = ['', '', '【各地民变——民变案起事的各股（剿、抚、赈怎么落、成不成，按朝廷诏令与各方行事由你推演；人数按户口记账，不取叙事报的数）】'];
-    bands.slice(0, CFG.promptMax).forEach(function (r) {
-      var L = leafOf(G, r, leaves), a = bandArmy(G, r), ch = findChar(G, r.leaderId, r.leaderName);
-      var s = '  [id=' + str(r.id) + '] ' + (str(r.leaderName) || '无名') + '·' + place(r) + '·起于第' + num(r.turn, 0) + '回合·众约 ' + Math.round(num(r.followers, 0)) + ' 人';
-      if (a && !gone(a)) s += '，能战 ' + soldiersOf(a) + '（军「' + str(a.name) + '」，势力「' + CFG.faction + '」，士气 ' + Math.round(num(a.morale, 0)) + '）';
-      if (arr(r.lieutenantNames).length) s += '·骨干：' + r.lieutenantNames.slice(0, 3).join('、');
-      if (ch && (ch._imprisoned || ch.alive === false)) s += '·首领已' + (ch.alive === false ? '死' : '被擒');
-      if (r.cause) s += '·起因：' + str(r.cause).slice(0, 30);
-      if (r.slogan) s += '·号「' + str(r.slogan).slice(0, 20) + '」';
-      var off = officialText(G, L);
-      if (off) s += '·本州主官：' + off;
-      var near = nearbyArmies(G, r, L, leaves, pf);
-      s += '·附近官军：' + (near.length ? near.map(function (x) {
-        return str(x.a.name) + ' ' + soldiersOf(x.a) + (x.a.commander ? '（帅' + str(x.a.commander) + '）' : '') + '驻' + (x.loc || '?') + (x.rank === 0 ? '·本州' : '·本省');
-      }).join('；') : '本州本省无');
-      lines.push(s);
-    });
+    bands.slice(0, CFG.promptMax).forEach(function (r) { lines.push('  ' + bandLine(G, r, leaves, pf)); });
     if (bands.length > CFG.promptMax) lines.push('  ……另有 ' + (bands.length - CFG.promptMax) + ' 股人少的未列');
     lines.push('  ※ 官军与某股交战，照常写进 battleResult：这一方的势力填「' + CFG.faction + '」，军填上面的军名；伤亡、溃散（state:"routed"）、首领下场（commanderFate）照实写。');
     lines.push('  ※ 某股的军打赢并占了城（battleResult 照常写 occupiedCityIds），这股就立成一方势力：名号写在 revolt_transform（revoltId 填上面的 id，transformType:"toFaction"，newFactionName），不写就用首领的名字；不必另写 faction_create。成了势力以后与别的势力一样。');
@@ -815,6 +817,7 @@
     var turn = num(G.turn, 0);
     var store = typeof R.ensureStore === 'function' ? R.ensureStore(G) : null;
     if (store && store.suppressTick === turn) return null;   // 同一回合只走一次：重跑、读档不重扣
+    var S = TM.Referee && TM.Referee.Signs, byReferee = !!(S && S.on());
     var stat = { turn: turn, armies: 0, broken: 0, settled: 0, rebelsMoved: 0, established: 0, pruned: 0, legacy: null };
     // 旧档折算（11-21 删旧）：读档后第一次过回合折一次；先折，折出来的各股下面照常立军、对账
     try { stat.legacy = convertLegacy(G); } catch (e) { captureErr(e, 'RevoltBand.convertLegacy'); }
@@ -839,11 +842,12 @@
       var a = ensureArmy(G, r, L, leaves);
       if (a) stat.armies++;
       syncBand(G, r, L, a);
-      var took = tookCities(G, a);
+      var took = byReferee ? null : tookCities(G, a);   // 裁判开着：打下城立不立号由他判（rising 的成势）
       if (took && establish(G, r, L, a, took)) { stat.established++; return; }
       var peak = num(r.band && r.band.peak, 0);
       // 有一仗打破的（推演报的战果里这股的军溃散、打没了）算剿平，首领去向取战果的；查不到是哪一仗的（军被别处减没了、撤了）按自散
-      if (r.band && (gone(a) || routed(a) || soldiersOf(a) <= peak * CFG.collapseBelow)) {
+      // 裁判开着：只有军册上真没了这支军才算散了；溃了、剩几成就算了结的，由他判（rising 的了结）
+      if (r.band && (gone(a) || (!byReferee && (routed(a) || soldiersOf(a) <= peak * CFG.collapseBelow)))) {
         var by = breakerOf(G, a);
         if (by) end(G, r, { status: 'suppressed', fate: battleFate(G, r) || 'escaped', by: by, endedBy: 'battle' });
         else end(G, r, { status: 'dispersed', endedBy: 'collapse' });
@@ -858,7 +862,19 @@
     return stat;
   }
 
+  /** 裁判看的：在闹的各股，人多的在前；打下了城还没立号的、兵快打光了的注明 @returns {string[]} */
+  function signs(G) {
+    var R = RC(), leaves = R ? R.realmLeaves(G) : [], pf = playerFactionName(G), FM = TM.FactionMembership;
+    return ongoingBands(G).slice().sort(function (x, y) { return num(y.followers, 0) - num(x.followers, 0); }).map(function (r) {
+      var a = bandArmy(G, r), took = a && tookCities(G, a), peak = num(r.band && r.band.peak, 0), more = '';
+      if (took) more += '；打下了' + took.cityIds.map(function (c) { var i = FM && FM.regionInfo(c); return i ? i.name : c; }).join('、') + '，还没立号';
+      if (a && !gone(a) && (routed(a) || (peak > 0 && soldiersOf(a) <= peak * CFG.collapseBelow))) more += '；' + (routed(a) ? '军已溃散' : '兵只剩最盛时的 ' + Math.round(soldiersOf(a) / peak * 100) + '%') + '，算不算了结由你判';
+      return bandLine(G, r, leaves, pf).replace(/^\[id=[^\]]*\]\s*/, '') + more;
+    });
+  }
+
   TM.RevoltBand = {
+    signs: signs, line: function (G, r) { var R = RC(); return bandLine(G, r, R ? R.realmLeaves(G) : [], playerFactionName(G)); },
     CFG: CFG, SOURCE: SOURCE,
     tick: tick, ensureArmy: ensureArmy, bandArmy: bandArmy, settle: settle,
     findBand: findBand, conclude: conclude, promptBlock: promptBlock,

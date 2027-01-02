@@ -643,6 +643,8 @@
     root = pickRoot(root);
     options = options || {};
     var turn = Number(options.turn != null ? options.turn : root.turn) || 0;
+    var S = TM.Referee && TM.Referee.Signs;
+    if (S && S.on()) return { turn: turn, skipped: 'referee' }; // 裁判开着：党派、阶层这一回做什么、心气涨落，由裁判判（规划稿 0.7）；各党各阶层的实情在朝局、地方两面
     var runOptions = {
       turn: turn,
       source: sourceName(options, 'party-class-action-scheduler'),

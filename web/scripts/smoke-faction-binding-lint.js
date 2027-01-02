@@ -105,6 +105,8 @@ const ALLOW_LINES = [
   // tm-referee-write-army.js·裁判的写口 army 改隶：row 是交给落账器 army_changes 那段的改军单(不是军本身)·
   // 真改归属在 tm-ai-change-army.js 经 TM.FactionMembership.assignArmy 落
   { file: 'tm-referee-write-army.js', match: /else if \(L\.kind === '改隶'\) row\.faction = str\(L\.fac\.name\);/ },
+  // tm-referee-write-rising.js·裁判的写口 rising：entry 是这一笔的回执(写明归了哪一方)，人、军、地的归属由 tm-revolt-band.js 落
+  { file: 'tm-referee-write-rising.js', match: /\bentry\.faction = [se]\.faction\.name;/ },
 ];
 
 function scanFile(filePath, source, results) {

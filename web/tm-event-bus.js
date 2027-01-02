@@ -269,6 +269,14 @@
     } }
   ];
 
+  /** 苗头：公库倒欠岁入的几成、欠了几期 */
+  function signs(G) {
+    var g = G && G.guoku, owed = g && g.annualIncome > 0 ? -Math.min(0, g.money || 0) / g.annualIncome : 0;
+    if (owed < 0.5) return [];
+    var from = G._bankruptcyState && G._bankruptcyState.firstTurn;
+    return ['公库倒欠约岁入的 ' + Math.round(owed * 10) + ' 成' + (from ? '，已 ' + Math.max(1, (G.turn || 0) - from) + ' 期' : '')];
+  }
+
   function _checkAndTriggerBankruptcy(ctx) {
     var G = global.GM;
     if (!G.guoku || !G.guoku.annualIncome) return;
@@ -291,6 +299,8 @@
     if (!bs.firstTurn) bs.firstTurn = ctx.turn || 0;
     var elapsedTurns = (ctx.turn || 0) - bs.firstTurn;
     var targetStep = Math.min(7, Math.floor(elapsedTurns / _turnsForMonthsLocal(3)) + 1);
+    var S = global.TM && global.TM.Referee && global.TM.Referee.Signs;
+    if (S && S.on()) return; // 裁判开着：欠到这份上，俸禄、驿站、边军、朝廷怎么样，由裁判判（规划稿 0.7）；欠了多少见 signs
     while (bs.activatedStep < targetStep) {
       bs.activatedStep++;
       var step = BANKRUPTCY_STEPS[bs.activatedStep - 1];
@@ -378,6 +388,7 @@
   global.PhaseF2 = {
     init: init,
     tick: tick,
+    signs: signs,
     eventBus: EVENT_BUS,
     EVENT_DEFS: EVENT_DEFS,
     BANKRUPTCY_STEPS: BANKRUPTCY_STEPS,

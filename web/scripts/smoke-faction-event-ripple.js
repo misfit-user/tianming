@@ -59,7 +59,7 @@ function runC1(build) {
   const ctx = baseCtx();
   ctx.GM = build(ctx);
   if (ctx.GM.adminHierarchy === undefined) ctx.GM.adminHierarchy = {};
-  vm.createContext(ctx);
+  ctx._rippleByReferee = function () { return false; }; vm.createContext(ctx);
   vm.runInContext(fnC1, ctx, { filename: 'c1.js' });
   ctx._factionEventRipple();
   return ctx;
@@ -67,7 +67,7 @@ function runC1(build) {
 function runC2(build, facName) {
   const ctx = baseCtx();
   ctx.GM = build(ctx);
-  vm.createContext(ctx);
+  ctx._rippleByReferee = function () { return false; }; vm.createContext(ctx);
   require('./lib-faction-views-runtime').install(ctx,'大明'); vm.runInContext(fnC2, ctx, { filename: 'c2.js' });
   ctx._factionCollapseRipple(facName);
   return ctx;
@@ -108,7 +108,7 @@ function memCount(ctx) { return (ctx.GM.chars || []).reduce(function (s, c) { re
 (function () {
   const ctx = baseCtx();
   ctx.GM = { turn: 10, _capital: '京城', adminHierarchy: {}, chars: [{ name: '知府', alive: true, loyalty: 60 }], __divs: [{ name: '苏州府', governor: '知府', occupiedBy: '流寇', _occupiedTurn: 10 }] };
-  vm.createContext(ctx); vm.runInContext(fnC1, ctx, { filename: 'c1.js' });
+  ctx._rippleByReferee = function () { return false; }; vm.createContext(ctx); vm.runInContext(fnC1, ctx, { filename: 'c1.js' });
   ctx._factionEventRipple(); ctx._factionEventRipple();
   ok(memOf(ctx, '知府').length === 1, '①占府 幂等:两次调用只记一条(div._occupyRippleReacted)·实=' + memOf(ctx, '知府').length);
   ok(ctx.GM.__divs[0]._occupyRippleReacted === true, '①占府 事件对象打标 _occupyRippleReacted');
@@ -269,7 +269,7 @@ function memCount(ctx) { return (ctx.GM.chars || []).reduce(function (s, c) { re
   function mkTreaty(title) {
     const ctx = baseCtx();
     ctx.GM = { turn: 10, _capital: '京城', adminHierarchy: {}, chars: [{ name: '言官', alive: true, location: '京城', _lv: 4, valor: 80 }], treaties: [{ from: '大明', to: '后金', title: title, turn: 10 }] };
-    vm.createContext(ctx); vm.runInContext(fnC1, ctx, { filename: 'c1.js' }); ctx._factionEventRipple();
+    ctx._rippleByReferee = function () { return false; }; vm.createContext(ctx); vm.runInContext(fnC1, ctx, { filename: 'c1.js' }); ctx._factionEventRipple();
     return memOf(ctx, '言官').length;
   }
   ok(mkTreaty('拒绝称臣纳贡') === 0, '⑥否定:拒绝称臣纳贡→不触发屈辱怒/忧(前4字含"拒")');
@@ -284,14 +284,14 @@ function memCount(ctx) { return (ctx.GM.chars || []).reduce(function (s, c) { re
   const ctx = baseCtx();
   ctx.P = { playerInfo: { factionName: '  大明  ' } };   // 带首尾空格
   ctx.GM = { turn: 10, _capital: '京城', adminHierarchy: {}, chars: [{ name: '阁老', alive: true, location: '京城', _lv: 3 }], activeWars: [{ attacker: '大明', defender: '后金', startTurn: 10 }] };
-  vm.createContext(ctx); vm.runInContext(fnC1, ctx, { filename: 'c1.js' }); ctx._factionEventRipple();
+  ctx._rippleByReferee = function () { return false; }; vm.createContext(ctx); vm.runInContext(fnC1, ctx, { filename: 'c1.js' }); ctx._factionEventRipple();
   ok(memOf(ctx, '阁老').length === 1, '玩家判定:P.factionName 带空格 vs war 无空格·_norm(trim)归一后仍判牵涉玩家(不漏判)');
 })();
 (function () {
   const ctx = baseCtx();
   ctx.P = {};   // 无 playerInfo·走 GM.facs.isPlayer canonical 源
   ctx.GM = { turn: 10, _capital: '京城', adminHierarchy: {}, facs: [{ name: '大明', isPlayer: true }], chars: [{ name: '阁老', alive: true, location: '京城', _lv: 3 }], treaties: [{ from: '大明', to: '后金', title: '岁币之约', turn: 10 }] };
-  vm.createContext(ctx); vm.runInContext(fnC1, ctx, { filename: 'c1.js' }); ctx._factionEventRipple();
+  ctx._rippleByReferee = function () { return false; }; vm.createContext(ctx); vm.runInContext(fnC1, ctx, { filename: 'c1.js' }); ctx._factionEventRipple();
   ok(memOf(ctx, '阁老').length === 1, '玩家判定:canonical 含 GM.facs.isPlayer 源(P 无 playerInfo 亦判)');
 })();
 
@@ -354,7 +354,7 @@ function memCount(ctx) { return (ctx.GM.chars || []).reduce(function (s, c) { re
 (function () {
   const ctx = baseCtx();
   ctx.GM = { _capital: '京城', turn: 10, facs: [{ name: '东江镇', playerRelation: 30 }], chars: [{ name: '部将', alive: true, faction: '东江镇', loyalty: 60 }] };
-  vm.createContext(ctx); require('./lib-faction-views-runtime').install(ctx,'大明'); vm.runInContext(fnC2, ctx, { filename: 'c2.js' });
+  ctx._rippleByReferee = function () { return false; }; vm.createContext(ctx); require('./lib-faction-views-runtime').install(ctx,'大明'); vm.runInContext(fnC2, ctx, { filename: 'c2.js' });
   ctx._factionCollapseRipple('东江镇'); ctx._factionCollapseRipple('东江镇');
   ok(memOf(ctx, '部将').length === 1, 'C2 幂等:两次调用只记一条(fac._collapseRippleReacted)');
   ok(ctx.GM.facs[0]._collapseRippleReacted === true, 'C2 fac 对象打标 _collapseRippleReacted');

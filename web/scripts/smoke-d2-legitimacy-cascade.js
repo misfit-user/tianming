@@ -29,7 +29,7 @@ function runCrisis(legitimacy, opts) {
   ctx.global.GM = GM;
   ctx.global.addEB = function () {};
   vm.createContext(ctx);
-  vm.runInContext('function _autoTriggerObjection(){}\n' + fnSrc + '\nthis.go=_tickLostAuthorityCrisis;', ctx);
+  vm.runInContext('function _autoTriggerObjection(){} function _byReferee(){ return false; }\n' + fnSrc + '\nthis.go=_tickLostAuthorityCrisis;', ctx);
   ctx.go({ turn: 1 }, 1);  // mr=1
   return GM;
 }
@@ -84,7 +84,7 @@ function runPM(legitimacy) {
   const ctx = { Math: FakeMath, Number: Number, isFinite: isFinite, Object: Object, console: console, global: {} };
   ctx.global.GM = GM; ctx.global.addEB = function () {};
   vm.createContext(ctx);
-  vm.runInContext('function _powerMinisterCounterEdict(){};function _powerMinisterEndgame(){}\n' + pmSrc + '\nthis.go=_tickPowerMinister;', ctx);
+  vm.runInContext('function _byReferee(){ return false; }function _powerMinisterCounterEdict(){};function _powerMinisterEndgame(){}\n' + pmSrc + '\nthis.go=_tickPowerMinister;', ctx);
   ctx.go({ turn: 1 }, 1);
   return GM.huangquan.powerMinister.controlLevel;
 }

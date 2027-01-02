@@ -1082,6 +1082,8 @@ var CharacterGrowthSystem = {
  */
 function checkPersonalityEvolution() {
   if (!GM.chars || !P.traitDefinitions) return;
+  // 裁判开着：一个人性情变没变，由裁判判（规划稿 0.7），不数他记忆里哪种心绪多
+  if (typeof TM !== 'undefined' && !!TM.Referee && !!TM.Referee.Signs && TM.Referee.Signs.on()) return;
   GM.chars.forEach(function(ch) {
     if (ch.alive === false || !ch._memory || ch._memory.length < 5) return;
     if (!ch.traitIds) ch.traitIds = [];

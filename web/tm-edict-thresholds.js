@@ -330,8 +330,8 @@
   // ═══════════════════════════════════════════════════════════════════
 
   function _tickCorruptionCartel(ctx, mr) {
-    var G = global.GM;
-    if (!G.corruption) return;
+    var G = global.GM, S = global.TM && global.TM.Referee && global.TM.Referee.Signs;
+    if (!G.corruption || S && S.on()) return; // 裁判开着：官僚结不结党自保由裁判判（规划稿 0.7）；贪墨多重、谁操守差见 tm-corruption-engine.js 的 signs
     var overall = (typeof G.corruption === 'object')
       ? (typeof G.corruption.trueIndex === 'number' ? G.corruption.trueIndex : G.corruption.overall)
       : G.corruption;

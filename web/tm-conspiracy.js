@@ -150,6 +150,9 @@
     return hq >= thr || hw >= thr;
   }
 
+  // 裁判开着：谁起意、拉谁入伙、成不成、败不败露，都由裁判判（规划稿 0.7）
+  function _byReferee() { var S = global.TM && global.TM.Referee && global.TM.Referee.Signs; return !!(S && S.on()); }
+
   function _isThronePlot(plot) {
     return plot && (plot.kind === 'coup' || plot.kind === 'regicide' || plot.kind === 'palace_coup');
   }
@@ -577,6 +580,8 @@
       return true;
     });
 
+    if (_byReferee()) return; // 只撤主谋已经不在的旧案；旧案走到哪一步、谁够得上起意，见 signs
+
     // 1) 密探常侦(S4·flag 默认关·零回归): 常设直属天子的密探机构暗中侦缉·确定性推高在酿阴谋败露
     _agencyWatch(G);
 
@@ -592,6 +597,23 @@
       if (!done) survivors.push(plot);
     }
     G._activePlots = survivors;
+  }
+
+  /** 苗头：在册的旧案走到哪一步；照旧例够得上起意的人（野心大、心又不在），最够的在前。只摆数，不说他会反 */
+  function signs(G) {
+    if (!G) return [];
+    function n(v, d) { return Math.round(typeof v === 'number' && isFinite(v) ? v : d); }
+    function who(ch) { var at = [ch.officialTitle, ch.faction].filter(Boolean).join('，'); return ch.name + (at ? '（' + at + '）' : ''); }
+    var open = (G._activePlots || []).filter(function (p) { var ch = p && _findChar(G, p.ringleader); return ch && _alive(ch); });
+    var plots = open.map(function (p) {
+      return '旧案：' + who(_findChar(G, p.ringleader)) + _kindCN(p.kind) + '，冲着' + (p.target || '朝廷') + ((p.conspirators || []).length ? '，同谋' + p.conspirators.join('、') : '，还没有同谋')
+        + '；酝酿 ' + n(p.momentum, 0) + '、走漏 ' + n(p.exposure, 0) + '（满 ' + CFG.ripeThreshold + ' 就要发、就要泄）';
+    });
+    var inPlot = {}; open.forEach(function (p) { inPlot[p.ringleader] = true; });
+    (G.facs || []).forEach(function (f) { if (f && f.leader) inPlot[f.leader] = true; }); // 自己就是一方之主的，不算对谁有异心
+    var able = _liveChars(G).filter(function (ch) { return !inPlot[ch.name] && _eligibleRingleader(ch); });
+    able.sort(function (a, b) { return (n(b.ambition, 50) - n(b.loyalty, 50)) - (n(a.ambition, 50) - n(a.loyalty, 50)) || String(a.name).localeCompare(String(b.name)); });
+    return plots.concat(able.map(function (ch) { return who(ch) + ' 野心 ' + n(ch.ambition, 50) + '、忠心 ' + n(ch.loyalty, 50) + (_hasMilitary(ch) ? '，带着兵' : ''); }));
   }
 
   // ─── 只读视图(给 UI / AI 上下文用·Slice 2/3) ───
@@ -745,6 +767,7 @@
   global.ConspiracyEngine = {
     CFG: CFG,
     tick: tick,
+    signs: signs,
     activePlots: activePlots,
     knownPlots: knownPlots,
     aiContextBlock: aiContextBlock,

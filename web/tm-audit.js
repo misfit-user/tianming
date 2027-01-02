@@ -63,6 +63,17 @@
     return { ok: true, audit: audit };
   }
 
+  // 裁判开着：御史查没查出来、地方官办不办，由裁判判（规划稿 0.7）
+  function _byReferee() { var S = global.TM && global.TM.Referee && global.TM.Referee.Signs; return !!(S && S.on()); }
+
+  /** 苗头：遣出去、已经回京的御史。since：上一回推演在哪一期 */
+  function signs(G, since) {
+    var CL = global.CentralLocalEngine;
+    return (G && G.auditSystem && G.auditSystem.activeAudits || []).filter(function(a) { return a && a.endedTurn > (since || 0); }).map(function(a) {
+      return '遣去察' + (CL && CL.regionLabel ? CL.regionLabel(a.region) : a.region) + '的御史回京了，查出什么、办不办谁，由你判';
+    });
+  }
+
   /** 每回合监察演进 */
   function _tickAudits(ctx) {
     var G = global.GM;
@@ -73,21 +84,23 @@
       if ((ctx.turn || 0) < audit.expectedReturnTurn) { remaining.push(audit); return; }
       // 完成
       var cfg = AUDIT_COVERAGE_COST[audit.intensity];
-      var found = Math.random() < cfg.exposeChance;
       audit.status = 'completed';
-      audit.found = found;
+      audit.endedTurn = ctx.turn || G.turn || 0;
+      remaining.push(audit);
+      // 御史回京
       G.auditSystem.totalAuditsCompleted++;
+      G.auditSystem.inspectorsAvailable += audit.inspectors;
+      if (_byReferee()) return; // 查没查出来、办不办谁，由裁判判，见 signs
+      var found = Math.random() < cfg.exposeChance;
+      audit.found = found;
       if (found) {
         G.auditSystem.totalFraudExposed++;
         // 查出问题：对应 region 贪腐下降，虚报曝光
         _exposeFraud(audit, G);
       }
-      // 御史回京
-      G.auditSystem.inspectorsAvailable += audit.inspectors;
       // 强度回升
       G.auditSystem.strength = Math.min(1, G.auditSystem.strength + (found ? 0.05 : 0.02));
       if (global.addEB) global.addEB('监察', '御史回奏 ' + audit.region + (found ? '：查实舞弊' : '：未见异常'));
-      remaining.push(audit);
     });
     // 仅保留最近 40 条
     G.auditSystem.activeAudits = remaining.slice(-40);
@@ -420,6 +433,7 @@
   // ═══════════════════════════════════════════════════════════════════
 
   global.PhaseA = {
+    signs: signs,
     init: init,
     tick: tick,
     dispatchAudit: dispatchAudit,

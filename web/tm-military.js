@@ -1856,7 +1856,7 @@ var SiegeSystem = (function() {
         siege.garrison = Math.max(0, siege.garrison - Math.floor(siege.garrison * 0.05 * scale));
       }
 
-      // 判定结果
+      if (typeof TM !== 'undefined' && !!TM.Referee && !!TM.Referee.Signs && TM.Referee.Signs.on()) { siege.progress = Math.min(1, siege.progress); return; } // 裁判开着：照日子消耗；城破没破、降没降由裁判判（规划稿 0.7），见 tm-army-march.js 的 siegeSigns
       if (siege.progress >= 1.0) {
         siege.status = 'fallen';
         _transferCityOwner(siege);

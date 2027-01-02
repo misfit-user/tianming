@@ -39,7 +39,7 @@ function fixture(explicit=true){
  ok(E.receiveSalaryPayment(c,receipt).duplicate,'duplicate receipt rejected');E.settleSalaryReceipts(c);eq(c.resources.privateWealth.money,40,'receipt settlement remains idempotent');
  eq(E.paySalary(c,999).ok,false,'old anonymous salary credit blocked');eq(E.addBribeIncome(c,999,.5).ok,false,'anonymous illicit credit blocked');eq(c.resources.privateWealth.money,40,'blocked credits create no money');
  c.economyConfig.incomeStreams=[{id:'copy',kind:'service',label:'抄写酬谢',annual:{money:36,grain:3.6}}];c.economyConfig.expenseStreams=[{id:'living',monthly:{money:3,grain:.6}}];
- const outcome=L.tickCharacter(c,1/3);ok(outcome.ok,'explicit economy settles');near(c.resources.privateWealth.money,40,'one turn net cash is zero');near(c.resources.privateWealth.grain,6.9,'resource spending remains separate');near(c.economyLedger.lastSettlement.income.money,11,'actual salary included in period income');near(c.economyLedger.lastSettlement.income.grain,2.1,'salary and production grain kept in same resource');
+ const outcome=L.tickCharacter(c,1/3);ok(outcome.ok,'explicit economy settles');near(outcome.periodDays,10,'the settled days go back to the caller, which scales health, mood and fame by them');near(c.resources.privateWealth.money,40,'one turn net cash is zero');near(c.resources.privateWealth.grain,6.9,'resource spending remains separate');near(c.economyLedger.lastSettlement.income.money,11,'actual salary included in period income');near(c.economyLedger.lastSettlement.income.grain,2.1,'salary and production grain kept in same resource');
  ok(L.tickCharacter(c,1/3).duplicate,'same period cannot settle twice');near(c.resources.privateWealth.money,40,'retry creates no production or expenses');
 }
 

@@ -551,6 +551,17 @@
     });
   }
 
+  // 裁判开着：上解少了算不算抗命、算不算自专，由裁判判（规划稿 0.7）；上解几成照算。条件见 signs
+  function _byReferee() { var S = global.TM && global.TM.Referee && global.TM.Referee.Signs; return !!(S && S.on()); }
+
+  /** 苗头：直辖而上解不到一半的地方，最少的在前 */
+  function signs(G) {
+    var regs = G && G.fiscal && G.fiscal.regions || {};
+    return Object.keys(regs).filter(function(rid) { return regs[rid] && regs[rid].compliance < 0.5 && isDirectlyGoverned(rid); })
+      .sort(function(a, b) { return regs[a].compliance - regs[b].compliance; })
+      .map(function(rid) { return _regionLabel(rid) + ' 该解的只解得上来 ' + Math.round(regs[rid].compliance * 10) + ' 成，地方自己做主约 ' + Math.round((regs[rid].autonomyLevel || 0) * 10) + ' 成'; });
+  }
+
   function _checkComplianceEvents(rid, rf, region) {
     var G = global.GM;
     var signals = rf._signals || (rf._signals = {});
@@ -570,13 +581,13 @@
     // 抗命
     if (rf.compliance < 0.5 && !signals.defiance) {
       signals.defiance = true;
-      _emitEvent('region_defiance', { regionId: rid, compliance: rf.compliance });
+      if (!_byReferee()) _emitEvent('region_defiance', { regionId: rid, compliance: rf.compliance });
     }
     if (rf.compliance > 0.6) signals.defiance = false;
     // 自专日甚（只报账上的事：上解不足三成、自主过七成；原先说「坐大成藩镇」，并无藩镇）
     if (rf.compliance < 0.3 && rf.autonomyLevel > 0.7 && !signals.warlord) {
       signals.warlord = true;
-      _emitEvent('frontier_warlord', { regionId: rid, autonomyLevel: rf.autonomyLevel, compliance: rf.compliance });
+      if (!_byReferee()) _emitEvent('frontier_warlord', { regionId: rid, autonomyLevel: rf.autonomyLevel, compliance: rf.compliance });
     }
     if (rf.compliance > 0.4) signals.warlord = false;
   }
@@ -922,6 +933,8 @@
   global.CentralLocalEngine = {
     init: init,
     tick: tick,
+    signs: signs,
+    regionLabel: _regionLabel,
     splitTax: splitTax,
     normalizeRegions: function() { return _normalizeFiscalRows(global.GM); },
     generateLocalActions: generateLocalActions,

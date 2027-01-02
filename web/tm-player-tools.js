@@ -403,9 +403,8 @@
   //  AI 赋能：主动奏疏/人口叙事/虚报判定/改革可行性
   // ═══════════════════════════════════════════════════════════════════
 
-  /** F2.1 主动奏疏：根据异常指标生成奏疏 */
-  function generateProactiveMemorial(ctx) {
-    var G = global.GM;
+  /** 够得上上疏的异常（裁判开着时当材料，见 tm-edict-complete.js 的 signs） */
+  function proactiveIssues(G) {
     var issues = [];
     // 检测异常
     if (G.population && G.population.fugitives > (G.population.national && G.population.national.mouths || 1) * 0.08) {
@@ -424,6 +423,14 @@
     if (corr > 70) {
       issues.push({ type: 'corruption_urgent', drafter: '御史大夫', urgency: 'high', content: '吏治大坏，请整肃朝纲' });
     }
+    return issues;
+  }
+
+  /** F2.1 主动奏疏：根据异常指标生成奏疏 */
+  function generateProactiveMemorial(ctx) {
+    var S = global.TM && global.TM.Referee && global.TM.Referee.Signs;
+    if (S && S.on()) return; // 裁判开着：谁上疏由裁判和人物自己定（规划稿 0.7）
+    var G = global.GM, issues = proactiveIssues(G);
     // 选 1 条入奏
     if (issues.length > 0 && Math.random() < 0.3) {
       var picked = issues[Math.floor(Math.random() * issues.length)];
@@ -520,6 +527,7 @@
     openEdictReferenceBar: openEdictReferenceBar,
     triggerForcedCourtDiscussion: triggerForcedCourtDiscussion,
     generateProactiveMemorial: generateProactiveMemorial,
+    proactiveIssues: proactiveIssues,
     generatePopulationNarrative: generatePopulationNarrative,
     VERSION: 1
   };

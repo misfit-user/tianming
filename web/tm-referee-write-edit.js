@@ -202,6 +202,36 @@
       if (!r.ok) return failed(r);
       return kit.world().armies.some(function(a) { return a && str(a.name) === str(v.name); }) ? '' : '建军没有落下';
     } },
+    // 名册上添一个人：新出头的，或宫里生下来的
+    { re: /^chars(?:\.[^.]+)?$/, ops: ['push'], go: function(e, h, kit) {
+      var v = e.value || {}, g = kit.world(), name = str(v.name), age = Number(v.age), R = TM.Roster, sex = { 男: '男', 女: '女', male: '男', female: '女' }[str(v.gender)], kin = {}, want = '添一个人写成 {name 姓名, gender 男或女, age 岁数, faction 哪一方, location 在哪, origin 出身, bio 来历}；生下来的 age 写 0，再写 mother、father';
+      if (!name || !sex || !(age >= 0 && age <= 110) || v.age == null) return want;
+      if (!R || typeof R.createChar !== 'function') return '名册没装上';
+      if ((g.chars || []).some(function(c) { return c && str(c.name) === name; })) return '名册里已有「' + name + '」，同名的不再添；要改他，写 chars.' + name + ' 底下那一项';
+      if (str(v.officialTitle) || str(v.title)) return '官、爵不在这里写：先入册，再用 office 授官、person 封爵';
+      if (str(v.faction) && !kit.find('fac', v.faction).it) return '没有「' + v.faction + '」这一方';
+      var lost = ['mother', 'father'].filter(function(k) { if (!str(v[k])) return false; kin[k] = kit.find('char', v[k]).it || (g.chars || []).filter(function(c) { return c && str(c.name) === str(v[k]); })[0]; return !kin[k]; });
+      if (lost.length) return '名册里没有「' + str(v[lost[0]]) + '」这个人';
+      var fac = str(v.faction) || str((kin.father || kin.mother || {}).faction), data = Object.assign({ loyalty: 50, ambition: 40, integrity: 50, intelligence: 50, valor: 50, military: 50, administration: 50, management: 50, diplomacy: 50, charisma: 50, benevolence: 50, stress: 0, party: '', officialTitle: '', title: '',
+        location: str((kin.mother || kin.father || {}).location), resources: { health: 80, privateWealth: { money: 0, grain: 0, cloth: 0 }, publicPurse: { money: 0, grain: 0, cloth: 0 } } }, copy(v), { name: name, age: Math.floor(age), gender: sex, faction: fac, alive: true, _createdTurn: g.turn || 1, _addedBy: 'referee' });
+      delete data.id; delete data.isPlayer; delete data.mother; delete data.father;
+      Object.keys(data).forEach(function(k) { if (k.charAt(0) === '_' && k !== '_createdTurn' && k !== '_addedBy') delete data[k]; });
+      if (typeof g.year === 'number' && data.birthYear == null) data.birthYear = g.year - data.age;
+      if (kin.father && kin.father.isPlayer) data.parentOf = kin.father.name;
+      var made = R.createChar(data, { world: g, father: kin.father, mother: kin.mother, defaultAge: 30, authoritative: true });
+      if (kin.mother && data.age === 0 && g.harem && Array.isArray(g.harem.pregnancies)) g.harem.pregnancies = g.harem.pregnancies.filter(function(x) { return !x || (x.motherName || x.mother) !== kin.mother.name; });
+      if (data.parentOf && global.HaremSettlement && global.HaremSettlement.updateSuccession) global.HaremSettlement.updateSuccession();
+      return made && g.chars.indexOf(made) >= 0 ? '' : '没有入册';
+    } },
+    // 宫中有孕：只认在世的女眷，同一人不记两回；日子自己走，足月了由裁判写明
+    { re: /^harem\.pregnancies(?:\.[^.]+)?$/, ops: ['push'], go: function(e, h, kit) {
+      var v = e.value || {}, g = kit.world(), ref = str(v.motherName || v.mother || (typeof v === 'string' ? v : '')), who = kit.find('char', ref).it, list;
+      if (!who) return '写成 {mother 谁, progressDays 已有多少天}；名册里没有在世的「' + ref + '」';
+      list = g.harem.pregnancies = Array.isArray(g.harem.pregnancies) ? g.harem.pregnancies : [];
+      if (list.some(function(x) { return x && (x.motherName || x.mother) === who.name; })) return who.name + '已经记着有孕了';
+      list.push({ motherName: who.name, mother: who.name, motherId: who.id, progressDays: Math.max(0, Number(v.progressDays) || 0), startTurn: g.turn || 1, detail: str(v.detail).slice(0, 60) });
+      return '';
+    } },
     // 税率、立税、罢税：走税制那段，各地另定的税率跟着折，民心跟着动
     { re: /^fiscalConfig\.taxList(?:\.(?:[^.[\]]+|\[[^\]]*\])(?:\.rate)?)?$/, go: function(e, h, kit, post, how) {
       var FE = global.FiscalEngine, tax = h.key === 'rate' ? h.trail[2].value : h.value, spec, v = e.value || {};
@@ -516,7 +546,7 @@
     description: '改局里的任何东西：税率、俸饷、年例、币制、兵额、编制、户口、民心、物价、灾异、党派、阶层、取士名额、工程、国策、各势力的家底……一次可改几处，全成或全撤。\n' +
       '路径先用 search_world 搜、inspect_path 看，写成「fiscalConfig.taxList.某税.rate」；地方写「place.地名.minxin」；成片的用「*」或「armies.[faction=某方].morale」。\n' +
       'op：set 改成、add 加减、push 往一列里添一条、remove 删一条。东西要写成和同类一个样子，不对的回执说明差在哪。\n' +
-      '年例 push 到 guoku.extraExpense（或 extraIncome、neitang.…）{name, amount 年额, resource}；兵额直接加减，募兵银照扣；建军 push 到 armies；灾异 push 到 place.地名.statusEffects；党的盟敌 push、remove 党名。\n' +
+      '年例 push 到 guoku.extraExpense（或 extraIncome、neitang.…）{name, amount 年额, resource}；兵额直接加减，募兵银照扣；建军 push 到 armies；新出头的人、生下来的孩子 push 到 chars；有孕 push 到 harem.pregnancies；灾异 push 到 place.地名.statusEffects；党的盟敌 push、remove 党名。\n' +
       '局里没处记、又不止一个数的（名册、清单、口供），set customLedgers.册名 为 {description, data: []} 立一本，条目往 .data 里 push，栏目自定、用中文，名字写在 name。生死、任免、易主、和战、调防、易手另有整套写法，回执会指给你。',
     parameters: {
       type: 'object',

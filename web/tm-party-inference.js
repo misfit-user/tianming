@@ -75,7 +75,10 @@
         typeof cfg.url === 'string' && !!cfg.url.trim();
     } catch (_) { return false; }
   }
+  // 裁判开着：各党这一回做什么，由裁判判（规划稿 0.7），不另问一次模型
+  function _byReferee() { var S = global.TM && global.TM.Referee && global.TM.Referee.Signs; return !!(S && S.on()); }
   function enabled() {
+    if (_byReferee()) return false;
     try { return !(global.P && global.P.conf && global.P.conf.partyInferenceEnabled === false); }
     catch (_) { return false; }
   }

@@ -324,7 +324,8 @@
     // 触发条件
     var triggered = false;
     if (recentPeakDeaths > 10000 && peasantBurden > 0.6 && integrity < 0.5) triggered = true;
-    if (triggered) {
+    if (recentPeakDeaths > 1000) corvee.lastToll = { turn: ctx && ctx.turn || G.turn || 0, deaths: recentPeakDeaths };
+    if (triggered && !_byReferee()) {
       if (global._adjAuthority) global._adjAuthority('minxin', -8);
       if (global.addEB) global.addEB('徭役', '徭役惨烈（役死 ' + recentPeakDeaths + ' 人；峻役未改），民怨沸腾');
     }
@@ -564,6 +565,31 @@
     malaria:    { name:'疟疾',   mortality: 0.10, spread: 0.09, seasonBoost: { summer: 1.6 } }
   };
 
+  // 裁判开着：起不起疫、徭役死人激不激起民怨，由裁判判（规划稿 0.7）；已经在流行的疫照算。条件见 signs
+  function _byReferee() { var S = global.TM && global.TM.Referee && global.TM.Referee.Signs; return !!(S && S.on()); }
+
+  /** 地力伤得重的、人口超出地力的地方，最重的在前 */
+  function _strained(G) {
+    var by = G && G.environment && G.environment.byRegion || {}, CL = global.CentralLocalEngine, names = global.EnvCapacityEngine && global.EnvCapacityEngine.SCAR_LABELS || {};
+    return Object.keys(by).map(function(rid) {
+      var reg = by[rid] || {}, scars = reg.ecoScars || {}, load = Number(reg.currentLoad) || 0;
+      var deep = Object.keys(names).filter(function(k) { return scars[k] >= 0.5; }).sort(function(a, b) { return scars[b] - scars[a]; });
+      if (!deep.length && load <= 1.2) return null;
+      var said = deep.slice(0, 3).map(function(k) { return names[k] + ' ' + Math.round(scars[k] * 10) + ' 成'; }).concat(load > 1.2 ? '人口是地力养得起的 ' + load.toFixed(1) + ' 倍' : []);
+      return { worst: Math.max(load - 0.7, deep.length ? scars[deep[0]] : 0), text: (CL && CL.regionLabel ? CL.regionLabel(rid) : reg.name || rid) + '：' + said.join('、') };
+    }).filter(Boolean).sort(function(a, b) { return b.worst - a.worst; }).map(function(x) { return x.text; });
+  }
+  /** 苗头：在流行的疫；这一期徭役死了多少人；地力撑不住的地方。since：上一回推演在哪一期 */
+  function signs(G, since) {
+    var P = G && G.population || {}, rows = [], c = P.corvee && P.corvee.lastToll;
+    (P.dynamics && P.dynamics.plagueEvents || []).forEach(function(e) {
+      var d = e && e.status === 'active' && DISEASE_PROFILES[e.disease];
+      if (d) rows.push(d.name + '还在' + (e.regionName || e.region || '各地') + '流行，病的约 ' + Math.round(e.affected || 0) + ' 人，死了 ' + Math.round(e.deaths || 0) + ' 人');
+    });
+    if (c && c.turn > (since || 0)) rows.push('徭役这一期死了 ' + c.deaths + ' 人');
+    return rows.concat(_strained(G));
+  }
+
   function tickDiseaseCycle(ctx, mr) {
     var G = global.GM;
     if (!G.population || !G.population.dynamics) return;
@@ -584,8 +610,8 @@
       e.deaths = (e.deaths || 0) + mortality.mouths;
       if ((G.turn - e.startTurn) > _turnsForMonthsLocal(24) || Math.random() < 0.02 * mr) e.status = 'ended';
     });
-    // 新疫病触发（低概率）
-    if (Math.random() < 0.003 * mr) {
+    // 新疫病触发（低概率）；裁判开着，起不起新的疫由他判
+    if (!_byReferee() && Math.random() < 0.003 * mr) {
       var diseases = Object.keys(DISEASE_PROFILES);
       var pick = diseases[Math.floor(Math.random() * diseases.length)];
       var regions = Object.keys(G.population.byRegion || {});
@@ -699,6 +725,7 @@
   global.PhaseB = {
     init: init,
     tick: tick,
+    signs: signs,
     enrichRegion: _enrichRegion,
     computeCarryingCapacity: _computeCarryingCapacity,
     registerJimiHolding: registerJimiHolding,

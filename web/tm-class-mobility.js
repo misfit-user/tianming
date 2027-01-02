@@ -364,11 +364,19 @@
     a._lastMusterLoss = { turn:G.turn, unit:a.id, name:a.name, commander:a.commanderId,
       faction:a.factionId, kind:kind, before:before, lost:lost, remaining:_troopsOf(a) };
   }
+  /** 苗头：军心低到逃营、快要哗变的军，各方都算，最低的在前 */
+  function signs(G) {
+    return (G && G.armies || []).filter(function(a) { return a && !a.disbanded && a.morale != null && Number(a.morale) < MUTINY_DESERT_MORALE && _troopsOf(a) > 0; })
+      .sort(function(a, b) { return a.morale - b.morale; })
+      .map(function(a) { return a.name + '（' + (a.faction || '归属不明') + '）军心 ' + Math.round(a.morale) + '，兵 ' + Math.round(_troopsOf(a)) + (Number(a.morale) < MUTINY_REVOLT_MORALE ? '，照旧例到了哗变的地步' : '，已有人逃营'); });
+  }
+
   function _tickArmyMutiny(ctx, mr) {
     var G = global.GM;
     if (!G || !Array.isArray(G.armies)) return;
     mr = mr || 1;
     function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, Number(n) || 0)); }
+    var S = global.TM && global.TM.Referee && global.TM.Referee.Signs, byReferee = !!(S && S.on()); // 裁判开着：哗不哗变由裁判判（规划稿 0.7），逃营照算
     var bls = G.population && (G.population.byLegalStatus || (G.population.byLegalStatus = {}));
     var taoohu = bls && (bls.taoohu || (bls.taoohu = { mouths: 0 }));
     G.armies.forEach(function (a) {
@@ -378,7 +386,7 @@
       // Fractional monthly deductions can leave 12 at 11.999999999999964.
       // Normalize the comparison locally, without rounding stored morale.
       if (Math.abs(morale - MUTINY_REVOLT_MORALE) < 1e-9) morale = MUTINY_REVOLT_MORALE;
-      if (morale < MUTINY_REVOLT_MORALE && troops >= MUTINY_MIN_ARMY) {
+      if (morale < MUTINY_REVOLT_MORALE && troops >= MUTINY_MIN_ARMY && !byReferee) {
         // 哗变：大部溃散为乱(守恒入逃户→流寇之资)·残部不足则全军瓦解
         var scatter = Math.round(troops * MUTINY_SCATTER * mr), left = troops - scatter;
         if (left < MUTINY_DISBAND_FLOOR) { scatter = troops; left = 0; a.disbanded = true; }
@@ -427,6 +435,7 @@
   global.PhaseF3 = {
     init: init,
     tick: tick,
+    signs: signs,
     _tickRadicalFlight: _tickRadicalFlight,
     _tickArmyMutiny: _tickArmyMutiny,
     applyTravelDocRestriction: _applyTravelDocRestriction,

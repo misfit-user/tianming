@@ -134,6 +134,10 @@
 
   // S1a·任职月数递增（修死锁）：在任者 _tenureMonths 按月(mr)累加；失官/致仕者归零（重置权臣钟）。
   //   置于 _detectPowerMinister 之前，使本回合新增任期当回合即被候选判定读到。
+  // 裁判开着：谁成了权臣、截不截奏疏、篡不篡位，天象、抗疏、胜败对皇威皇权的影响，都由裁判判（规划稿 0.7）。
+  // 这里只算账（任期、政令通达、户口逃亡、征收效率），条件见 signs
+  function _byReferee() { var S = global.TM && global.TM.Referee && global.TM.Referee.Signs; return !!(S && S.on()); }
+
   function _tickOfficeTenure(ctx, mr) {
     if (!_powerMinisterEnabled()) return;
     var G = global.GM;
@@ -162,6 +166,7 @@
       if(state.active){if(!prior.mode&&global.AuthorityEngines&&global.AuthorityEngines.powerMinisterMode&&global.AuthorityEngines.powerMinisterMode(G)==='institutional')prior.mode='institutional';if(state.characterId)prior.characterId=state.characterId;if(state.character)prior.name=state.character.name;return prior;}
       G.huangquan.powerMinister = null;
     }
+    if (_byReferee()) return null;
     if(global.AuthorityEngines&&global.AuthorityEngines.powerMinisterMode&&global.AuthorityEngines.powerMinisterMode(G)==='institutional')return null;
     // 候选：长期在宰相/首辅位，野心高；
     // 宦官专权(2026-07-02)：内廷近侍(role==='eunuch'·引擎通用字段)居高品要职(三四品以上·品级经 TMPromotion 解析·
@@ -213,6 +218,7 @@
     var ch = status?status.character:G.chars&&G.chars.find(function(c){return pm.characterId?c.id===pm.characterId:c.name===pm.name;});
     if (!ch || ch.alive === false || (status&&!status.active)) { G.huangquan.powerMinister = null; return; }
     if(pm.mode==='institutional'||(global.AuthorityEngines&&global.AuthorityEngines.powerMinisterMode&&global.AuthorityEngines.powerMinisterMode(G)==='institutional'))return;
+    if (_byReferee()) return; // 操不操权、操几成、截什么、反不反，由裁判判
     // controlLevel 随时间上升（若皇权弱）
     // ③·D2 余级联：缙绅离心（clout 加权合法性崩·权贵弃君）→ 权贵倒向强人·权臣坐大加速（+50%·默认 1 回归安全·纯读 _legitimacy·不碰皇权）
     var _pmLegBoost = (G._legitimacy && G._legitimacy.flag === '缙绅离心') ? 1.5 : 1;
@@ -621,8 +627,8 @@
     if (hw.drains.memorialObjection > 0) {
       ts.hiddenDamage.accumulatedMisjudgement = (ts.hiddenDamage.accumulatedMisjudgement || 0) + hw.drains.memorialObjection * 0.1 * mr;
     }
-    // 暴君觉醒事件（随机触发）
-    if (ctx.turn - (ts.activatedTurn || 0) > _turnsForMonthsLocal(12) && !ts._awakened && Math.random() < 0.05 * mr) {
+    // 暴君觉醒事件（随机触发）；裁判开着由他判
+    if (!_byReferee() && ctx.turn - (ts.activatedTurn || 0) > _turnsForMonthsLocal(12) && !ts._awakened && Math.random() < 0.05 * mr) {
       _tyrantAwakeningEvent(ts, hw, ctx);
     }
   }
@@ -673,6 +679,7 @@
     }
     // 外邦蠢动
     la.foreignEmboldened = Math.min(1, (la.foreignEmboldened || 0) + 0.02 * mr * _escMult);
+    if (_byReferee()) return; // 贡断不断、谁来抗疏，由裁判判
     if (la.foreignEmboldened > 0.5 && !la._tributeStopped) {
       la._tributeStopped = true;
       if (global.addEB) global.addEB('皇威', '外邦蠢动，朝贡渐稀');
@@ -800,7 +807,7 @@
   function _autoDetectHuangweiEvents(ctx, mr) {
     var G = global.GM;
     var hw = G.huangwei;
-    if (!hw) return;
+    if (!hw || _byReferee()) return; // 胜败、失京、得地该让皇威动多少，由裁判判
     // ── 客观事实反馈（已发生的实事，系统确实记录了）──
     // 军事胜负（有具体战报才反馈；只算玩家这方的胜负，见 _battlePlayerOutcome）
     if (G._turnBattleResults) {
@@ -906,7 +913,7 @@
   function _autoDetectHuangquanEvents(ctx, mr) {
     var G = global.GM;
     var hq = G.huangquan;
-    if (!hq) return;
+    if (!hq || _byReferee()) return; // 幼主、君病、党争、怠政伤不伤皇权，由裁判判
     // 年幼/病弱
     var player = (G.chars || []).find(function(c){return c.isPlayer;});
     if (player) {
@@ -1179,7 +1186,7 @@
     // 天象按定值概率出，不看民心
     var G = global.GM;
     var mx = G.minxin;
-    if (!mx) return;
+    if (!mx || _byReferee()) return; // 出不出天象由裁判写
     var badProb = HEAVEN_SIGN_MONTHLY_PROB * mr;
     if (Math.random() < badProb) {
       var sign = HEAVEN_SIGNS[Math.floor(Math.random() * HEAVEN_SIGNS.length)];
@@ -1473,9 +1480,40 @@
   //  导出
   // ═══════════════════════════════════════════════════════════════════
 
+  /** 苗头：权臣、威势过盛或坠地积下的账、主上年幼体弱久不视朝、党争。只摆数 */
+  function signs(G) {
+    if (!G) return [];
+    var rows = [], hq = G.huangquan || {}, hw = G.huangwei || {}, now = G.turn || 0;
+    function n(v) { return Math.round(Number(v) || 0); }
+    function long(from) { return from == null ? '' : '，已 ' + Math.max(1, now - from) + ' 期'; }
+    var pm = hq.powerMinister, ch = pm && (G.chars || []).find(function(c) { return c && (pm.characterId ? c.id === pm.characterId : c.name === pm.name); });
+    if (pm && pm.mode !== 'institutional' && ch && ch.alive !== false) {
+      rows.push('权柄在' + pm.name + '手里约 ' + n((pm.controlLevel || 0) * 10) + ' 成' + ((pm.faction || []).length ? '，跟着他的：' + pm.faction.slice(0, 6).join('、') : '') + '；皇权 ' + n(hq.index));
+    }
+    var ts = hw.tyrantSyndrome, la = hw.lostAuthorityCrisis;
+    if (ts && ts.active) {
+      var hid = ts.hiddenDamage || {};
+      rows.push('皇威过盛（' + n(hw.index) + '）' + long(ts.activatedTurn) + '，奏疏里颂圣的约 ' + n((ts.flatteryMemorialRatio || 0) * 10) + ' 成；瞒着没报的民怨约 ' + n(hid.unreportedMinxinDrop) + '、贪墨约 ' + n(hid.concealedCorruption));
+    }
+    if (la && la.active) rows.push('皇威坠地（' + n(hw.index) + '）' + long(la.activatedTurn) + (la.foreignEmboldened >= 0.05 ? '，外邦轻慢约 ' + n(la.foreignEmboldened * 10) + ' 成' : ''));
+    var me = (G.chars || []).find(function(c) { return c && c.isPlayer; });
+    if (me) {
+      var age = typeof getValidAge === 'function' ? getValidAge(me, 30) : Number(me.age), hp = Number(me.health);
+      if (age < 12) rows.push(me.name + '年幼（' + n(age) + ' 岁）');
+      if (isFinite(hp) && hp < 40) rows.push(me.name + '身子弱（健康 ' + n(hp) + '）');
+    }
+    var court = G._lastChangchaoDecisionMeta && Number(G._lastChangchaoDecisionMeta.turn) || 0, idle = (global.P && global.P.conf && Number(global.P.conf.idleGovernMonths)) || 6;
+    if (court && now - court >= _turnsForMonthsLocal(idle)) rows.push('上一回视朝是 ' + (now - court) + ' 期以前');
+    if (G.partyStrife > 70) rows.push('党争激烈（' + n(G.partyStrife) + '）');
+    var mil = G.population && G.population.military;
+    if (mil && mil.imperialControlLevel > 0 && mil.imperialControlLevel < 0.4) rows.push('兵权朝廷握得住的约 ' + n(mil.imperialControlLevel * 10) + ' 成');
+    return rows;
+  }
+
   global.AuthorityComplete = {
     init: init,
     tick: tick,
+    signs: signs,
     triggerHuangweiEvent: triggerHuangweiEvent,
     triggerHuangquanEvent: triggerHuangquanEvent,
     handleCrisisAction: handleCrisisAction,

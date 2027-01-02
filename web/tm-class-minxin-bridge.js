@@ -890,8 +890,9 @@
       turn: options.turn != null ? options.turn : root.turn,
       source: options.source || 'class-minxin-bridge-maintain'
     });
-    var court = spawnCourtIssues(root, options);
-    var uprising = spawnUprisingCandidates(root, options);
+    var S = TM.Referee && TM.Referee.Signs, mine = S && S.on(); // 裁判开着：付不付廷议、哪一层要反，由裁判判（规划稿 0.7），见民变那本的苗头
+    var court = mine ? { spawned: 0 } : spawnCourtIssues(root, options);
+    var uprising = mine ? { spawned: 0 } : spawnUprisingCandidates(root, options);
     var gate = audit(root, {
       turn: options.turn != null ? options.turn : root.turn,
       source: options.source || 'class-minxin-bridge-maintain',

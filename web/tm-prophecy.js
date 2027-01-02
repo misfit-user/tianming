@@ -459,6 +459,9 @@
   // ═══════════════════════════════════════════════════════════════════
 
   function tick(ctx) {
+    // 裁判开着：起不起谣谶、暴君悟不悟、谁来颂圣，都由裁判判（规划稿 0.7）；威势过盛积下的账见 tm-authority-complete.js 的 signs
+    var S = global.TM && global.TM.Referee && global.TM.Referee.Signs;
+    if (S && S.on()) return;
     ctx = ctx || {};
     var mr = ctx.monthRatio || 1;
     try { _tianrenGanying(ctx, mr); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'phaseD] ganying:') : console.error('[phaseD] ganying:', e); }

@@ -211,7 +211,7 @@
     var g = game || {}, day = today(g);
     var body = join([
       ['各方', sides(g)], ['战和', wars(g)], ['玩家这一方的朝局', court(g)], ['钱粮户口', purse(g)], ['不安稳的军伍和在路上的军队', troops(g)], ['党派', parties(g)], ['阶层', classes(g).slice(0, 12)],
-      ['民心最差的地方', places(g).concat(risings(g))], ['官缺', vacant(g)], ['剧本记的数', gauges(g)], ['剧本伏着的事（条件到了用 fireEvent 让它发生；到不了就不发生，不必凑；已经是局里实情的不用再点）', hanging(g)], ['近来', lately(g)]
+      ['民心最差的地方', places(g).concat(risings(g))], ['官缺', vacant(g)], ['剧本记的数', gauges(g)], ['剧本伏着的事（条件到了用 fireEvent 让它发生；到不了就不发生，不必凑；已经是局里实情的不用再点）', hanging(g)], [Referee.Signs ? Referee.Signs.TITLE : '苗头', Referee.Signs ? Referee.Signs.brief(g) : []], ['近来', lately(g)]
     ]);
     return body ? '【天下大势】' + (day ? day + '。' : '') + '都是开卷这一刻的实数，各方同一把尺子。只供通盘掂量：动哪一样，仍要先查那一样的现值。' + '\n' + body : '';
   }
@@ -223,7 +223,7 @@
     'facet-local': function(g) { return [['民心最差的地方', places(g, 24)], ['民变', risings(g)], ['阶层', classes(g)]]; },
     'facet-court': function(g) { return [['玩家这一方的朝局', court(g)], ['党派', parties(g)], ['官缺', vacant(g, 30)], ['剧本伏着的事', hanging(g)], ['近来', lately(g, 6)]]; }
   };
-  function facet(game, id) { return FACET[id] && game ? join(FACET[id](game)) : ''; }
+  function facet(game, id) { return FACET[id] && game ? join(FACET[id](game).concat(Referee.Signs ? Referee.Signs.facet(game, id) : [])) : ''; }
 
   Referee.World = { scenario: scenario, brief: brief, facet: facet, ties: ties, waiting: waiting, when: when, LIMITS: { scenario: SCENARIO_MAX } };
 })(typeof window !== 'undefined' ? window : globalThis);

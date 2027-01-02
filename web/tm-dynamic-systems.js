@@ -495,6 +495,39 @@ function updateVariables(timeRatio) {
 // 时代状态动态更新系统
 // ============================================================
 
+/** 裁判看的：国势那几格眼下记着多少。升降、换不换阶段由他用 edit 改 eraState（规划稿 0.7）；给模型看的话里不写字段名 @returns {string[]} */
+function eraStateSigns(g) {
+  var es = g && g.eraState, say = { politicalUnity: '政令一统', centralControl: '集权', socialStability: '安定', economicProsperity: '繁荣', culturalVibrancy: '文教', bureaucracyStrength: '官僚', militaryProfessionalism: '武备' };
+  var phase = { peak: '盛世', decline: '衰落', collapse: '崩溃', crisis: '危局', 'renewal-fragile': '中兴未稳' };
+  if (!es) return [];
+  var bits = Object.keys(say).filter(function(k) { return typeof es[k] === 'number'; }).map(function(k) { return say[k] + ' ' + Math.round(es[k] * 100) / 100; });
+  return bits.length ? ['眼下记着（0 到 1）：' + bits.join('、') + (phase[es.dynastyPhase] ? '；世道 ' + phase[es.dynastyPhase] : '') + '。钱粮、人心、边事有了大变，照实改这几格'] : [];
+}
+function _recordEraState(es) {
+  // 记录时代状态历史（用于趋势图表）
+  if (!GM.eraStateHistory) {
+    GM.eraStateHistory = [];
+  }
+
+  // 每回合记录一次时代状态
+  GM.eraStateHistory.push({
+    turn: GM.turn,
+    date: GM.date,
+    politicalUnity: es.politicalUnity,
+    centralControl: es.centralControl,
+    socialStability: es.socialStability,
+    economicProsperity: es.economicProsperity,
+    culturalVibrancy: es.culturalVibrancy,
+    bureaucracyStrength: es.bureaucracyStrength,
+    militaryProfessionalism: es.militaryProfessionalism
+  });
+
+  // 只保留最近 N 回合的历史（可配置）
+  var eraHistLimit = ((P.conf && P.conf.memoryArchiveKeep) || 20) * 2;
+  if (GM.eraStateHistory.length > eraHistLimit) {
+    GM.eraStateHistory = GM.eraStateHistory.slice(-eraHistLimit);
+  }
+}
 function updateEraState() {
   if (!GM.eraState) {
     GM.eraState = {
@@ -514,6 +547,8 @@ function updateEraState() {
   var _ms = _getDaysPerTurn() / 30; // 月比例因子
 
   var es = GM.eraState;
+  // 裁判开着：盛衰由裁判断，这里只记一笔走势（规划稿 0.7）
+  if (typeof TM !== 'undefined' && TM.Referee && TM.Referee.Signs && TM.Referee.Signs.on()) { _recordEraState(es); return; }
   var changes = []; // 记录本回合的变化
 
   // 1. 根据资源变化调整经济繁荣度（使用varMapping自动匹配变量名）
@@ -719,29 +754,7 @@ function updateEraState() {
     addEB('时代演化', '时代状态变化：' + changes.join('、'));
   }
 
-  // 记录时代状态历史（用于趋势图表）
-  if (!GM.eraStateHistory) {
-    GM.eraStateHistory = [];
-  }
-
-  // 每回合记录一次时代状态
-  GM.eraStateHistory.push({
-    turn: GM.turn,
-    date: GM.date,
-    politicalUnity: es.politicalUnity,
-    centralControl: es.centralControl,
-    socialStability: es.socialStability,
-    economicProsperity: es.economicProsperity,
-    culturalVibrancy: es.culturalVibrancy,
-    bureaucracyStrength: es.bureaucracyStrength,
-    militaryProfessionalism: es.militaryProfessionalism
-  });
-
-  // 只保留最近 N 回合的历史（可配置）
-  var eraHistLimit = ((P.conf && P.conf.memoryArchiveKeep) || 20) * 2;
-  if (GM.eraStateHistory.length > eraHistLimit) {
-    GM.eraStateHistory = GM.eraStateHistory.slice(-eraHistLimit);
-  }
+  _recordEraState(es);
 }
 
 // 更新角色关系（动态演化）
@@ -882,4 +895,3 @@ function closeAIPerformance() {
   var ov = document.getElementById('ai-performance-overlay');
   if (ov) ov.remove();
 }
-

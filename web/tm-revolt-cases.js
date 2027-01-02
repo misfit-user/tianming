@@ -9,6 +9,7 @@
 // 本模块只判：掷中交 tm-revolt-rising.js 落成一股真民变（首领、人数、游击，民2a 起）；本模块不改提示词、不动别的账。
 // 民变了结后案结掉，本州歇几回合才重新立案。民1 期间只记「当起」（dryRun）的案，民2 起重判一次。
 // 挂在过回合 GM.turn++ 之后、AuthorityComplete.tick 之后（tm-endturn-systems.js 6.145），读这回合更新过的民心、户口。
+// 裁判开着时（规划稿 0.7）：照样立案、结案、算四样实账，不掷骰；哪里快闹起来了经 signs(G) 摆给裁判，起不起由他判，走 riseFromAI 落。
 // 存 GM.revoltCases（随 GM 整份入档）。不写 GM._revoltPrecursors：那是 AI 写的起义前兆，会回灌主推演提示词。
 // 只管玩家一方的区划（GM.adminHierarchy.player）；别家势力境内的民变不在本片。
 // 民2b（11-14）：AI 宣布的起义（class_revolt）、一致性补录的民变经 riseFromAI 并进案，见该函数注释。
@@ -399,11 +400,13 @@
     var risen = {};
     store.cases.forEach(function (c) { if (c.status === 'risen') risen[c.divisionId] = 1; });
     var rebelText = rebelPlaces(G), months = monthsOf(ctx), seedBase = str(G._campaignId || G.sid || '');
+    var S = TM.Referee && TM.Referee.Signs, byReferee = !!(S && S.on());
     store.cases.forEach(function (c) {
       if (c.status !== 'brewing') return;
       var L = leafById[c.divisionId];
       if (!L) return;   // 区划不在了（易主、改隶）：留案不判
       var J = judge(G, L, { store: store, rebelText: rebelText, leaves: leaves, risen: risen, months: months });
+      if (byReferee) { c.last = { turn: turn, minxin: round3(num(L.node.minxin, 0)), j: J, roll: null, rise: false }; return; }   // 裁判开着：只记压力，起不起由他判
       var roll = round3(seededRoll(seedBase + '|' + turn + '|' + c.divisionId));
       var rise = roll < J.perTurn;
       c.last = { turn: turn, minxin: round3(num(L.node.minxin, 0)), j: J, roll: roll, rise: rise };
@@ -541,7 +544,7 @@
     var revolt;
     try {
       revolt = RR.land(G, c, L, J, {
-        by: by, leaderName: decl.leaderName, lieutenants: decl.secondaryLeaders,
+        by: by, leaderName: decl.leaderName, lieutenants: decl.secondaryLeaders, size: decl.followers,
         origin: typeof RR.originFromDecl === 'function' ? RR.originFromDecl(decl) : '', cause: decl.reason, ai: decl
       });
     } catch (e) {
@@ -569,7 +572,32 @@
     });
   }
 
+  /**
+   * 裁判看的：哪里快闹起来了。四样实账照判时的算法当场重算，压力大的在前；已经在闹的不在这里（见 RevoltBand.signs）
+   * @returns {string[]}
+   */
+  function signs(G) {
+    var store = G && G.revoltCases, leaves = store ? realmLeaves(G) : [], byId = {}, risen = {};
+    if (!leaves.length) return [];
+    leaves.forEach(function (L) { byId[L.node.id] = L; });
+    store.cases.forEach(function (c) { if (c.status === 'risen') risen[c.divisionId] = 1; });
+    var opts = { store: store, rebelText: rebelPlaces(G), leaves: leaves, risen: risen, months: 1 };
+    return store.cases.filter(function (c) { return c.status === 'brewing' && byId[c.divisionId]; }).map(function (c) { return pressure(G, byId[c.divisionId], opts, c); })
+      .sort(function (a, b) { return b.monthly - a.monthly; }).map(function (x) { return x.text; });
+  }
+  /** 一州眼下的压力，写成一句话 @returns {{monthly:number, text:string}} */
+  function pressure(G, L, opts, c) {
+    var J = judge(G, L, opts || { months: 1 }), why = [], RR = TM.RevoltRising;
+    if (RR && RR.causeText) why.push(RR.causeText(J));
+    if (J.neighbor.score > 0) why.push('邻州已有人起事');
+    if (J.followers > 0) why.push('逃户里能裹挟约 ' + Math.round(J.followers) + ' 人');
+    why.push('主官' + (J.official.name ? ' ' + J.official.name + '（' + J.official.label + '）' : '：' + J.official.label));
+    return { monthly: J.monthly, text: (c && c.province ? c.province + '·' : '') + L.node.name + ' 民心 ' + Math.round(num(L.node.minxin, 0)) + '，' + why.join('，') + (c ? '；立案 ' + Math.max(1, num(G.turn, 0) - num(c.openedTurn, 0)) + ' 期' : '') +
+      (J.monthly >= 0.01 ? '，照旧例一个月闹起来的机会约 ' + Math.round(J.monthly * 100) + '%' : '，照旧例还闹不起来') };
+  }
+
   TM.RevoltCases = {
+    signs: signs, pressure: pressure,
     CFG: CFG, tick: tick, judge: judge, summary: summary, riseFromAI: riseFromAI, resolveLeaf: resolveLeaf, placeLeaf: placeLeaf,
     realmLeaves: realmLeaves, neighborsOf: neighborsOf, baseName: baseName, seededRoll: seededRoll, ensureStore: ensureStore,
     official: official   // 本州主官（各股实情给推演看：tm-revolt-band.js promptBlock）

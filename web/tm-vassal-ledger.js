@@ -301,6 +301,8 @@
     if (cc!=null && cc>.7) adjustCharacterLoyalty(ch,ms,'中央集权增强，封臣归心',{source:'feudal-centralization-drift',oncePerTurn:true});
     else if (cc!=null && cc<.3) adjustCharacterLoyalty(ch,-ms,'中央集权偏弱，封臣离心',{source:'feudal-centralization-drift',oncePerTurn:true});
     if (stage==='decline' || stage==='collapse') adjustCharacterLoyalty(ch,-ms,'王朝衰落期封臣离心',{source:'feudal-dynasty-decline-drift',oncePerTurn:true});
+    var signs=T.Referee && T.Referee.Signs;
+    if (signs && signs.on()) return; // 裁判开着（规划稿 0.7）：反不反由裁判判，条件见 signs()
     var t=template(cfg,f.vassalType), threshold=t && Number.isFinite(t.rebellionThreshold) ? t.rebellionThreshold : 25;
     var config=cfg.vassalSystem && cfg.vassalSystem.rebellionConfig;
     if (!config) config={};
@@ -317,6 +319,20 @@
     } else if (ch.loyalty<threshold+10 && (cc!=null && cc<.4 || stage==='decline')) {
       addEB('封臣动态',f.name+'封臣'+ch.name+'忠诚度'+ch.loyalty+'，局势不稳');
     }
+  }
+  /** 裁判看的：哪家藩属的首领离心到什么地步。离心的在前 @returns {string[]} */
+  function signs(g,cfg) {
+    if (!g || !Array.isArray(g.facs)) return [];
+    return g.facs.map(function(f) {
+      var l=f && f.liege ? lord(g,f) : null, ch=l && ruler(g,f);
+      if (!ch || !Number.isFinite(ch.loyalty)) return null;
+      var t=template(cfg||{},f.vassalType), line=t && Number.isFinite(t.rebellionThreshold) ? t.rebellionThreshold : 25, gap=ch.loyalty-line;
+      if (gap>=15) return null;
+      var e=era(g,l,cfg||{}), cc=control(e);
+      return {gap:gap,text:f.name+'（宗主'+l.name+'，'+label(g,f)+'）首领'+ch.name+' 忠诚 '+Math.round(ch.loyalty)+
+        (gap<0 ? '，低过会起兵的线 '+line : '，离会起兵的线 '+line+' 不远')+(Number.isFinite(ch.ambition) ? '，野心 '+Math.round(ch.ambition) : '')+
+        (Number.isFinite(f.strength) && Number.isFinite(l.strength) ? '；国力 '+Math.round(f.strength)+' 对 '+Math.round(l.strength) : '')+(cc!=null && cc<.4 ? '；宗主政令不灵' : '')};
+    }).filter(Boolean).sort(function(a,b) { return a.gap-b.gap; }).map(function(x) { return x.text; });
   }
   function monthly(g,cfg) {
     if (!g || !Array.isArray(g.facs)) return;
@@ -341,7 +357,7 @@
     });
   }
 
-  T.Vassals={effective:effective,label:label,monthly:monthly,rebellion:rebel,income:income,rate:rate,side:side,lord:lord,subjects:subjects,bind:bind,chain:chain,era:era,control:control,
+  T.Vassals={effective:effective,label:label,monthly:monthly,signs:signs,rebellion:rebel,income:income,rate:rate,side:side,lord:lord,subjects:subjects,bind:bind,chain:chain,era:era,control:control,
     template:template,normal:normal,ruler:ruler,agreed:state,seed:seed,migrate:migrate,
     derive:derive,refresh:refresh,release:release,atomic:atomic};
   if (!T.WorldRestoreViews) T.WorldRestoreViews={};

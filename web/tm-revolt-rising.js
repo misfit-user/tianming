@@ -255,10 +255,17 @@
   }
 
   // ── 人数：从逃户里拨 ──
-  function draw(L, J) {
+  // size 是裁判写明的从乱人数：先从逃户里出，不够的从本州丁口里裹挟
+  function draw(L, J, size) {
     var pd = L.node.populationDetail = L.node.populationDetail || {};
     var fug = Math.max(0, num(pd.fugitives, 0));
     var mouths = num(pd.mouths, num(L.node.population, 0));
+    if (num(size, 0) > 0) {
+      var want = Math.round(num(size, 0)), out = Math.min(fug, want);
+      pd.fugitives = fug - out;
+      pd.rebels = Math.max(0, num(pd.rebels, 0)) + want;
+      return { n: want, from: out >= want ? 'fugitives' : 'mouths' };
+    }
     var n = Math.min(fug, Math.round(num(J && J.followers, 0)));
     var from = 'fugitives';
     if (!(n > 0)) { n = Math.max(0, Math.round(mouths * CFG.followerFloorRate)); from = 'mouths'; }
@@ -307,7 +314,7 @@
       else if (r.ch && !r.leading) ch = r.ch;
       if (ch) lts.push(ch);
     });
-    var got = draw(L, J);
+    var got = draw(L, J, opts.size);
     var mx = G.minxin = G.minxin || {};
     if (!Array.isArray(mx.revolts)) mx.revolts = [];
     var revolt = {
@@ -354,7 +361,7 @@
 
   TM.RevoltRising = {
     CFG: CFG, land: land, pickLeader: pickLeader, placeScore: placeScore, provinceAt: provinceAt, provinceHit: provinceHit,
-    originOf: originOf, originFromDecl: originFromDecl, namedLeader: namedLeader,
+    causeText: causeText, originOf: originOf, originFromDecl: originFromDecl, namedLeader: namedLeader,
     landedFactions: landedFactions   // 旧档折算认「没有真地盘的旧义军势力」（tm-revolt-band.js convertLegacy）
   };
 })(typeof window !== 'undefined' ? window : globalThis);

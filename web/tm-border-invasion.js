@@ -8,6 +8,7 @@
 //  一支入侵军入 GM.armies(faction=敌方·驻该 leaf)——军事系统/junqing/AI 推演自然看见并接战。
 //  每势力同时至多一支·每回合至多新出一支(最险 leaf)·撤军=风险<40 连续2回合(饱掠而归)或
 //  军被打散(soldiers≤0)·撤后该势力 6 回合冷却。战斗归既有军事系统·本层只管「出现/撤走」。
+//  裁判开着时（规划稿 0.7）本层只记连续几回合在高处、清打没了的军；来不来犯、退不退由裁判判，条件经 signs(G) 摆给他看。
 //  flag P.conf.borderInvasionEnabled：默认开，只有显式设成 false 才停（设置里可关）。
 //  本文件是 _borderInvasion 军队的唯一写口(已登记 gm-writes owners)。
 // ============================================================
@@ -23,6 +24,8 @@
     try { return !(global.P && global.P.conf && global.P.conf.borderInvasionEnabled === false); }
     catch (_) { return false; }
   }
+
+  function _byReferee() { var S = global.TM && global.TM.Referee && global.TM.Referee.Signs; return !!(S && S.on()); }
 
   function _eb(msg) {
     try { if (typeof global.addEB === 'function') global.addEB('边患', msg); } catch (_) {}
@@ -152,7 +155,7 @@
     G.armies.forEach(function (a) {
       if (!a || !a._borderInvasion || a.disbanded) return;
       if ((a.soldiers || 0) <= 0) { _withdraw(G, a, 'destroyed'); return; }
-      if (_aiOn()) return;  // AI 轨：去留归敌国 AI 决断(批四)
+      if (_byReferee() || _aiOn()) return;  // 裁判开着去留由裁判判；AI 轨：去留归敌国 AI 决断(批四)
       var leaf = leaves.find(function (l) { return l && (l.name === a.location || l.name === a.garrison); });
       var risk = leaf ? (Number(leaf.borderRisk) || 0) : 0;
       if (risk < RISK_LOW) {
@@ -162,6 +165,8 @@
         a._lowRiskStreak = 0;
       }
     });
+
+    if (_byReferee()) return;  // 裁判开着：出不出兵由裁判判，这里不出兵、也不另问模型
 
     // ③ AI 轨（批四·owner范式「入不入寇交敌国AI」）：有敌有压才排演绎·每回合一次·post-turn job
     if (_aiOn()) {
@@ -204,6 +209,35 @@
     });
     worst._invRiskStreak = 0;  // 出兵后重新计压
     _eb('边警告急！「' + attacker.name + '」大举犯边·兵锋直指' + (worst.name || '边地') + '·号称 ' + Math.round(soldiers / 10000) + ' 万之众');
+  }
+
+  /**
+   * 裁判看的：哪里边警高、挨着谁、谁够得着来犯、眼下有谁的兵压在境上。各方有账的地方都列，险的在前
+   * @returns {string[]}
+   */
+  function signs(G) {
+    G = G || global.GM;
+    var IB = global.IntegrationBridge, AH = G && G.adminHierarchy, facs = (G && G.facs) || [], out = [], hot = [];
+    if (!AH || !IB || typeof IB.getLeafDivisions !== 'function') return out;
+    Object.keys(AH).forEach(function (k) {
+      var own = k === 'player' ? _playerFacName(G) : ((facs.find(function (f) { return f && (String(f.id) === k || f.name === k); }) || {}).name || k);
+      (IB.getLeafDivisions(AH, k) || []).forEach(function (l) { if (l && (Number(l.borderRisk) || 0) >= RISK_LOW) hot.push({ l: l, own: own, risk: Number(l.borderRisk) }); });
+    });
+    hot.sort(function (a, b) { return b.risk - a.risk; });
+    (G.armies || []).forEach(function (a) {
+      if (a && a._borderInvasion && !a.disbanded && (a.soldiers || 0) > 0) out.push(a.faction + '的「' + a.name + '」还压在' + (a.location || '境上') + '，兵 ' + a.soldiers + '，进退由你判');
+    });
+    if (!hot.length) return out;
+    var foes = _hostilesOf(G).map(function (f) {
+      var men = (G.armies || []).reduce(function (n, a) { return n + (a && !a.disbanded && a.faction === f.name ? Number(a.soldiers) || 0 : 0); }, 0);
+      return f.name + '（往来 ' + global.TM.Factions.relationTo(f, G) + '，国力 ' + (f.strength == null ? '不详' : Math.round(f.strength)) + (men ? '，军册上兵 ' + men : '') + '）';
+    });
+    if (foes.length) out.push('与' + _playerFacName(G) + '为敌的：' + foes.join('、'));
+    var by = {}, names = [];
+    hot.forEach(function (x) { if (!by[x.own]) { by[x.own] = []; names.push(x.own); } by[x.own].push(x); });
+    return out.concat(names.map(function (n) {
+      return n + ' 边警高的 ' + by[n].length + ' 处：' + by[n].slice(0, 8).map(function (x) { return x.l.name + ' ' + Math.round(x.risk) + ((x.l._invRiskStreak || 0) > 1 ? '（连 ' + x.l._invRiskStreak + ' 期）' : ''); }).join('、') + (by[n].length > 8 ? '……' : '');
+    }));
   }
 
   // ═══ 批四·外患演绎层（AI 主导·owner重批落地「入不入寇交敌国AI」·阈值 spawner 降兜底）═══
@@ -353,7 +387,7 @@
     } catch (_eT2) { return null; }
   }
 
-  var API = { tick: tick, tickAI: tickAI, _applyInvasionActions: _applyInvasionActions, settlePeace: settlePeace, enabled: enabled, RISK_HIGH: RISK_HIGH, STREAK_NEED: STREAK_NEED, RISK_LOW: RISK_LOW, COOLDOWN_TURNS: COOLDOWN_TURNS };
+  var API = { tick: tick, tickAI: tickAI, signs: signs, _applyInvasionActions: _applyInvasionActions, settlePeace: settlePeace, enabled: enabled, RISK_HIGH: RISK_HIGH, STREAK_NEED: STREAK_NEED, RISK_LOW: RISK_LOW, COOLDOWN_TURNS: COOLDOWN_TURNS };
   global.TM = global.TM || {};
   global.TM.BorderInvasion = API;
   if (typeof module !== 'undefined' && module.exports) module.exports = API;

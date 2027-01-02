@@ -415,5 +415,14 @@
       return !want || squish(r.node.name).indexOf(want) >= 0 || likeness(r, word) > 0 || holdersOf(g, r).chars.some(function(c) { return str(c.name) === str(word) || str(c.id) === str(word); });
     }).map(function(r) { var h = holdersOf(g, r); return { key: 'seat:' + r.key, dept: str(r.node.name), text: seatText(g, r), free: h.free, size: h.size }; });
   }
-  Referee.Office = { list: list, seatsOf: function(g, ch) { return seatsOf(g, ch).map(seatName); }, holdsPost: holdsPost };
+  // 人反了、走了，朝廷这边的官一概开缺（别的写口用，包在它们自己的原子写里）；回空串是办成了
+  function quit(g, ch, reason) {
+    var rows = rolls(g), bad = '';
+    seatsOf(g, ch, rows).forEach(function(r) { bad = bad || leave(g, ch, r, reason, rows); });
+    if (bad) return bad;
+    clearTitles(ch); dropTrip(ch);
+    if (ch.resources && ch.resources.publicTreasury) ch.resources.publicTreasury.binding = null;
+    return '';
+  }
+  Referee.Office = { quit: quit, list: list, seatsOf: function(g, ch) { return seatsOf(g, ch).map(seatName); }, holdsPost: holdsPost };
 })(typeof window !== 'undefined' ? window : globalThis);

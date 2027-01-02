@@ -101,12 +101,12 @@ const ROWS = [
   ['class_updates', '党派与阶层', { note: '阶层影响力：通用改账' }],
   ['class_emerge', '党派与阶层'],
   ['class_dissolve', '党派与阶层'],
-  ['class_revolt', '党派与阶层'],
+  ['class_revolt', '党派与阶层', { kind: 'rising', note: '聚众起事、据州自立、成势、了结同一个写口' }],
   ['class_alert_responses', '党派与阶层', { note: '临界警报旧式推演才问；裁判把民变当一件事判，阶层的数走通用改账' }],
   ['revolt_precursor', '党派与阶层', { note: '民变苗头：通用改账' }],
-  ['revolt_suppress', '党派与阶层'],
-  ['revolt_amnesty', '党派与阶层'],
-  ['revolt_transform', '党派与阶层'],
+  ['revolt_suppress', '党派与阶层', { note: '裁判的写口 rising（了结·剿平）' }],
+  ['revolt_amnesty', '党派与阶层', { note: '裁判的写口 rising（了结·受抚）' }],
+  ['revolt_transform', '党派与阶层', { note: '裁判的写口 rising（成势、自立）' }],
 
   // —— 制度 ——
   ['policy_changes', '制度', { note: '国策：立由收诏那段入册，废走通用改账；只认玩家那一方（国策只有一份）' }],

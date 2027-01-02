@@ -1,0 +1,48 @@
+// tm-referee-signs.js — 苗头：程序算得出的条件，摆给裁判看（推演两分，规划稿 0.7）
+//
+// 从前程序自己拿主意的那些步骤（哪家来犯、哪里闹事、藩属反不反、国势盛衰……）：裁判开着时只算账、不动手。
+// 算出来的条件在这里写成一行一行的话，开卷时给个大概，调那一面的卷时给全。起不起、多大、落在哪，由裁判判、由裁判落账；他不落，就没发生。
+// 每一样的门槛、算法都留在它自己那个文件里（各自的 signs(g)），这里只管收齐、排好，不另算一遍。
+// 各方一样对待：有账的都给，不只给玩家这一方。
+(function(global) {
+  'use strict';
+  var TM = global.TM = global.TM || {};
+  var Referee = TM.Referee = TM.Referee || {};
+
+  var TOP = 3, MAX = 16; // 开卷给前几条、调卷给多少条〔初值〕
+  // [哪一面, 叫什么, 从哪里取]；取回来的每条是一句话，要紧的在前
+  var SOURCES = [
+    ['facet-military', '边境', function(g) { return TM.BorderInvasion && TM.BorderInvasion.signs && TM.BorderInvasion.signs(g); }],
+    ['facet-military', '海路', function(g) { return global.CoastalRaid && global.CoastalRaid.signs && global.CoastalRaid.signs(g); }],
+    ['facet-court', '京师', function(g) { return TM.CapitalFall && TM.CapitalFall.signs && TM.CapitalFall.signs(g); }],
+    ['facet-local', '快闹起来的地方', function(g) { return TM.RevoltCases && TM.RevoltCases.signs && TM.RevoltCases.signs(g); }],
+    ['facet-local', '在闹的', function(g) { return TM.RevoltBand && TM.RevoltBand.signs && TM.RevoltBand.signs(g); }],
+    ['facet-diplomacy', '藩属', function(g) { return TM.Vassals && TM.Vassals.signs && TM.Vassals.signs(g, global.P); }],
+    ['facet-court', '国势', function(g) { return typeof global.eraStateSigns === 'function' ? global.eraStateSigns(g) : []; }]
+  ];
+
+  /** 这会儿是不是裁判说了算：各步骤动手以前问这一句 */
+  function on() {
+    var H = Referee.Harness;
+    try { return !!(H && H.isEnabled && H.isEnabled()); } catch (_e) { return false; }
+  }
+  function read(g, s) {
+    try { return (s[2](g) || []).filter(Boolean); }
+    catch (e) { try { if (TM.errors && TM.errors.capture) TM.errors.capture(e, '裁判·苗头·' + s[1]); } catch (_e) { /* 记不下错，只少这一样材料 */ } return []; }
+  }
+  function cut(rows, n) { return rows.slice(0, n).map(function(r) { return '· ' + r; }).concat(rows.length > n ? '（另有 ' + (rows.length - n) + ' 条）' : []); }
+
+  /** 调某一面的卷：这一面的苗头，给全 @returns {Array<[string, string[]]>} */
+  function facet(g, id) {
+    return SOURCES.filter(function(s) { return s[0] === id; }).map(function(s) { return ['苗头·' + s[1], cut(read(g, s), MAX)]; });
+  }
+  /** 开卷：各样只给最要紧的几条 */
+  function brief(g) {
+    return [].concat.apply([], SOURCES.map(function(s) {
+      var rows = read(g, s);
+      return rows.slice(0, TOP).map(function(r) { return '· ' + s[1] + '：' + r; }).concat(rows.length > TOP ? '（' + s[1] + '还有 ' + (rows.length - TOP) + ' 条，调那一面的卷看）' : []);
+    }));
+  }
+
+  Referee.Signs = { on: on, facet: facet, brief: brief, TITLE: '露了苗头、还没成事的（程序只算条件，不动手：起不起、多大、落在哪，由你判、由你落账；你不落，就没发生）' };
+})(typeof window !== 'undefined' ? window : globalThis);

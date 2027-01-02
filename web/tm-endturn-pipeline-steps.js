@@ -235,6 +235,10 @@
     return _isRefereeTrial(ctx) || !!(TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isHarnessCtx(ctx));
   }
 
+  // 科举收尾里替人拿主意的那些：开不开科、出没出弊案、门生同年联名聚会、武进士掷骰立功阵亡、童子早夭辍考、书院兴废讲会、改制逐年演化。
+  // 裁判回合由裁判判（规划稿 0.7），条件见 kejuSigns；考程、改制年头这些按日子走的照旧
+  function _kejuByReferee(ctx) { return _isRefereeTurn(ctx); }
+
   // 这一期的账（征税、发俸饷、军籍和区划归总）是走时间那一半的事，照账本算，不问谁来推演（规划稿 0.1）。
   // 即时时钟下月结已经算过；传统回合原来夹在旧推演里头，裁判回合走不到，晚唐这类两本账的剧本一期税饷就漏了。
   // 开卷以前算，裁判看见的就是这一期实有的库；中止回滚连它一起回滚，重推再算一回
@@ -745,7 +749,7 @@
                 catch(e) { _rethrowCriticalFinalizeFailure('keju-advance-deferred', e, ctx); }
                 _assertSettlementOwner(ctx);
               }
-              if (P.keju && P.keju.enabled && !P.keju.currentExam && typeof checkKejuTrigger === 'function') {
+              if (P.keju && P.keju.enabled && !P.keju.currentExam && !_kejuByReferee(ctx) && typeof checkKejuTrigger === 'function') {
                 try { await checkKejuTrigger(); }
                 catch(e) { _rethrowCriticalFinalizeFailure('keju-trigger-deferred', e, ctx); }
                 _assertSettlementOwner(ctx);
@@ -753,15 +757,15 @@
               try { if (typeof _kjUpdateIndicators === 'function') _kjUpdateIndicators(_dctx || ctx); }
               catch(e) { _rethrowCriticalFinalizeFailure('keju-indicators-deferred', e, ctx); }
               // v7.1·F2/F3/F4c·D1 长尾 endTurn hooks·flag gate by P.conf.useNewKejuD1
-              if (typeof _kjCheckDiscipleMemorialTriggers === 'function') {
+              if (!_kejuByReferee(ctx) && typeof _kjCheckDiscipleMemorialTriggers === 'function') {
                 try { _kjCheckDiscipleMemorialTriggers(); }
                 catch(e) { _rethrowCriticalFinalizeFailure('keju-disciple-memorial-deferred', e, ctx); }
               }
-              if (typeof _kjCheckCohortMeetTriggers === 'function') {
+              if (!_kejuByReferee(ctx) && typeof _kjCheckCohortMeetTriggers === 'function') {
                 try { _kjCheckCohortMeetTriggers(); }
                 catch(e) { _rethrowCriticalFinalizeFailure('keju-cohort-meet-deferred', e, ctx); }
               }
-              if (typeof _kjCheckYanguanQingyiTriggers === 'function') {
+              if (!_kejuByReferee(ctx) && typeof _kjCheckYanguanQingyiTriggers === 'function') {
                 try { _kjCheckYanguanQingyiTriggers(); }
                 catch(e) { _rethrowCriticalFinalizeFailure('keju-yanguan-qingyi-deferred', e, ctx); }
               }
@@ -774,7 +778,7 @@
                 try { _kjpL7TickReformLeanDecay((typeof GM !== 'undefined' && GM.turn) || 0); }
                 catch(e) { _rethrowCriticalFinalizeFailure('keju-reform-lean-deferred', e, ctx); }
               }
-              if (typeof _kjCheckReformMemorialTriggers === 'function') {
+              if (!_kejuByReferee(ctx) && typeof _kjCheckReformMemorialTriggers === 'function') {
                 try { _kjCheckReformMemorialTriggers(); }
                 catch(e) { _rethrowCriticalFinalizeFailure('keju-reform-memorial-deferred', e, ctx); }
               }
@@ -789,17 +793,17 @@
               }
               // Phase G·G1·特科 trigger check (flag gate by P.conf.useNewKejuD2 inside)
               // 注·watchers 先于 G1 check·让 G1 当 turn 即可读到 fresh _last*Year 字段
-              if (typeof _kjCheckSpecialExamTriggers === 'function') {
+              if (!_kejuByReferee(ctx) && typeof _kjCheckSpecialExamTriggers === 'function') {
                 try { _kjCheckSpecialExamTriggers(); }
                 catch(e) { _rethrowCriticalFinalizeFailure('keju-special-exam-deferred', e, ctx); }
               }
               // Phase J·J4·科场弊案 trigger check (flag gate by P.conf.useNewKejuScandal inside)
-              if (typeof _kjCheckScandalTriggers === 'function') {
+              if (!_kejuByReferee(ctx) && typeof _kjCheckScandalTriggers === 'function') {
                 try { _kjCheckScandalTriggers(); }
                 catch(e) { _rethrowCriticalFinalizeFailure('keju-scandal-deferred', e, ctx); }
               }
               // Phase L·L8·evolution tick (在 L7 tick 之后·状态推进先于 evolve·flag gate by P.conf.useNewKejuL8)
-              if (typeof _kjpL8EvolveTick === 'function') {
+              if (!_kejuByReferee(ctx) && typeof _kjpL8EvolveTick === 'function') {
                 try { _kjpL8EvolveTick(); }
                 catch(e) { _rethrowCriticalFinalizeFailure('keju-evolution-deferred', e, ctx); }
               }
@@ -892,25 +896,25 @@
           catch(e) { _rethrowCriticalFinalizeFailure('keju-advance', e, ctx); }
           _assertSettlementOwner(ctx);
         }
-        if (P.keju && P.keju.enabled && !P.keju.currentExam && typeof checkKejuTrigger === 'function') {
+        if (P.keju && P.keju.enabled && !P.keju.currentExam && !_kejuByReferee(ctx) && typeof checkKejuTrigger === 'function') {
           await checkKejuTrigger();
           _assertSettlementOwner(ctx);
         }
         try { if (typeof _kjUpdateIndicators === 'function') _kjUpdateIndicators(ctx); }
         catch(e) { _rethrowCriticalFinalizeFailure('keju-indicators', e, ctx); }
         // v7.1·F2/F3/F4c·D1 长尾 endTurn hooks·flag gate by P.conf.useNewKejuD1
-        try { if (typeof _kjCheckDiscipleMemorialTriggers === 'function') _kjCheckDiscipleMemorialTriggers(); }
+        try { if (!_kejuByReferee(ctx) && typeof _kjCheckDiscipleMemorialTriggers === 'function') _kjCheckDiscipleMemorialTriggers(); }
         catch(e) { _rethrowCriticalFinalizeFailure('keju-disciple-memorial', e, ctx); }
-        try { if (typeof _kjCheckCohortMeetTriggers === 'function') _kjCheckCohortMeetTriggers(); }
+        try { if (!_kejuByReferee(ctx) && typeof _kjCheckCohortMeetTriggers === 'function') _kjCheckCohortMeetTriggers(); }
         catch(e) { _rethrowCriticalFinalizeFailure('keju-cohort-meet', e, ctx); }
-        try { if (typeof _kjCheckYanguanQingyiTriggers === 'function') _kjCheckYanguanQingyiTriggers(); }
+        try { if (!_kejuByReferee(ctx) && typeof _kjCheckYanguanQingyiTriggers === 'function') _kjCheckYanguanQingyiTriggers(); }
         catch(e) { _rethrowCriticalFinalizeFailure('keju-yanguan-qingyi', e, ctx); }
         // Phase L·L7·ramping reform state tick + reformLean decay + memorial trigger
         try { if (typeof _kjpL7TickRampingReform === 'function') _kjpL7TickRampingReform(); }
         catch(e) { _rethrowCriticalFinalizeFailure('keju-ramping-reform', e, ctx); }
         try { if (typeof _kjpL7TickReformLeanDecay === 'function') _kjpL7TickReformLeanDecay((typeof GM !== 'undefined' && GM.turn) || 0); }
         catch(e) { _rethrowCriticalFinalizeFailure('keju-reform-lean', e, ctx); }
-        try { if (typeof _kjCheckReformMemorialTriggers === 'function') _kjCheckReformMemorialTriggers(); }
+        try { if (!_kejuByReferee(ctx) && typeof _kjCheckReformMemorialTriggers === 'function') _kjCheckReformMemorialTriggers(); }
         catch(e) { _rethrowCriticalFinalizeFailure('keju-reform-memorial', e, ctx); }
         // Phase G·G2·step 0·event hook watchers (先于 G1)·SET _last*Year 字段
         try { if (typeof _kjEventCheckReignTransition === 'function') _kjEventCheckReignTransition(); }
@@ -934,10 +938,10 @@
         // G3·step 0-L·wire G3 hooks
         try { if (typeof _kjG3ResumeWuJiaoyueDaIfPending === 'function') _kjG3ResumeWuJiaoyueDaIfPending(); }
         catch(e) { _rethrowCriticalFinalizeFailure('wuju-resume', e, ctx); }
-        try { if (typeof _kjG3WujinshiHealthTick === 'function') _kjG3WujinshiHealthTick(); }
+        try { if (!_kejuByReferee(ctx) && typeof _kjG3WujinshiHealthTick === 'function') _kjG3WujinshiHealthTick(); }
         catch(e) { _rethrowCriticalFinalizeFailure('wuju-health', e, ctx); }
         try {
-          if (typeof _kjG3MaybeAddBattleRecord === 'function' && Array.isArray(GM && GM.chars)) {
+          if (!_kejuByReferee(ctx) && typeof _kjG3MaybeAddBattleRecord === 'function' && Array.isArray(GM && GM.chars)) {
             // 武进士 chars 战功 tick·每 turn 每人按 prob
             GM.chars.forEach(function(ch) {
               if (ch && ch._origin === 'wuju' && ch.alive !== false) {
@@ -946,50 +950,50 @@
             });
           }
         } catch(e) { _rethrowCriticalFinalizeFailure('wuju-battle-record', e, ctx); }
-        try { if (typeof _kjG3CheckWujuAbolitionTrigger === 'function') _kjG3CheckWujuAbolitionTrigger(); }
+        try { if (!_kejuByReferee(ctx) && typeof _kjG3CheckWujuAbolitionTrigger === 'function') _kjG3CheckWujuAbolitionTrigger(); }
         catch(e) { _rethrowCriticalFinalizeFailure('wuju-abolition', e, ctx); }
         // G5·wire tongzi hooks
         try { if (typeof _kjG5ResumeFumoCeremonyIfPending === 'function') _kjG5ResumeFumoCeremonyIfPending(); }
         catch(e) { _rethrowCriticalFinalizeFailure('tongzi-fumo-resume', e, ctx); }
-        try { if (typeof _kjG5TongziHealthTick === 'function') _kjG5TongziHealthTick(); }
+        try { if (!_kejuByReferee(ctx) && typeof _kjG5TongziHealthTick === 'function') _kjG5TongziHealthTick(); }
         catch(e) { _rethrowCriticalFinalizeFailure('tongzi-health', e, ctx); }
         // G5 v2·annual tick (chronicle 长尾·每 5 年 1 行)
-        try { if (typeof _kjG5TongziAnnualTick === 'function') _kjG5TongziAnnualTick(); }
+        try { if (!_kejuByReferee(ctx) && typeof _kjG5TongziAnnualTick === 'function') _kjG5TongziAnnualTick(); }
         catch(e) { _rethrowCriticalFinalizeFailure('tongzi-annual', e, ctx); }
         try { if (typeof _kjG5MaybeResetCrossScenarioFields === 'function') _kjG5MaybeResetCrossScenarioFields(); }
         catch(e) { _rethrowCriticalFinalizeFailure('tongzi-cross-scenario-reset', e, ctx); }
         // G3·RAA·M4·武勋世家 endTurn retrigger·世家成员战死 cleanup
-        try { if (typeof _kjG3DetectMartialClan === 'function') _kjG3DetectMartialClan(); }
+        try { if (!_kejuByReferee(ctx) && typeof _kjG3DetectMartialClan === 'function') _kjG3DetectMartialClan(); }
         catch(e) { _rethrowCriticalFinalizeFailure('wuju-martial-clan', e, ctx); }
         // Phase G·G1·特科 trigger check
-        try { if (typeof _kjCheckSpecialExamTriggers === 'function') _kjCheckSpecialExamTriggers(); }
+        try { if (!_kejuByReferee(ctx) && typeof _kjCheckSpecialExamTriggers === 'function') _kjCheckSpecialExamTriggers(); }
         catch(e) { _rethrowCriticalFinalizeFailure('keju-special-exam', e, ctx); }
         // Phase J·J4·科场弊案 keyi 拉起 (检测在 deferred·此处结算渲染后弹议政)
-        try { if (typeof _kjMaybeRaiseScandalKeyi === 'function') _kjMaybeRaiseScandalKeyi(); }
+        try { if (!_kejuByReferee(ctx) && typeof _kjMaybeRaiseScandalKeyi === 'function') _kjMaybeRaiseScandalKeyi(); }
         catch(e) { _rethrowCriticalFinalizeFailure('keju-scandal', e, ctx); }
         // Phase H·H0+H1·school network resume + tier check
         try { if (typeof _kjpResumeIfPending === 'function') _kjpResumeIfPending(); }
         catch(e) { _rethrowCriticalFinalizeFailure('school-network-resume', e, ctx); }
         // Phase H·H3·Path β·学说 weight 隐式 tick (绕 keyi·小幅漂)
-        try { if (typeof _kjpHTickSubjectWeightDrift === 'function') _kjpHTickSubjectWeightDrift(); }
+        try { if (!_kejuByReferee(ctx) && typeof _kjpHTickSubjectWeightDrift === 'function') _kjpHTickSubjectWeightDrift(); }
         catch(e) { _rethrowCriticalFinalizeFailure('school-weight-drift', e, ctx); }
         // Phase H·H5·BB1-style nuke wendui ctx
         try { if (typeof _kjpHNukeStaleSchoolWenduiContext === 'function') _kjpHNukeStaleSchoolWenduiContext(); }
         catch(e) { _rethrowCriticalFinalizeFailure('school-wendui-cleanup', e, ctx); }
         // Phase H·H8·反馈循环 tick
-        try { if (typeof _kjpHTickFeedbackLoop === 'function') _kjpHTickFeedbackLoop(); }
+        try { if (!_kejuByReferee(ctx) && typeof _kjpHTickFeedbackLoop === 'function') _kjpHTickFeedbackLoop(); }
         catch(e) { _rethrowCriticalFinalizeFailure('school-feedback-loop', e, ctx); }
         // Phase H·H9·watershed event check
-        try { if (typeof _kjpHCheckWatershedEvents === 'function') _kjpHCheckWatershedEvents(); }
+        try { if (!_kejuByReferee(ctx) && typeof _kjpHCheckWatershedEvents === 'function') _kjpHCheckWatershedEvents(); }
         catch(e) { _rethrowCriticalFinalizeFailure('school-watershed', e, ctx); }
         // Phase H·R1·M2 fix·讲会 endTurn 自动 trigger (每 5 年 + flourishing + 5% prob)
-        try { if (typeof _kjpHMaybeAutoTriggerLecture === 'function') _kjpHMaybeAutoTriggerLecture(); }
+        try { if (!_kejuByReferee(ctx) && typeof _kjpHMaybeAutoTriggerLecture === 'function') _kjpHMaybeAutoTriggerLecture(); }
         catch(e) { _rethrowCriticalFinalizeFailure('school-auto-lecture', e, ctx); }
         // G3·RAA·C4·元朝 spawn stuck cleanup·F5·移到 G1 spawn 之后 (spawn-then-clean·避当 turn 漏)
         try { if (typeof _kjG3CleanupYuanStuckWujuSpawn === 'function') _kjG3CleanupYuanStuckWujuSpawn(); }
         catch(e) { _rethrowCriticalFinalizeFailure('wuju-yuan-cleanup', e, ctx); }
         // Phase L·L8·evolution tick (在 L7 tick 之后)
-        try { if (typeof _kjpL8EvolveTick === 'function') _kjpL8EvolveTick(); }
+        try { if (!_kejuByReferee(ctx) && typeof _kjpL8EvolveTick === 'function') _kjpL8EvolveTick(); }
         catch(e) { _rethrowCriticalFinalizeFailure('keju-evolution', e, ctx); }
         // Phase L·L5·RBB·cleanup cooldown table
         try { if (typeof _kjpL5CleanupCooldown === 'function') _kjpL5CleanupCooldown(); }

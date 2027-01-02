@@ -2087,6 +2087,47 @@ if (typeof window !== 'undefined') {
   window.crystallizeKejuGrad = crystallizeKejuGrad;
 }
 
+/**
+ * 裁判看的：科举走到哪一步、离上一科几年、哪些事有了由头（规划稿 0.7）。
+ * 开不开科、联不联名、立不立功、成不成才，从前由各步自己掷骰子；裁判开着时只摆条件，开科停办用 examination 落。
+ * @returns {string[]}
+ */
+function kejuSigns(g) {
+  var K = P.keju, rows = [], year = Number(g.year) || 0;
+  var living = (g.chars || []).filter(function(c) { return c && c.alive !== false && !c.dead; });
+  var some = function(list, n) { return list.slice(0, n).join('、') + (list.length > n ? '等 ' + list.length + ' 人' : ''); };
+  if (K) {
+    var note = String(K.examIntervalNote || '').replace(/。$/, ''), exams = [['正科', K.currentExam], ['恩科', K.currentEnke]].filter(function(x) { return x[1] && x[1].stage !== 'finished'; });
+    exams.forEach(function(x) { rows.push(x[0] + '办到「' + _kejuStageName(x[1], x[1].stage) + '」，' + (x[1].chiefExaminer ? '主考' + x[1].chiefExaminer : '主考还没有派') + '；考程按日子自己走'); });
+    if (!K.enabled) rows.push('科举眼下停着' + (note ? '（' + note + '）' : ''));
+    else if (!exams.length) rows.push('眼下没有考试在办' + (note ? '；成例：' + note : '') + '；上一科' + (K.lastExamDate && K.lastExamDate.year ? '在 ' + K.lastExamDate.year + ' 年，至今 ' + Math.max(0, year - K.lastExamDate.year) + ' 年' : '没有记录'));
+    if (K.enabled) {
+      var why = [], me = living.filter(function(c) { return c.isPlayer; })[0], born = typeof window !== 'undefined' && typeof window._kjG2GetEmperorBirthYear === 'function' && window._kjG2GetEmperorBirthYear() || 0;
+      if (me && born && year - born >= 30 && (year - born) % 10 === 0) why.push('君上今年整 ' + (year - born) + ' 岁');
+      if (g._lastReignChangeYear && year - g._lastReignChangeYear <= 1) why.push(g._lastReignChangeYear + ' 年改元');
+      if (g._lastImperialWeddingYear && year - g._lastImperialWeddingYear <= 1) why.push(g._lastImperialWeddingYear + ' 年大婚');
+      if (why.length) rows.push('够得上请开恩科的由头：' + why.join('、'));
+    }
+  }
+  var mentors = g._discipleGraph && g._discipleGraph.byMentor || {};
+  Object.keys(mentors).forEach(function(name) {
+    var m = findCharByName(name), pupils = typeof _kjGetActiveDisciples === 'function' ? _kjGetActiveDisciples(name, 70) : [];
+    if (!m || pupils.length < 3) return;
+    var hp = m.resources && typeof m.resources.health === 'number' ? m.resources.health : typeof m.health === 'number' ? m.health : 100;
+    var gone = m.alive === false, state = gone ? '不在了' : hp < 20 ? '病重' : Number(m.age) > 70 ? '年过七十' : '';
+    if (state && !(gone && m.deathTurn && (g.turn || 0) - m.deathTurn > 12)) rows.push('座主' + name + state + '，交情深的门生：' + some(pupils.map(function(d) { return d.name; }), 6));
+  });
+  (g._kejuParadigm && g._kejuParadigm.history || []).filter(function(h) { return h && (h.status === 'ramping' || h.status === 'active'); }).slice(-3).forEach(function(h) {
+    rows.push((h.year ? h.year + ' 年' : '') + '改科举' + (h.magnitudeDescriptor ? '（' + h.magnitudeDescriptor + '）' : '') + (h.status === 'ramping' ? '，还在推开' : '，已经施行') + (year && h.year ? '，第 ' + Math.max(1, year - h.year + 1) + ' 年' : ''));
+  });
+  var from = function(o) { return living.filter(function(c) { return c._origin === o; }); }, war = from('wuju'), kids = from('tongzi');
+  if (war.length) rows.push('在营的武进士 ' + war.length + ' 人：' + some(war.map(function(c) { return c.name + (c._assignedDepot ? '（' + c._assignedDepot + '）' : ''); }), 6));
+  var LOT = { early_genius_died: '早慧体弱', late_bloomer: '晚成', turned_eccentric: '性僻', burned_out: '才思渐尽' };
+  if (kids.length) rows.push('童子科出身的 ' + kids.length + ' 人：' + some(kids.map(function(c) { return c.name + '（' + (c.birthYear && year ? (year - c.birthYear) + ' 岁' : '') + (LOT[c._tongziArchetype] ? '，' + LOT[c._tongziArchetype] : '') + '）'; }), 6));
+  var halls = (g._schoolNetwork && g._schoolNetwork.academies || []).filter(function(a) { return a && a.lifecycle !== 'banned' && a.lifecycle !== 'abolished'; }).sort(function(a, b) { return (b.influence || 0) - (a.influence || 0); });
+  if (halls.length) rows.push('开着的书院 ' + halls.length + ' 处：' + halls.slice(0, 6).map(function(a) { return a.name + '（声势 ' + Math.round(a.influence || 0) + '）'; }).join('、'));
+  return rows;
+}
 /** 裁判看的：中了还没授官的 @returns {string[]} */
 function kejuWaitingSigns(g) {
   var list = (g._kejuPendingAssignment || []).filter(function(p) { var c = p && findCharByName(p.name); return c && c.alive !== false && !c.officialTitle; });

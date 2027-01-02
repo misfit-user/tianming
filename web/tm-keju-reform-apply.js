@@ -628,7 +628,9 @@
       entry.status = 'matured';
       // 1·onMatured prestige delta·B4·防重写·若 _maturedPrestigeApplied 标·skip
       if (!entry._maturedPrestigeApplied) {
-        var bonus = (entry.outcome && entry.outcome.prestigeDelta && entry.outcome.prestigeDelta.onMatured) || 0;
+        // 裁判开着：改制三十年下来值多少名望由裁判判（规划稿 0.7），这里只记年头到了
+        var byReferee = !!(TM.Referee && TM.Referee.Signs && TM.Referee.Signs.on());
+        var bonus = !byReferee && (entry.outcome && entry.outcome.prestigeDelta && entry.outcome.prestigeDelta.onMatured) || 0;
         if (typeof GM.prestige === 'number') GM.prestige += bonus;
         else GM.prestige = bonus;
         entry._maturedPrestigeApplied = true;
@@ -671,7 +673,7 @@
           var matureLbl = entry.year ? (entry.year + '年') : '';
           if (typeof TM !== 'undefined' && TM.Chronicle) TM.Chronicle.record({
             turn: GM.turn || 1, type: 'keju-reform-matured',
-            text: matureLbl + '改科举·' + (entry.magnitudeDescriptor || '') + '·施行 30 年·朝野稳·名望 +' + (entry._maturedBonus || 0),
+            text: matureLbl + '改科举·' + (entry.magnitudeDescriptor || '') + '·施行 30 年' + (entry._maturedBonus ? '·朝野稳·名望 +' + entry._maturedBonus : ''),
             tags: ['科举', 'reform', 'matured'],
             reformId: entry.id
           });

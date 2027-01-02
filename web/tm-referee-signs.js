@@ -36,6 +36,7 @@
     ['facet-court', '考课', call('annualReviewSigns')],
     ['facet-court', '升降', function(g) { return global.TMPromotion && global.TMPromotion.signs && global.TMPromotion.signs(g); }],
     ['facet-court', '年高求去', call('officeAgeSigns')],
+    ['facet-court', '科举', call('kejuSigns')],
     ['facet-court', '待铨', call('kejuWaitingSigns')],
     ['facet-court', '异心', of('SchemeSystem', 'ConspiracyEngine')],
     ['facet-court', '牵动的人', call('fateSigns')],

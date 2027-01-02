@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Actual production office_changes block + actual local edict parser, not a mirrored writer.
+// Actual production office_changes block + actual structured office creation, not a mirrored writer.
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), assert = require('node:assert/strict');
 const ROOT = path.resolve(__dirname, '..');
 const applySource = fs.readFileSync(path.join(ROOT, 'tm-endturn-apply.js'), 'utf8');
@@ -25,6 +25,7 @@ function context() {
   return c;
 }
 function nodes(c, name) { const out = []; (function walk(list) { for (const n of list || []) { if (n.name === name) out.push(n); walk(n.subs); } })(c.GM.officeTree); return out; }
+function create(c, spec) { return c.EdictParser.executeOfficeCreation([Object.assign({ action: 'reform', reformDetail: '增设' }, spec)], { createdBy: 'edict', duties: spec.reason, rank: spec.newRank }); }
 function apply(c, rows) { c.applyOfficePayload({ office_changes: rows }); }
 
 test('ordinary AI writeback creates a top-level department without a fictitious position', () => {
@@ -59,17 +60,10 @@ test('ambiguous same-named parents cannot create the position in both branches',
   apply(c, [{ action: 'reform', reformDetail: '增设', dept: '财政部', position: '审计官' }]);
   assert.equal(JSON.stringify(c.GM.officeTree), before);
 });
-test('local direct edict uses the true tree and parses the whole creation verb', () => {
-  const c = context(), r = c.EdictParser.tryExecute('诏令：设立文书司，正五品，掌诏令档案。', {}, {});
-  assert(r && r.ok); assert.equal(nodes(c, '文书司').length, 1); assert.equal(nodes(c, '立文书司').length, 0);
-});
-test('explicit office creation is not misclassified as the policy mentioned in its duties', () => {
-  const c = context(), r = c.EdictParser.tryExecute('设立水利司，正五品，掌河道水利。', {}, {});
-  assert(r && r.classification && r.classification.typeKey === 'office_reform'); assert.equal(nodes(c, '水利司').length, 1);
-});
-test('direct edict creates a named post under an existing department with stated headcount', () => {
-  const c = context(), r = c.EdictParser.tryExecute('在财政部增设审计官二人，正六品，掌账簿稽核。', {}, {});
-  assert(r && r.ok); const p = nodes(c, '财政部')[0].positions.find(p => p.name === '审计官'); assert(p); assert.equal(p.establishedCount, 2);
+test('structured creation lands in the true tree and registers one institution', () => {
+  const c = context(), r = create(c, { dept: '文书司', newRank: 5, reason: '掌诏令档案' });
+  assert(r && r.ok, JSON.stringify(r)); assert.equal(nodes(c, '文书司').length, 1);
+  const inst = c.GM.dynamicInstitutions[0]; assert.equal(inst.name, '文书司'); assert.equal(inst.stage, 'proposal');
 });
 test('default adjudication stays pending then applies the complete named structure after approval', () => {
   const c = context(); delete c.P.conf.officeActivationEnabled; // 默认官制活化必须进入裁定。
@@ -83,32 +77,27 @@ test('creating structure never modifies the source project template or invents a
   apply(c, [{ action: 'reform', reformDetail: '增设', dept: '财政部', position: '审计官' }]); c._offSyncHoldersFromChars({ force: true });
   assert.equal(JSON.stringify(c.P), before); assert.equal(nodes(c, '财政部')[0].positions[0].holder, '');
 });
-test('repeated direct edicts neither duplicate the department nor charge its establishment twice', () => {
-  const c = context(), text = '设立文书司，正五品，掌诏令档案。';
-  const first = c.EdictParser.tryExecute(text, {}, {}); assert(first.ok); const balance = c.GM.guoku.balance;
-  assert(c.EdictParser.tryExecute(text, {}, {}).ok); assert.equal(nodes(c, '文书司').length, 1); assert.equal(c.GM.guoku.balance, balance);
-  assert.equal(c.GM.dynamicInstitutions.length, 1);
-});
-test('negated proposal does not create structure, a shallow institution, or a financial charge', () => {
-  const c = context(), before = JSON.stringify(c.GM);
-  const r = c.EdictParser.tryExecute('暂不设立文书司，先行讨论其必要性。', {}, {});
-  assert.equal(r.ok, false); assert.equal(JSON.stringify(c.GM), before);
+test('repeated creation neither duplicates the department nor charges its establishment twice', () => {
+  const c = context(), spec = { dept: '文书司', newRank: 5, reason: '掌诏令档案' };
+  assert(create(c, spec).ok); const balance = c.GM.guoku.balance;
+  assert(create(c, spec).ok); assert.equal(nodes(c, '文书司').length, 1); assert.equal(c.GM.guoku.balance, balance); assert.equal(c.GM.dynamicInstitutions.length, 1);
 });
 test('invalid establishment is rejected atomically before creating the department or any other post', () => {
   const c = context(), before = JSON.stringify(c.GM.officeTree);
   apply(c, [{ action: 'reform', reformDetail: '增设', dept: '文书署', positions: [{ name: '校书郎', count: 1 }, { name: '审计官', count: -1 }] }]);
   assert.equal(JSON.stringify(c.GM.officeTree), before);
 });
-test('department with posts in the same edict preserves each post grade and Chinese headcount', () => {
-  const c = context(), r = c.EdictParser.tryExecute('设立文书司，正五品，设校书郎二人，正六品。', {}, {});
-  assert(r.ok); const p = nodes(c, '文书司')[0].positions[0]; assert.equal(p.name, '校书郎'); assert.equal(p.establishedCount, 2); assert.equal(p.rank, '正六品');
-});
-test('approved memorial uses the same real writer and is safe to approve again', () => {
-  const c = context(); c.GM._pendingMemorials.push({ id: 'memo1', typeKey: 'office_reform', typeName: '官制设立', status: 'pending_draft',
-    originalEdictText: '设立文书司', draftParams: { officeName: '文书司', rank: 5, duties: '掌档案', positions: [{ name: '校书郎', rank: '正六品', count: 2 }] } });
-  assert(c.EdictParser.processImperialAssent('memo1', 'approve', {}).ok);
-  assert.equal(nodes(c, '文书司')[0].positions.length, 1); const balance = c.GM.guoku.balance;
-  assert(c.EdictParser.processImperialAssent('memo1', 'approve', {}).ok); assert.equal(c.GM.guoku.balance, balance); assert.equal(c.GM.dynamicInstitutions.length, 1);
+test('approving a memorial only issues the order; the office is set up by the turn, not by the brush', () => {
+  const c = context(); c.GM._pendingMemorials.push({ id: 'memo1', typeKey: 'office_reform', typeName: '官制设立', status: 'drafted', drafter: '吏部尚书', turn: 4,
+    subject: '请设文书司', draftParams: { officeName: '文书司', rank: 5 } });
+  const before = JSON.stringify([c.GM.officeTree, c.GM.guoku]);
+  assert(c.EdictParser.processImperialAssent('memo1', 'approve').ok); assert(c.EdictParser.processImperialAssent('memo1', 'approve').ok);
+  assert.equal(JSON.stringify([c.GM.officeTree, c.GM.guoku]), before); assert.equal(c.GM._pendingMemorials[0].status, 'approved');
+  assert.equal(c.GM._edictTracker.length, 1); const order = c.GM._edictTracker[0];
+  assert.deepEqual([order.content, order.status, order.turn, order.memorialId], ['准吏部尚书所奏：请设文书司', 'pending', 4, 'memo1']);
+  c.GM._pendingMemorials.push({ id: 'memo2', typeName: '边饷', status: 'drafted', turn: 4 });
+  assert(c.EdictParser.processImperialAssent('memo2', 'reject').ok); assert.equal(c.GM._pendingMemorials[1].status, 'rejected'); assert.equal(c.GM._edictTracker.length, 1);
+  assert.equal(c.EdictParser.processImperialAssent('没有这本', 'approve').ok, false);
 });
 test('actual generated AI institution bridge creates only the requested nested department and charges once', () => {
   const c = context(); Object.assign(c.GM, { _turnReport: [], parties: [], classes: [], armies: [], items: [], regions: [] });
@@ -130,19 +119,15 @@ test('approved duplicate or invalid creation does not spend setup cost or falsel
   const again = c.adjudicatePendingReforms(c.GM, { authority: 100 }); assert(again[0].unchanged); assert.equal(c.GM.guoku.balance, balance); assert.equal(c.GM.huangwei.index, authority);
 });
 test('abolishing a created department removes its exact stable ID without deleting a namesake', () => {
-  const c = context(); assert(c.EdictParser.tryExecute('设立文书司，正五品，掌档案。', {}, {}).ok);
+  const c = context(); assert(create(c, { dept: '文书司', newRank: 5, reason: '掌档案' }).ok);
   const inst = c.GM.dynamicInstitutions[0]; c.GM.officeTree[0].subs.push({ id: 'other-namesake', name: '文书司', positions: [], subs: [] });
   assert(c.EdictParser.abolishInstitution(inst.id)); assert.equal(nodes(c, '文书司').length, 1); assert.equal(nodes(c, '文书司')[0].id, 'other-namesake');
   assert(c.EdictParser.abolishInstitution(inst.id)); assert.equal(nodes(c, '文书司').length, 1);
 });
-test('later sentence in the same edict can add a post to the newly created department', () => {
-  const c = context(), r = c.EdictParser.tryExecute('设立文书司，掌档案；在文书司增设校书郎二人，正六品。', {}, {});
-  assert(r.ok); const p = nodes(c, '文书司')[0].positions[0]; assert.equal(p.name, '校书郎'); assert.equal(p.establishedCount, 2);
-});
 test('same-named departments retain separate stable institution links and lifecycle', () => {
   const c = context(); c.GM.officeTree.push({ id: 'works', name: '工部', subs: [], positions: [] });
-  assert(c.EdictParser.tryExecute('财政部下设簿籍司，掌档案。', {}, {}).ok);
-  assert(c.EdictParser.tryExecute('工部下设簿籍司，掌工料。', {}, {}).ok);
+  assert(create(c, { dept: '财政部', newDept: '簿籍司', reason: '掌档案' }).ok);
+  assert(create(c, { dept: '工部', newDept: '簿籍司', reason: '掌工料' }).ok);
   assert.equal(nodes(c, '簿籍司').length, 2); assert.equal(c.GM.dynamicInstitutions.length, 2);
   assert.notEqual(c.GM.dynamicInstitutions[0]._officeTreeNodeId, c.GM.dynamicInstitutions[1]._officeTreeNodeId);
   assert(c.EdictParser.abolishInstitution(c.GM.dynamicInstitutions[1].id));
@@ -155,12 +140,10 @@ test('pending creation queue retains different posts while deduplicating exact r
   apply(c, [first, first, second]); assert.equal(c.GM._pendingReforms.length, 2);
   c.GM.turn++; c.adjudicatePendingReforms(c.GM, { authority: 100 }); assert.equal(nodes(c, '文书司')[0].positions.length, 2);
 });
-test('approved creation locates the requested parent ID despite duplicate names elsewhere', () => {
+test('creation locates the requested parent ID despite duplicate names elsewhere', () => {
   const c = context(); c.GM.officeTree.push({ id: 'other-finance', name: '财政部', subs: [], positions: [] });
-  c.GM._pendingMemorials.push({ id: 'same-name-parent', typeKey: 'office_reform', status: 'pending_draft', draftParams:
-    { officeName: '税核司', subordinateTo: '财政部', deptId: 'other-finance', duties: '掌税', rank: 5 } });
-  const result = c.EdictParser.processImperialAssent('same-name-parent', 'approve', {});
-  assert(result.ok); assert.equal(c.GM.officeTree[0].subs.length, 0); assert.equal(c.GM.officeTree[1].subs[0].name, '税核司');
+  assert(create(c, { dept: '财政部', deptId: 'other-finance', newDept: '税核司', reason: '掌税' }).ok);
+  assert.equal(c.GM.officeTree[0].subs.length, 0); assert.equal(c.GM.officeTree[1].subs[0].name, '税核司');
 });
 test('irrelevant null office row does not prevent subsequent valid creation', () => {
   const c = context(); apply(c, [null, { action: 'reform', reformDetail: '增设', dept: '文书司' }]); assert.equal(nodes(c, '文书司').length, 1);

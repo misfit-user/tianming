@@ -14,9 +14,9 @@ function watch(){
   run();
   return {G,run};
 }
-test('密探：同一人不同线索各有编号',()=>{
+test('密探：同一人一时只报一条，不照字眼分成几类',()=>{
   const {G}=watch();
-  assert.equal(new Set(G.currentIssues.map(i=>i.id)).size,2);
+  assert.equal(G.currentIssues.length,1);
 });
 test('密探：旧档未结同类不刷屏，结案后新事可报',()=>{
   const {G,run}=watch();
@@ -24,10 +24,10 @@ test('密探：旧档未结同类不刷屏，结案后新事可报',()=>{
   delete G._agencyMoveReported;
   G.turn=29;G._recentHiddenMoves.turn=28;
   run();
-  assert.equal(G.currentIssues.length,2);
+  assert.equal(G.currentIssues.length,1);
   G.currentIssues[0].status='resolved';
   G.turn=30;G._recentHiddenMoves.turn=29;
-  run();assert.equal(G.currentIssues.length,3);
+  run();assert.equal(G.currentIssues.length,2);
 });
 const issue={id:'old',status:'pending',title:'赈务',description:'陕西赈济未行',category:'民生',raisedTurn:1};
 const again={action:'add',title:issue.title,description:issue.description,category:issue.category};

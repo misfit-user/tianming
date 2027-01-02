@@ -85,8 +85,6 @@ const fullGM = {
     courtReaction: { clearFaction: '称善' }, popularReaction: '未闻',
     oppositionSummary: ['户部诉帑绌'], strategicInsight: '以守为攻', topPriority: '补关宁军饷'
   },
-  _reconcileLog: [{ turn: 11, total: 4, fiscalW: 2, personW: 2 }],
-  _reconcilePatchLog: [{ turn: 11, mode: 'tool_use', patch: { personnel_changes: [{ name: '王在晋', change: '罢任', reason: '叙事补录' }] } }],
   _tyrantHistory: [1, 2],
   _tyrantDecadence: 20,
   _mockLedger: { items: [{ type: 'income', name: '两税', amount: 80000 }, { type: 'expense', name: '军饷', amount: 52000 }], totalIncome: 80000, totalExpense: 52000, netChange: 28000 },
@@ -128,7 +126,7 @@ assert(/battle-card/.test(vol('military')) && /军卷入/.test(vol('military')),
 assert(/tr-cg-guoku/.test(vol('ledger')) && /tr-cg-politic/.test(vol('ledger')) && /岁 计 流 水/.test(vol('ledger')), '⑧ 帑廪/政治核心/岁计流水归数值卷');
 assert(/御 批 回 听/.test(vol('audit')) && /前 议 追 责/.test(vol('audit')), '⑨ 御批回听+前议追责归问责卷');
 assert(/tr-person-row/.test(vol('personnel')) && /袁可立/.test(vol('personnel')), '⑩ 人事变动归人事卷');
-assert(/tr-houren-box/.test(vol('misc')) && /sjc-status-row/.test(vol('misc')) && /sjc-cnst/.test(vol('misc')), '⑪ 后人戏说/角色状态/一致性归杂录卷');
+assert(/tr-houren-box/.test(vol('misc')) && /sjc-status-row/.test(vol('misc')), '⑪ 后人戏说/角色状态/一致性归杂录卷');
 assert(/sjc-ov-chip/.test(vol('overview')) && /sjc-ov-nav/.test(vol('overview')), '⑫ 总览卷有大势 chips+卷目提要');
 assert(/data-vol-go="military"/.test(vol('overview')), '⑬ 提要卡可跳卷(data-vol-go)');
 assert(/sjc-ov-title/.test(vol('overview')) && /整军清丈/.test(vol('overview')), '⑬a 头版大题(szjTitle 升总览)');

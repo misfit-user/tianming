@@ -81,38 +81,6 @@
     }
   }
 
-  /** 会昌毁佛（845年）级联 */
-  function _checkHuichangDestructBuddhism(ctx) {
-    // historical-agency-v21: do not paste a fixed historical aggregate over a player's current policy.
-    if (global.TM && global.TM.HistoricalAgency && global.TM.HistoricalAgency.isPlayerDriven()) return;
-    var G = global.GM;
-    if (!G) return;
-    if (G._huichangDone) return;
-    // 触发条件：唐朝 + year ≈ 845 + 玩家发废佛诏令
-    if (G.dynasty !== '唐') return;
-    if (!G._recentEdictText || !/(废佛|废寺|毁佛|还俗)/.test(G._recentEdictText || '')) return;
-    G._huichangDone = true;
-    var P = G.population;
-    if (!P) return;
-    // 拆寺院 4600+
-    P.buddhistTemplesDestroyed = (P.buddhistTemplesDestroyed || 0) + 4600;
-    // 还俗 26 万
-    var monks = P.byCategory && P.byCategory.sengdao;
-    if (monks) {
-      var reducedMonks = Math.min(monks.mouths || 0, 260000);
-      monks.mouths -= reducedMonks;
-      if (P.byCategory.bianhu) P.byCategory.bianhu.mouths = (P.byCategory.bianhu.mouths || 0) + reducedMonks;
-    }
-    // 田收国库
-    if (G.guoku) G.guoku.money = (G.guoku.money || 0) + 500000;
-    if (G.guoku) G.guoku.grain = (G.guoku.grain || 0) + 200000;
-    // 民心：佛徒阶层怨
-    if (G.minxin && G.minxin.byClass && G.minxin.byClass.clergy) {
-      G.minxin.byClass.clergy.index = Math.max(0, (G.minxin.byClass.clergy.index || 60) - 25);
-    }
-    if (global.addEB) global.addEB('会昌毁佛', '拆寺 4600，还俗 26 万，田归国库');
-  }
-
   // ═══════════════════════════════════════════════════════════════════
   //  F1.2 作物采用率运行时应用
   // ═══════════════════════════════════════════════════════════════════
@@ -442,7 +410,6 @@
     try { _tickArmyMutiny(ctx, mr); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'phaseF3] mutiny:') : console.error('[phaseF3] mutiny:', e); }
     try { _tickMagnateAnnexation(ctx, mr); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'phaseF3] magnate:') : console.error('[phaseF3] magnate:', e); }
     try { _applyCropYieldBoost(ctx, mr); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'phaseF3] crops:') : console.error('[phaseF3] crops:', e); }
-    try { _checkHuichangDestructBuddhism(ctx); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'phaseF3] huichang:') : console.error('[phaseF3] huichang:', e); }
     try { _tickMarriageCulture(ctx, mr); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'phaseF3] marriage:') : console.error('[phaseF3] marriage:', e); }
     try { _tickEthnicDynamics(ctx, mr); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'phaseF3] ethnic:') : console.error('[phaseF3] ethnic:', e); }
   }

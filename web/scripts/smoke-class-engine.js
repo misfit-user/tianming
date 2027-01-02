@@ -76,12 +76,10 @@ assert(validation && validation.stats && validation.stats.unknownKeys === 0, 'va
 const templateProbe = { name: 'template-probe' };
 EC.applyTemplate(templateProbe, 'ming');
 assert(templateProbe.engineConstants && templateProbe.engineConstants.classPopulationMap, 'template missing classPopulationMap');
-assert(templateProbe.engineConstants && templateProbe.engineConstants.classTagDeltaMatrix, 'template missing classTagDeltaMatrix');
 assert(templateProbe.engineConstants.classToPartyWeight === 1, 'template missing classToPartyWeight');
 assert(templateProbe.engineConstants.classPartyDefaultAffinity === 0.5, 'template missing classPartyDefaultAffinity');
 assert(Array.isArray(templateProbe.engineConstants.classPopulationMap['士绅']), 'classPopulationMap did not inherit named class keys');
 assert(templateProbe.engineConstants.classPopulationMap['士绅'].indexOf('gentry_high') >= 0, '士绅 population map missing gentry_high');
-assert(templateProbe.engineConstants.classTagDeltaMatrix.tax.gentry_high.satisfaction === -6, 'tax matrix for gentry_high mismatch');
 
 const bridgeRoot = makeRoot();
 EC.applyTemplate(bridgeRoot, 'ming');
@@ -119,7 +117,7 @@ const changeClass = {
 changeRoot.classes = [changeClass];
 // 2026-06-12 契约有意更新（满意度治本·详见 docs/class-party-overhaul-2026-06.md）：
 // 旧契约锁的是病根行为——矩阵基线压倒 AI（+99 被夹成 +2·净 -3）。
-// 新契约：AI delta 为主信号（±12/±8），矩阵为方向感知先验（异号信 AI），统一过满意度总闸。
+// 12-31 起：加减只认推演给的数（±12/±8），照事由字眼查矩阵的先验删了，统一过满意度总闸。
 const change = CE.applyClassChange(changeRoot, changeClass, {
   name: '士绅',
   satisfaction_delta: 99,
@@ -129,14 +127,11 @@ const change = CE.applyClassChange(changeRoot, changeClass, {
   reason: '加税徭役特权'
 }, { turn: 12, source: 'smoke' });
 assert(change.ok === true, 'applyClassChange must succeed');
-assert(change.direction === -1, 'reason 含加税 → 苛政方向');
-assert(change.baseline.satisfaction === -5, 'baseline satisfaction mismatch');
-assert(change.baseline.influence === 0, 'baseline influence mismatch');
 assert(change.clamp.satisfaction === 12, 'AI satisfaction clamp is now ±12 (authority inversion)');
 assert(change.clamp.influence === 8, 'AI influence clamp is now ±8');
 assert(change.ai.satisfaction === 12, 'AI satisfaction delta clamped to +12');
 assert(change.ai.influence === -8, 'AI influence delta clamped to -8');
-assert(change.applied.satisfaction === 12, 'conflict resolves toward AI signal');
+assert(change.applied.satisfaction === 12, 'the given number is applied whatever the reason says');
 assert(change.after.satisfaction === 62, 'final satisfaction mismatch');
 assert(change.after.influence === 42, 'final influence mismatch');
 assert(changeClass.demands === '更重徭役', 'new_demands was not applied');

@@ -146,7 +146,6 @@ const maintained = Bridge.maintain(sandbox.GM, {
   scenario,
   turn: 96,
   source: 'smoke-huji-hard-effects',
-  includePlayerSignals: true,
   applyHardEffects: true
 });
 assert(maintained && maintained.ok, 'maintain should return ok');

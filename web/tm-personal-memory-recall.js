@@ -23,7 +23,6 @@ function recall(g,ch,query,limit){
   if(!m||!m.event||inLetters(m))return;var sig=txt(m.turn)+'|'+m.event;if(seen.has(sig))return;seen.add(sig);candidates.push(m);
  }));
  var ts=tokens(query),freq=new Map();ts.forEach(t=>freq.set(t,candidates.reduce((n,m)=>n+Number(m.event.includes(t)),0)));
- if(typeof root._tmFilterMemories==='function')candidates=root._tmFilterMemories(candidates,g);
  return candidates.map(m=>{
   var relevance=ts.reduce((n,t)=>n+(m.event.includes(t)?1/Math.max(1,freq.get(t)):0),0);
   return {memory:m,score:relevance*1000+(Number(m.importance)||0)+Math.min(2,(Number(m.turn)||0)/Math.max(1,Number(g.turn)||1)),relevance:relevance};

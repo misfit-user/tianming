@@ -568,12 +568,6 @@
       intensity: 0.72,
       policyTags: ['xinglu', 'player-action']
     });
-    recordDeskCrisisSurfaceResponse({
-      channel: 'player_action',
-      text: actionText,
-      topic: 'player action',
-      targetId: 'xinglu-' + (gm.turn || 1)
-    }, 'phase8-player-action');
     state.playerAction = '';
     clearFormalDraftStore(['playerAction']);
     deskRefreshLegacy();
@@ -647,12 +641,9 @@
       return;
     }
     var edictType = 'policy';
-    try { if (typeof window.classifyEdict === 'function') edictType = window.classifyEdict(body) || edictType; } catch(_) {}
     var typeText = deskValue('[data-desk-edict-type]', '诏令') || '诏令';
     var receiver = deskValue('[data-desk-edict-receiver]', '中枢及有关有司') || '中枢及有关有司';
     var title = compactText(body.replace(/\s+/g, ' '), 32) || '御前诏令';
-    var forecast = null;
-    try { if (typeof window.generateEdictForecast === 'function') forecast = window.generateEdictForecast(edictType); } catch(_) {}
     var entry = {
       id: deskId('edict'),
       content: body,
@@ -665,8 +656,7 @@
       assignee: receiver,
       feedback: '',
       progressPercent: 0,
-      source: 'phase8-desk',
-      forecast: forecast && forecast.forecast ? forecast.forecast : ''
+      source: 'phase8-desk'
     };
     deskArray(gm, '_edictTracker').push(entry);
     deskRecord('诏令', title, body, ['诏书', typeText, edictType]);
@@ -686,12 +676,6 @@
         intensity: 0.72,
         policyTags: ['xinglu', 'player-action']
       });
-      recordDeskCrisisSurfaceResponse({
-        channel: 'player_action',
-        text: state.playerAction,
-        topic: 'player action',
-        targetId: 'xinglu-' + entry.id
-      }, 'phase8-edict-player-action');
     }
     deskDecision('edict', body, '诏令已付有司，候报办理情形');
     recordDeskActionSignal('publish-edict-desk', {
@@ -707,13 +691,6 @@
       intensity: 0.78,
       policyTags: ['edict']
     });
-    recordDeskCrisisSurfaceResponse({
-      channel: 'edict',
-      text: [typeText, edictType, receiver, body, state.playerAction].filter(Boolean).join(' '),
-      topic: title,
-      target: receiver,
-      targetId: entry.id
-    }, 'phase8-publish-edict');
     state.edictDraft = [];
     state.edictDrafts = {};
     state.playerAction = '';
@@ -1869,9 +1846,6 @@
         if (seal) seal.classList.toggle('inked', !!String(value || '').trim());
       }
     } catch(_) {}
-    try {
-      if (typeof window._edictLiveForecast === 'function') window._edictLiveForecast(catId);
-    } catch(_) {}
     return true;
   }
 
@@ -1982,7 +1956,6 @@
     syncFormalEdictDraft(catId, next);
     if (ta) {
       ta.value = next;
-      try { if (typeof window._edictLiveForecast === 'function') window._edictLiveForecast(catId); } catch(_) {}
       try { ta.focus(); } catch(_) {}
     }
     return { ok:true, live:!!ta };
@@ -2166,8 +2139,6 @@
 + '.ed-yuan .cat-field::-webkit-scrollbar{width:0;height:0;display:none;}'
 + '.ed-yuan .cat-field::placeholder{color:#796440;opacity:1;line-height:1.6;}'
 + '.ed-yuan .cat-field:focus{background-color:#fffdf6;}'
-+ '.ed-yuan .ed-forecast{flex:0 0 auto;position:relative;font-size:calc(11.5 * var(--tm-px, 1px));line-height:1.45;color:#3c6053;letter-spacing:0.02em;padding:3px 6px 0 16px;}'
-+ '.ed-yuan .ed-forecast::before{content:"批";position:absolute;left:0;top:3px;font-size:calc(10 * var(--tm-px, 1px));color:var(--cinnabar);border:1px solid var(--cinnabar);border-radius:2px;padding:0 1px;line-height:1.3;opacity:0.78;transform:rotate(-6deg);}'
 + '.ed-yuan .ed-polish-bar{flex:0 0 auto;display:flex;align-items:center;gap:10px;margin:8px 2px 6px;}'
 + '.ed-yuan .ed-polish-bar .lbl{font-size:calc(12.5 * var(--tm-px, 1px));color:var(--ink-soft);letter-spacing:0.14em;}'
 + '.ed-yuan .ed-polish-bar select{appearance:none;-webkit-appearance:none;font-family:var(--font);font-size:calc(12.5 * var(--tm-px, 1px));padding:6px 28px 6px 12px;color:var(--ink);border:1px solid var(--gold-d);border-radius:5px;cursor:pointer;background:linear-gradient(180deg,#fffdf3,#f6edd6),url("data:image/svg+xml,%3Csvg xmlns=\'' + _edictYuanSvgNs() + '\' width=\'10\' height=\'7\'%3E%3Cpath d=\'M1 1l4 4 4-4\' fill=\'none\' stroke=\'%237d5e22\' stroke-width=\'1.6\' stroke-linecap=\'round\'/%3E%3C/svg%3E") no-repeat;background-position:0 0,right 10px center;box-shadow:inset 0 1px 0 rgba(255,255,255,0.6);}'
@@ -2380,8 +2351,7 @@
       html += '<div class="erow" data-cat="' + attr(cat.cat) + '" style="animation-delay:' + (0.06 * (i + 1)).toFixed(2) + 's">';
       html += '<div class="seal-col"><div class="cell-seal' + inked + '" data-cat="' + attr(cat.cat) + '"><span class="cs-1">' + esc(cat.cs1) + '</span><span class="cs-2">' + esc(cat.cs2) + '</span></div><span class="seal-hint">' + esc(cat.hint) + '</span></div>';
       html += '<div class="erow-body">';
-      html += '<textarea id="' + attr(cat.id) + '" class="cat-field" data-cat="' + attr(cat.cat) + '" data-desk-edict-cat="' + attr(cat.keys[0]) + '" data-label="' + attr(cat.cat) + '" placeholder="' + attr(cat.placeholder) + '" oninput="var s=window.TM_PHASE8_FORMAL||(window.TM_PHASE8_FORMAL={});var d=s.edictDrafts||(s.edictDrafts={});d[&quot;' + attr(cat.keys[0]) + '&quot;]=this.value;if(window._edictLiveForecast)window._edictLiveForecast(&quot;' + attr(cat.id) + '&quot;);var er=this.closest(&quot;.erow&quot;);if(er){var sl=er.querySelector(&quot;.cell-seal&quot;);if(sl)sl.classList.toggle(&quot;inked&quot;,!!this.value.trim());}">' + esc(v0) + '</textarea>';
-      html += '<div id="' + attr(cat.id) + '-forecast" class="ed-forecast" style="display:none;"></div>';
+      html += '<textarea id="' + attr(cat.id) + '" class="cat-field" data-cat="' + attr(cat.cat) + '" data-desk-edict-cat="' + attr(cat.keys[0]) + '" data-label="' + attr(cat.cat) + '" placeholder="' + attr(cat.placeholder) + '" oninput="var s=window.TM_PHASE8_FORMAL||(window.TM_PHASE8_FORMAL={});var d=s.edictDrafts||(s.edictDrafts={});d[&quot;' + attr(cat.keys[0]) + '&quot;]=this.value;var er=this.closest(&quot;.erow&quot;);if(er){var sl=er.querySelector(&quot;.cell-seal&quot;);if(sl)sl.classList.toggle(&quot;inked&quot;,!!this.value.trim());}">' + esc(v0) + '</textarea>';
       html += '</div></div>';
     });
     // 文风选择 (保留 #edict-polish-style 供 _polishEdicts 读) + 润色结果容器
@@ -2445,13 +2415,6 @@
   function openZhaoPreviewPanel(){
     removeFormalEdictHiddenInputs();
     openDeskOverlay('tm-action-edict-overlay', actionShell('edict', renderFormalEdictPanel()));
-    setTimeout(function(){
-      if (typeof window._edictLiveForecast === 'function') {
-        ['edict-pol','edict-mil','edict-dip','edict-eco','edict-oth'].forEach(function(id){
-          try { window._edictLiveForecast(id); } catch(_) {}
-        });
-      }
-    }, 0);
     return;
     var issues = getIssues().slice(0, 10);
     var draft = state.edictDraft && state.edictDraft.length ? state.edictDraft : ['奉天承运皇帝诏曰：', '诸司各以本职详议急务，毋得互相推诿。'];

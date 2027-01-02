@@ -452,7 +452,6 @@ async function aiDeepReadScenario(options) {
     if (c.bio) line += ' 简介:' + c.bio;
     if (_pOnB) { var _plB = TM.Person.line(c, { noName: true, goalMax: 200 }); if (_plB) line += ' 人格:' + _plB; }
     else if (c.personalGoal) line += ' 目标:' + c.personalGoal;
-    if (c._goalSatisfaction !== undefined) line += '(满足' + Math.round(c._goalSatisfaction) + '%)';
     // 永久伤疤/勋章（一生中最深刻的经历）
     if (c._scars && c._scars.length > 0) {
       line += ' \u523B\u9AA8:' + c._scars.slice(-3).map(function(s) { return s.event + '[' + s.emotion + ']'; }).join(';');

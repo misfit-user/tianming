@@ -746,16 +746,11 @@
         + '<span class="gs-cd-pill"><span class="gs-cd-pill-lb">健</span><span class="gs-cd-pill-val">'+health+'</span></span>'
         + '<span class="gs-cd-pill'+(stress>=80?' warn':'')+'"><span class="gs-cd-pill-lb">压</span><span class="gs-cd-pill-val">'+stress+'</span></span>'
         + '</div>';
-      // 志向·带满足度百分比(cd-goal-pct)
+      // 志向
       var goal = c.personalGoal || c.longGoal || '';
       var goalHtml = '';
       if (goal) {
-        var gsat = c._goalSatisfaction !== undefined ? Math.round(c._goalSatisfaction) : -1;
         goalHtml = '<div class="gs-cd-goal" title="'+esc(goal)+'">志：'+esc(goal.slice(0,20))+(goal.length>20?'…':'');
-        if (gsat >= 0) {
-          var gpcCls = gsat>=60?'hi':gsat>=30?'mid':'lo';
-          goalHtml += ' <span class="gs-cd-goal-pct '+gpcCls+'">'+gsat+'%</span>';
-        }
         goalHtml += '</div>';
       }
       // 恩怨

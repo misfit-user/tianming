@@ -221,7 +221,7 @@ part('一c·新开的局：没有旧东西，折算什么都不动，只记「�
 
 part('二·谋叛聚众：不在任的当一股民变起；在任将帅据州自立；在京的、落不到州的事泄出奔', () => {
   const CE = (c) => c.ConspiracyEngine;
-  const plot = (who, id) => ({ id: id, ringleader: who, target: '朱由校', kind: 'coup', conspirators: [], momentum: 100, stage: 'ripe', _narrativePlan: '煽动流民聚众起事', reason: '聚众' });
+  const plot = (who, id) => ({ id: id, ringleader: who, target: '朱由校', kind: 'coup', conspirators: [], momentum: 100, stage: 'ripe', uprising: true, _narrativePlan: '煽动流民聚众起事', reason: '聚众' });
   // A. 不在任的盐枭李三在西安府：当一股民变起，首领就是他
   {
     const G = world(), c = sandbox(G);

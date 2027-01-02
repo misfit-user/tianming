@@ -446,7 +446,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     c.GM.sid = 's1';
     const d = direct(c);
     const CA = c.TM.CommandAuthority;
-    CA.observeEdict('调昭义军出营'); // 诏书里只说调某军、没说去哪：军令承接那本立一道没写明的令
+    CA.request(army(c, 'a-zy'), {}, { text: '调昭义军出营' }); // 旧档里只说调某军、没说去哪的令：军令承接那本记着一道没写明的
     let before = snap(c);
     eq(d.said({ army: '昭义军', kind: '回报', decision: '奉行', report: '已点军出营' }),
       [false, false, '〔command:s1:1〕没写明要办什么（调昭义军出营）：先照它发一道写明的令（调往、换帅、改隶，落账那段照它定明这道令），再回报。这笔不落']);
@@ -456,7 +456,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
         '军中回了写 kind 回报（奉行、请缓、拒绝）。\n记在 m1「甲」下。']);
     eq(c.GM.commandOrders.map((o) => [o.id, o.status, o.requested]), [['command:s1:1', 'pending', { destination: '乙城' }]]);
     eq(plain(d.w.book.of('m1')).map((e) => [e.order, e.filled]), [['command:s1:1', true]]);
-    CA.observeEdict('调昭义军赴丁城，交兵予孙承宗'); // 一道令里又调又交兵
+    CA.request(army(c, 'a-zy'), { destination: '丁城', commandHandoverTo: '孙承宗' }, { text: '调昭义军赴丁城，交兵予孙承宗' }); // 旧档里一道令又调又交兵
     eq(d.said({ army: '昭义军', kind: '换帅', commander: '毛文龙', by: '朱由检', reason: '以毛文龙代朱梅' })[1], true);
     eq(d.said({ army: '昭义军', kind: '改隶', to: '后金', by: '朱由检', reason: '朝议以昭义军畀后金' })[1], true);
     // 旧回写给要经军令的军写改驻、另员领军（主帅写成空的），落账那段也立候复的令
@@ -493,7 +493,7 @@ const snap = (c) => JSON.stringify(sorted(plain(c.GM)));
     eq(d.said({ army: '昭义军', kind: '回报', order: 'command:s1:4', decision: '拒绝', report: '后金已亡，无可改隶' })[1], true);
     // 记的去处已是那里的（落账那段照记的去处认作没有改动）：奉行落不下，不落
     army(c, 'a-zy').destination = '甲城'; // 记的去处已是甲城、却不在途中（旧档、旧路子留下的），诏书又调它赴甲城
-    CA.observeEdict('调昭义军赴甲城');
+    CA.request(army(c, 'a-zy'), { destination: '甲城' }, { text: '调昭义军赴甲城' });
     before = snap(c);
     eq(d.said({ army: '昭义军', kind: '回报', order: 'command:s1:7', decision: '奉行', report: '即日开拔赴甲城' }),
       [false, false, '〔command:s1:7〕拟调往甲城：记的已是甲城，没有可办的；军中不办就回拒绝']);

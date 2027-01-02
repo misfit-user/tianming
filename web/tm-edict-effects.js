@@ -92,145 +92,9 @@
     return s;
   }
   function expense(kind){return /^(expense|expenditure|支出|开支|耗费|拨支|出项)$/i.test(String(kind||'').trim());}
-  function payGuard(G,ctx,p1,turn){
-    var book=TM.MilitaryArrears,actions=list(ctx.input&&ctx.input.edictActions&&ctx.input.edictActions.payArrears);
-    if(!book||!book.payPlan||!actions.length)return null;
-    var plans=actions.map(function(a){return book.payPlan(G,a,turn);}).filter(Boolean);
-    var submitted=list(G._edictTracker).filter(function(e){return e&&(e.turn===turn||e.lastSubmittedTurn===turn);});
-    // 两库间调拨是另一笔钱；即便科目/金额正好与补饷相同，也不能截走其中一边。
-    function transfer(row){
-      if(row.transferId||row.toAccount||row.fromAccount||row._dupOfTransfer)return true;
-      if(/内帑|内库|内承运库|私帑|帝室库|御库/.test([row.name,row.category,row.reason].join(' ')))return true;
-      return list(p1.fiscal_adjustments).some(function(other){
-        return other&&fiscalAccount(other.target)==='neitang'&&/^(income|收入|进项|增收|入项)$/i.test(String(other.kind||'').trim())&&
-          (row.resource||'money')===(other.resource||'money')&&Number(row.amount)===Number(other.amount)&&
-          (row.name&&row.name===other.name||row.reason&&row.reason===other.reason);
-      });
-    }
-    function matches(plan,key,amount){
-      var receipt=book.receiptForCommand?book.receiptForCommand(plan.order,turn,plan.entry.command):book.paymentOrder(plan.order,turn);
-      return plan.known&&(plan.due[key]===amount||plan.payable[key]===amount)||
-        !!(receipt&&receipt.paid&&receipt.paid[key]===amount);
-    }
-    function belongs(row,ids,path,field,ref){
-      if(ids.length>1)return false;
-      var fiscal=field==='fiscal_adjustments',amount;
-      if(fiscal){
-        if(row.recurring||transfer(row)||/^(stop|remove|cancel|delete|disable)$/i.test(row.action||row.op||''))return false;
-        if(row.target==null&&row.kind==null){
-          // 兼容主写回稍后归一的旧 subject/action 形式。
-          var subject=String(row.subject||row.account||row.treasury||'');
-          if(!/太仓|国库|户部|外库|公帑|公库/.test(subject)||/内帑|内库|内承运|私帑|帝室|御库/.test(subject))return false;
-          row=Object.assign({},row,{name:row.name||row.action,reason:row.reason||row.note});
-          path='guoku.'+(row.resource||(/粮|米|麦|粟|谷/.test(subject+row.name)?'grain':/布|绢|帛|缎|棉/.test(subject+row.name)?'cloth':'money'));
-        }else if(!expense(row.kind))return false;
-        amount=Math.abs(Number(row.amount));
-      }else{
-        amount=row.delta!=null?-Number(row.delta):Number(read(G,path))-Number(row.value);
-      }
-      if(!/^guoku\.(money|grain|cloth)$/.test(path)||!(amount>0)||!isFinite(amount))return false;
-      var key=path.split('.')[1];
-      var owner=ids.length&&submitted.find(function(e){return e.id===ids[0];});
-      if(owner&&!book.deliverable(G,owner))return true;
-      var label=book.payLabel(row);
-      var link=owner&&list(p1.edict_feedback).filter(function(f){return TM.EdictOutcomes&&TM.EdictOutcomes.match(G,f,turn)===owner;})
-        .reduce(function(a,f){return a.concat(list(f.clauses).filter(function(c){return c&&list(c.effectRefs).indexOf(ref)>=0;}));},[]);
-      if(link&&link.length>1)return false;
-      var clause=link&&link.length&&String(link[0].content||'').replace(/\s+/g,'').replace(/[。；;！!]+$/,'');
-      // 只有无名称的资源镜像可在没有 effectRef 时按金额归属，而且必须只有一道纯补饷令。
-      if(!owner)return !ids.length&&field==='resource_changes'&&submitted.length===1&&plans.length===1&&plans[0].pure&&matches(plans[0],key,amount);
-      var eligible=plans.filter(function(p){return p.order===owner;});
-      if(clause){
-        var literal=eligible.filter(function(p){return clause===p.entry.command;});
-        if(literal.length)eligible=literal;
-        else{
-          var intent=book.payIntent(G,clause);
-          eligible=eligible.filter(function(p){return book.samePayTarget(G,p.entry,intent);});
-          // 非逐字分款要同时核准范围和实欠/实拨数；不能只凭标题指向一笔费用。
-          if(eligible.length!==1||!matches(eligible[0],key,amount))return false;
-        }
-      }
-      if(!eligible.length)return false;
-      // 科目不是用途。运饷、查办欠饷等支出不是补饷，不能因标题内含「欠饷」删除。
-      var tagged=book.payIntent(G,label);
-      if(label&&!tagged&&!/^(军饷|粮饷|饷银|诏令执行|诏令阶段效果)$/.test(label))return false;
-      if(fiscal&&!tagged&&row.sourceTag!=='junxiang'&&!clause)return false;
-      var owned=eligible.filter(function(p){
-        if(row.armyId&&!p.targets.some(function(a){return a.id===row.armyId;}))return false;
-        var exact=matches(p,key,amount);
-        if(!tagged)return exact;
-        // 明确指向同一补饷范围的支出（包括模型估算/库银不足）交回军饷账唯一结算。
-        if(!tagged.generic)return book.samePayTarget(G,p.entry,tagged);
-        return !!(clause||exact||p.pure);
-      });
-      return owned.length===1;
-    }
-    return belongs;
-  }
-  // 仅用有证据的实拨回执挡同一笔镜像。无诏号、独立款、新用途、其他账库和收入都不吞。
-  function reliefGuard(G,ids,field,row,path) {
-    if(ids.length!==1||row.recurring||row.transferId||row.toAccount&&row.toAccount!=='regional')return null;
-    var owner=list(G._edictTracker).find(function(t){return t&&t.id===ids[0];});
-    if(!owner)return null;
-    var amount=Number(row.amount),label=[row.name,row.reason,row.purpose].join(' '),grant=/赈济|赈灾|赈恤|赈银|赈款|赈金|救荒|disaster_relief/.test(label)||
-      !!row.orderId&&list(owner._reliefReceipts).some(function(r){return r.orderId===row.orderId;});
-    if(field==='central_local_actions'){
-      if(row.action!=='transfer_to_region'||row.purpose&&row.purpose!=='disaster_relief')return null;
-      path=row.fromAccount||'guoku.money';
-    }else if(field==='fiscal_adjustments'){
-      if(!expense(row.kind)||!grant||/^(stop|remove|cancel|delete|disable)$/i.test(row.action||row.op||''))return null;
-    }else if(field==='changes'||field==='anyPathChanges'||field==='resource_changes'){
-      amount=-Number(row.delta);
-      if(row.reason&&!grant)return null;
-    }else return null;
-    var target=String(row.regionId||row.region||row.toRegion||'');
-    if((!row.operationId||row.operationId===owner.id)&&!row.orderId&&/^(guoku|neitang)\.money$/.test(path)){
-      var source=String(row.reason||row.name||'').trim().replace(/[。；;！!]+$/,'');
-      var denied=list(owner._reliefDeclined).find(function(r){
-        return r.amount===amount&&r.command===source&&(row.edictClauseIndex==null||Number(row.edictClauseIndex)===r.index);
-      });
-      if(denied)return {blocked:true,reason:denied.reason};
-    }
-    var candidates=list(owner._reliefReceipts).filter(function(r){
-      if(!r.orderId||r.fromAccount!==path||!(amount>0)||r.amount!==amount)return false;
-      if(row.edictClauseIndex!=null&&Number(row.edictClauseIndex)!==r.index)return false;
-      if(row.orderId&&row.orderId!==r.orderId)return false;
-      if(row.operationId&&row.operationId!==owner.id&&row.operationId!==r.orderId)return false;
-      if(target){
-        var addressed=root.EdictParser&&root.EdictParser.reliefRegion&&root.EdictParser.reliefRegion(G,target);
-        if(target!==r.toRegion&&target!==r.regionName&&(!addressed||addressed.id!==r.toRegion))return false;
-      }else if(grant){
-        var mentioned=root.EdictParser&&root.EdictParser.reliefRegion&&root.EdictParser.reliefRegion(G,label);
-        if(mentioned&&mentioned.id!==r.toRegion)return false;
-        if(!mentioned&&String(owner.content).split(/[。；;！!\n]/).filter(function(s){return s.trim();}).length>1&&
-            label.indexOf(r.command)<0&&row.orderId!==r.orderId)return false;
-      }else if(String(owner.content).trim().replace(/[。；;！!]+$/,'')!==r.command)return false;
-      return true;
-    });
-    if(candidates.length)return {duplicate:true,receipt:clone(candidates[0])};
-    // 玩家直断无调拨权时，不能借同诏的 SC1 或 Agent 写口补扣；不拦无关的世界收支。
-    var native=TM.NativeWorld;
-    if(amount>0&&/^(guoku|neitang)\.money$/.test(path)&&native&&native.enabled(G)&&
-       root.EdictParser&&root.EdictParser.reliefGrant&&root.EdictParser.reliefGrant(owner.content)&&
-       !native.allowed(G,'treasury',G.startContext.playerFactionId)){
-      return {blocked:true,reason:'当前政治授权不允许调拨账款'};
-    }
-    return null;
-  }
-  function agentRelief(G,t,name,input){
-    if(name==='adjust_treasury')return reliefGuard(G,[t.id],'resource_changes',input,(input.account||'guoku')+'.'+(input.currency||'money'));
-    if(name==='adjust_fiscal_item')return reliefGuard(G,[t.id],'fiscal_adjustments',input,fiscalAccount(input.target||'guoku')+'.'+(input.resource||'money'));
-    return null;
-  }
   function begin(G,P,ctx,p1){
     ctx.apply=ctx.apply||{};ctx.apply.edictOriginalOutput=clone(p1);
     var turn=Number(ctx&&ctx.input&&ctx.input.resolutionTurn||G.turn)||0,refs=bind(G,p1),descs=[],aux=[],seen={};
-    var ownsPay=payGuard(G,ctx,p1,turn),payRows=new Set();
-    if(ownsPay)list(p1.fiscal_adjustments).forEach(function(row,i){
-      if(!row)return;
-      var ref=row._edictRef||'fiscal_adjustments['+i+']',path=descriptors(G,'fiscal_adjustments',row,ref)[0].path;
-      if(ownsPay(row,identifiers(G,row),path,'fiscal_adjustments',ref))payRows.add(row);
-    });
     // Resolve links before normalizing indices. A repeated same-turn operation is never re-applied.
     FIELDS.forEach(function(field){
       if(!Array.isArray(p1[field]))return;
@@ -247,20 +111,8 @@
         }
         var ds=descriptors(G,field,row,ref),ids=identifiers(G,row);
         if((row.edictId||row.sourceEdictId)&&!ids.length)return false;
-        var relief=reliefGuard(G,ids,field,row,ds.length===1&&ds[0].path);
-        if(relief&&relief.blocked){
-          ds.forEach(function(d){d.before=read(G,d.path);d.status='blocked';d.note=relief.reason;descs.push(d);});
-          return false;
-        }
-        var paid=relief&&relief.receipt;
-        if(paid){
-          var balance=read(G,paid.fromAccount);
-          descs.push({ref:ref,key:'relief:'+paid.orderId,path:paid.fromAccount,edictIds:ids,label:'赈济实拨',visibility:'public',
-            requested:paid.amount,before:balance,after:balance,perOperation:true,status:'recorded',note:'已按调拨单 '+paid.orderId+' 实拨 '+paid.amount+'，本次不重复扣款。'});
-          return false;
-        }
         if((field==='changes'||field==='anyPathChanges')&&row.delta!==undefined&&ds.length===1&&/^(guoku|neitang)\.(money|grain|cloth)$/.test(ds[0].path)){
-          var fiscalDuplicate=list(p1.fiscal_adjustments).some(function(f,j){if(payRows.has(f))return false;var fd=descriptors(G,'fiscal_adjustments',f,'fiscal_adjustments['+j+']')[0];return fd&&fd.path===ds[0].path&&Number(f.amount)*(expense(f.kind)?-1:1)===row.delta&&(!ids.length||ids.some(function(id){return fd.edictIds.indexOf(id)>=0;}));});
+          var fiscalDuplicate=list(p1.fiscal_adjustments).some(function(f,j){var fd=descriptors(G,'fiscal_adjustments',f,'fiscal_adjustments['+j+']')[0];return fd&&fd.path===ds[0].path&&Number(f.amount)*(expense(f.kind)?-1:1)===row.delta&&(!ids.length||ids.some(function(id){return fd.edictIds.indexOf(id)>=0;}));});
           if(fiscalDuplicate)return false;
         }
         var inTransit=ids.length&&ids.every(function(id){var t=G._edictTracker.find(function(x){return x.id===id;});return list(t._letterIds).some(function(lid){var letter=list(G.letters).find(function(l){return l.id===lid;});return !letter||['delivered','returned','replying'].indexOf(letter.status)<0;});});
@@ -272,7 +124,6 @@
         if(v&&v.armyArrears&&v.derived){
           var d=ds[0];d.before=d.after=v.value;d.status='blocked';d.note='欠饷只按军饷账簿更新';descs.push(d);return false;
         }
-        if(payRows.has(row)||change&&ownsPay&&ownsPay(row,ids,path,field,ref))return false;
         var key=field+'|'+ids.slice().sort().join(',')+'|'+(row.effectId||JSON.stringify(identity(row)));
         row._edictRef=ref;
         var prior=ids.length&&ids.every(function(id){var t=G._edictTracker.find(function(x){return x.id===id;});return list(t._appliedEffects).some(function(e){return e.turn===turn&&e.key===key;});});
@@ -284,12 +135,6 @@
     });
     function auxiliary(key,value,ids,ref,reason){
       var p=norm(key,G);
-      var relief=reliefGuard(G,ids,'resource_changes',{delta:value},p);
-      if(relief){
-        if(relief.blocked)descs.push({ref:ref,path:p,requested:value,before:read(G,p),edictIds:ids,label:labelFor(G,p),status:'blocked',note:relief.reason});
-        return;
-      }
-      if(ownsPay&&ownsPay({delta:value},ids,p,ref.indexOf('resource_changes.')===0?'resource_changes':'lifecycle',ref))return;
       var same=descs.find(function(d){return d.path===p&&(ids.some(function(id){return d.edictIds.indexOf(id)>=0;})||!ids.length&&d.requested===value);});
       if(same)return;
       if(ref.indexOf('edict_lifecycle_update.')===0&&ids.length&&ids.every(function(id){var t=G._edictTracker.find(function(x){return x.id===id;});return list(t._appliedEffects).some(function(e){return e.turn===turn&&e.path===p;});}))return;
@@ -395,5 +240,5 @@
   function route(G,path,value,op,reason){return sessions.has(G)?applyNumeric(G,path,value,op,reason):null;}
   function fail(G,ctx){var receipts=finish(G,ctx,null,true);if(ctx.apply&&ctx.apply.edictOriginalOutput)ctx.results.sc1=ctx.apply.edictOriginalOutput;return receipts;}
   function catalog(G){return {variables:Object.keys(G.vars||{}).filter(function(k){return G.vars[k]&&num(G.vars[k].value);}).map(function(k){var v=G.vars[k];return {name:k,value:v.value,unit:v.unit||'',min:v.min,max:v.max,derived:!!(v.derived||v.formula||v.readonly||v.readOnly)};}),core:Object.keys(CORE).map(function(k){return {name:k,path:CORE[k],value:read(G,CORE[k])};}),classes:list(G.classes).map(function(c){return {id:c.id,name:c.name,satisfaction:c.satisfaction,influence:c.influence};}),parties:list(G.parties).map(function(p){return {id:p.id,name:p.name,influence:p.influence,cohesion:p.cohesion,status:p.status};})};}
-  TM.EdictEffects={agentRelief:agentRelief,begin:begin,finish:finish,fail:fail,cancel:function(G){sessions.delete(G);},applyAuxiliary:applyAuxiliary,applyNumeric:applyNumeric,route:route,recordApplied:recordApplied,partyNumeric:partyNumeric,previewPartyNumeric:previewPartyNumeric,entity:entity,socialTarget:socialTarget,normalizePath:norm,read:read,descriptors:descriptors,catalog:catalog};
+  TM.EdictEffects={begin:begin,finish:finish,fail:fail,cancel:function(G){sessions.delete(G);},applyAuxiliary:applyAuxiliary,applyNumeric:applyNumeric,route:route,recordApplied:recordApplied,partyNumeric:partyNumeric,previewPartyNumeric:previewPartyNumeric,entity:entity,socialTarget:socialTarget,normalizePath:norm,read:read,descriptors:descriptors,catalog:catalog};
 })(typeof window!=='undefined'?window:globalThis);

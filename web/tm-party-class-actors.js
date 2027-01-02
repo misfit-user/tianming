@@ -186,24 +186,15 @@
     return toArray(party && (party.goals || party.partyGoals)).filter(Boolean);
   }
 
-  function findIssue(root, text) {
-    text = String(textOf(text) || '').toLowerCase();
-    if (!text) return '';
-    var best = '';
-    var tokens = text.split(/[\s,.;:!?()[\]{}"'`\/\\|_-]+/).filter(function(x) { return x && x.length >= 3; });
-    [
-      root && root.currentIssues,
-      root && root._pendingTinyiTopics,
-      root && root.pendingTinyiTopics,
-      root && root._partyClassCourtIssues
-    ].forEach(function(list) {
+  /** 这个阶层、党派自己递上去的那件廷议（按记下的名字对，不从议题的话里认） */
+  function ownIssue(root, kind, name) {
+    var want = normalizeName(name), best = '';
+    if (!want) return '';
+    [root && root.currentIssues, root && root._pendingTinyiTopics, root && root.pendingTinyiTopics, root && root._partyClassCourtIssues].forEach(function(list) {
       toArray(list).forEach(function(issue) {
         if (!issue || best) return;
-        var hay = textOf([issue.id, issue.issueId, issue.topic, issue.title, issue.category, issue.content, issue.summary]).toLowerCase();
-        if (!hay) return;
-        if (hay.indexOf(text) >= 0 || text.indexOf(hay) >= 0 || tokens.some(function(token) { return hay.indexOf(token) >= 0; })) {
-          best = issue.id || issue.issueId || issue.topic || issue.title || '';
-        }
+        var owner = kind === 'class' ? (issue.className || issue.sourceClass || issue.class) : (issue.party || issue.sourceParty || issue.partyName);
+        if (normalizeName(owner) === want) best = issue.id || issue.issueId || issue.topic || issue.title || '';
       });
     });
     return compact(best, 100);
@@ -635,7 +626,7 @@
     var inf = Number(cls && cls.influence);
     if (!isFinite(inf)) inf = 50;
     var demand = classDemand(cls);
-    var linkedIssue = findIssue(root, demand) || findIssue(root, name);
+    var linkedIssue = ownIssue(root, 'class', name);
     var petitionSatisfaction = tuneNumber(root, 'actors.petitionSatisfaction', 55);
     var associationInfluence = tuneNumber(root, 'actors.associationInfluence', 60);
     var strikeSatisfaction = tuneNumber(root, 'actors.strikeSatisfaction', 35);
@@ -708,7 +699,7 @@
     if (!isFinite(cohesion)) cohesion = 50;
     var goals = activeGoals(root, name, turn);
     var agenda = compact((goals[0] && (goals[0].text || goals[0].goalText || goals[0].agenda)) || party.currentAgenda || party.shortGoal || party.agenda, 150);
-    var linkedIssue = compact((goals[0] && (goals[0].linkedIssue || goals[0].issueId)) || findIssue(root, agenda), 100);
+    var linkedIssue = compact((goals[0] && (goals[0].linkedIssue || goals[0].issueId)) || ownIssue(root, 'party', name), 100);
     if (agenda) {
       out.push(addAction(root, party, {
         actorType: 'party',
@@ -733,7 +724,7 @@
         confidence: 0.6
       }, options));
     }
-    if (influence >= 55 && (party.rivalParty || toArray(party.enemies).length || /block|defend|oppose|阻|守|拒/.test(agenda))) {
+    if (influence >= 55 && (party.rivalParty || toArray(party.enemies).length)) {
       out.push(addAction(root, party, {
         actorType: 'party',
         actorId: name,

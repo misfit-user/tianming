@@ -595,7 +595,6 @@
       var raw = {
         sourceSystem: 'party-class-action',
         kind: 'party-class-action-' + action.actionType,
-        skipEcology: true,
         turn: turn,
         tags: ['party-class-action', action.actorType, action.actionType].filter(Boolean),
         intensity: action.actionType === 'revolt_seed' ? 0.72 : (action.actionType === 'strike' ? 0.64 : 0.48),

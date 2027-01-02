@@ -405,29 +405,6 @@ check('K6·H2·tone·心学 含 "知行合一"', tone1.indexOf('知行合一') >
 const tone2 = global.window._kjpGetShanzhangToneHint({ _origin:'enke' });
 check('K7·H2·tone·non-shanzhang 返空', tone2 === '');
 
-// ═══ §L·H2·tinyi affinity helper (DEFERRED) ═══
-console.log('=== §L·H2·tinyi affinity ===');
-
-resetGM({ flagOn: true });
-global.GM.chars = [
-  { name:'A', party:'东林党' },
-  { name:'B', party:'理学派' },
-  { name:'C', party:'心学派' },
-  { name:'D', party:'' }
-];
-check('L1·H2·affinity·东林党+阉党议题=-30',
-      global.window._kjpGetSchoolPartyTinyiAffinityBonus('A', '议·阉党 X') === -30);
-check('L2·H2·affinity·东林党+讲学议题=+25',
-      global.window._kjpGetSchoolPartyTinyiAffinityBonus('A', '议·讲学') === +25);
-check('L3·H2·affinity·东林党+禁讲学=-40',
-      global.window._kjpGetSchoolPartyTinyiAffinityBonus('A', '议·禁讲学') === -40);
-check('L4·H2·affinity·理学派+格物=+20',
-      global.window._kjpGetSchoolPartyTinyiAffinityBonus('B', '议·格物致知') === +20);
-check('L5·H2·affinity·心学派+知行=+20',
-      global.window._kjpGetSchoolPartyTinyiAffinityBonus('C', '议·知行合一') === +20);
-check('L6·H2·affinity·无党人=0',
-      global.window._kjpGetSchoolPartyTinyiAffinityBonus('D', '议·X') === 0);
-
 // ═══ §M·RAA·small audit 全修 8 项 ═══
 console.log('=== §M·RAA·small audit ===');
 
@@ -673,19 +650,6 @@ const cls1 = global.window._kjpHOnSchoolWenduiClose('高攀龙');
 check('P11·H5·high integrity close·返 true', cls1 === true);
 check('P12·H5·support → desk suggestion promote push',
       global.GM._edictSuggestions && global.GM._edictSuggestions.some(s => s._schoolSubtype === 'promote'));
-
-// P13·parser·ban
-const parsed1 = global.window._kjpHParseSchoolFromEdictText('诏·禁讲学一概·钦此');
-check('P13·H5·parser·ban', parsed1 != null && parsed1.subtype === 'ban');
-
-const parsed2 = global.window._kjpHParseSchoolFromEdictText('诏·扶白鹿洞书院·赐田一千亩');
-check('P14·H5·parser·扶 → promote', parsed2 != null && parsed2.subtype === 'promote');
-
-const parsed3 = global.window._kjpHParseSchoolFromEdictText('诏·复立东林书院');
-check('P15·H5·parser·复立 → restore', parsed3 != null && parsed3.subtype === 'restore');
-
-const parsed4 = global.window._kjpHParseSchoolFromEdictText('诏·不相干内容');
-check('P16·H5·parser·无关·null', parsed4 == null);
 
 // P17·keyi callback·ban path
 resetGM({ flagOn: true, schoolNetworkInit: { academies: [{ name:'东林书院', founder:'顾宪成', foundedYear:1604, faction:'东林' }], private_schools_active: true } });

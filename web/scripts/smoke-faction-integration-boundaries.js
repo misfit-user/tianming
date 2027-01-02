@@ -9,7 +9,8 @@ async function test(label, f) {
 function snapshot(c) { return JSON.stringify([c.GM, c.events, c.memories]); }
 async function run() {
 
-  const route=(c,actor,target,action,result='')=>land(c).routeFactionEventWar({actor,target,action,result});
+  const route=(c,actor,target,action,result='')=>land(c).routeFactionEventPact({actor,target,action,result});
+  const declare=(c,attacker,defender,breach)=>land(c).landFactionWarDeclare({attacker,defender,breach});
   const wars=c=>Array.from(c.GM.activeWars,w=>w.attacker+'→'+w.defender);
   const between=c=>c.TreatySystem.between('甲','乙');
   await test('E5 入仕后退出：两项空值是无所属，旧模板和旧标志都不能越权接管',c=>{
@@ -61,10 +62,10 @@ async function run() {
       assert.deepEqual(wars(c),live?['丙→甲','丙→乙']:['丙→甲']);
     });
   }
-  for(const action of ['撕毁停战协定并开战','撕毁停战协定并宣战'])await test('B1/B4 '+action+' 既不并存也不假停战',c=>{
+  await test('B1/B4 写明背约再宣战，既不并存也不假停战',c=>{
     c.TreatySystem.createTreaty('truce','甲','乙',{},4);
     assert.equal(between(c).length,1);
-    assert.equal(route(c,'乙','甲',action),true);
+    assert.equal(declare(c,'乙','甲','撕毁停战协定'),true);
     assert.deepEqual(wars(c),['乙→甲']);assert.equal(between(c).length,0);
     assert.equal(c.WarWeightSystem.truceUntil('甲','乙'),0);
     assert.equal(c.GM.treaties[0].brokenBy,'乙');
@@ -83,17 +84,15 @@ async function run() {
       assert.deepEqual(wars(c),['乙→甲']);assert.equal(between(c).length,0);assert.equal(c.WarWeightSystem.truceUntil('甲','乙'),0);
     });
   }
-  await test('普通写回：商谈、格式不明、矛盾、错方只留事件；已经明确签署的另案可以落账',async c=>{
+  await test('普通写回：没写成约、种类状态不对、错方只留事件；写明成约的另案可以落账',async c=>{
     assert.equal(c.CasusBelliSystem.declareWar('乙','甲','border').success,true);
     const row=(action,result,extra={})=>({actor:'乙',target:'甲',action,result,...extra});
     const pending=[
       row('讨论停战条件','双方各自带回意见'),
-      row('双方签署停战协定','两国仍在磋商',{diplomaticOutcome:{kind:'truce',state:'effective'}}),
       row('正式签署停战协定','两国罢兵',{diplomaticOutcome:{kind:'truce',state:'proposed'}}),
       row('正式签署停战协定','两国罢兵',{diplomaticOutcome:{kind:'unknown',state:'effective'}}),
       row('正式签署停战协定','两国罢兵',{diplomaticOutcome:null}),
-      row('互换文书','文书已生效',{target:'未知势力',diplomaticOutcome:{kind:'truce',state:'effective'}}),
-      row('正式签署停战协定','',{diplomaticOutcome:{kind:'truce',state:'effective'}})
+      row('互换文书','文书已生效',{target:'未知势力',diplomaticOutcome:{kind:'truce',state:'effective'}})
     ];
     await write(c,{faction_events:pending.concat(
       [{actor:'丙',target:'丁',action:'互换文书',result:'条款由双方签署起行',
@@ -111,12 +110,10 @@ async function run() {
     assert.equal(between(c).length,1);
     assert.ok(c.WarWeightSystem.truceState('甲','乙').active);
   });
-  for(const [action,success] of [['拒绝劝降并向甲宣战',true],['拒绝劝降，继而向甲开战',true],['拒绝随后金对甲宣战',false],['拒绝向甲宣战',false],['拒绝劝降并拟向甲宣战',false],['拒绝劝降并向丙宣战',false]]) {
-    await test('B4 区分拒降与拒战，同句明确他方不借 target '+action,c=>{
-      route(c,'乙','甲',action);
-      assert.deepEqual(wars(c),success?['乙→甲']:[]);
-    });
-  }
+  for(const action of ['向甲宣战','拒绝劝降并向甲宣战','正式开战','拒绝随后金对甲宣战'])await test('B4 自治事件里写宣战不开战 '+action,c=>{
+    route(c,'乙','甲',action);
+    assert.deepEqual(wars(c),[]);
+  });
   for(const listed of [10,100]) for(const flip of [false,true]) await test('A1 同向信任格、平键 60 和旧表 '+listed+'，不随枚举顺序 '+flip,c=>{
     const fields=[['乙',{甲:{trust:13}}],['乙->甲',{value:60}]];
     c.GM.factionRelationsMap=Object.fromEntries(flip?fields.reverse():fields);

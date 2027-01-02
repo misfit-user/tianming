@@ -1,12 +1,12 @@
 // @ts-check
 /// <reference path="types.d.ts" />
 /**
- * tm-keju-enke-player-initiative.js — Phase G·G2·step 0a·Path B + Path C
+ * tm-keju-enke-player-initiative.js — Phase G·G2·step 0a·Path B + 诏书样稿
  *
  * v3.1·user feedback·"C·主动应与诏令系统结合"·
  *   - Path A (被动) — G1 spawn → keyi 投票·已存
  *   - Path B (半主动) — 礼部 wendui·复用 L4 cedui mode·此文件实施
- *   - Path C (主动) — 诏令系统集成·EDICT_TYPES 第 13 类·此文件实施 parser + suggestion
+ *   - Path C (主动) — 诏令 suggestion·程序不从诏书字眼里认「开恩科」
  *
  * red line·
  *   - flag gate·P.conf.useNewKejuG2=false 全 no-op
@@ -14,9 +14,6 @@
  *   - 3 路径全挂代价·零工具型零代价 fire (复 feedback_tool_vs_system_costs)
  *
  * Public API·
- *   _kjG2ParseEnkeFromEdictText(text)             — 单段文本·若含 enke keyword → 返 enke action·否则 null
- *   _kjG2ScanCtxInputEdictsForEnke(edicts)        — 扫整 edicts obj (political/military/diplomatic/economic) · 返 enke actions[]
- *   _kjG2OnEnkeApprovedViaEdict(action)            — applyEdictActions 后 hook·路由 enke action 到 exam runner (step a stub)
  *   _kjG2GetEnkeEdictTemplate(subtype, detail)     — 6 template (5 自然 trigger + "无故强发")
  *   _kjG2OnNaturalTriggerEnqueueDeskSuggestion(subtype, detail) — 5 自然 trigger SET 字段时·push suggestion
  *   _kjG2OpenLibuEnkeWendui()                      — Path B 入口·礼部 wendui·复用 L4 cedui
@@ -25,15 +22,12 @@
  *   _kjG2NumToCn(n)                                — 阿拉伯数字 → 汉字 (template 用)
  *
  * 依赖·
- *   - GM (mutate _edictSuggestions / _enkeLibuWenduiLastYear / _pendingEnkeFromEdict)
+ *   - GM (mutate _edictSuggestions / _enkeLibuWenduiLastYear)
  *   - P.conf.useNewKejuG2 (gate)
  *   - P.scenario.era (朝代 regex)
  *   - findCharByName (global)
  *   - _kjpOpenWendui (L4 cedui mode·已 ship·若不存在·path B 退化为 toast)
  *   - 不调 LLM (templates 是 pre-written)
- *
- * 不依赖 (step a 才会 wire)·
- *   - _kjG2OnEnkeApproved (step a)·此处先存到 GM._pendingEnkeFromEdict 队列·step a 启动后消费
  */
 (function() {
   'use strict';
@@ -221,125 +215,6 @@
     });
   }
 
-  // ─── enke edict parser ───
-
-  function _kjG2ParseEnkeFromEdictText(text) {
-    if (!text || typeof text !== 'string') return null;
-    // 强 keyword·必须含至少一个
-    if (!/特赐|恩科|开恩|科赐|钦取|恩荣|蒙恩/.test(text)) {
-      // 弱 keyword (开科 / 取士) 单独不够·必须伴 "恩" 字 (避撞 education_culture)
-      if (!/(开科|取士)/.test(text)) return null;
-      if (!/恩|圣/.test(text)) return null;
-    }
-    // F6·negative gate·扫时政记时 AI 可能写"议罢恩科/未开/搁置/礼部驳"·这种语境 skip
-    // 诏书路径 user 自己写诏书·一般不会包含"罢/驳"·扫时政记才需要此 gate
-    if (/议罢恩科|未开恩科|罢恩科|停恩科|搁置恩科|驳恩科|不准开恩科|反对开恩科|拒开恩科|缓开恩科|寝议/.test(text)) {
-      return null;
-    }
-    // subtype 推断·按顺序匹配 (先具体后通用)
-    var subtype = '_player_edict';
-    if (/登基|改元|初膺天命|新君/.test(text)) subtype = 'reign-change';
-    else if (/圣寿|寿诞|万寿|寿辰/.test(text)) subtype = 'birthday';
-    else if (/大婚|册立后|大典之喜/.test(text)) subtype = 'wedding';
-    else if (/平|乱|逆/.test(text) && /已平|定|靖/.test(text)) subtype = 'platform-disaster';
-    else if (/瑞|祥|甘露|麒麟|凤凰|降甘/.test(text)) subtype = 'auspice';
-    var PATH_LABELS = {
-      'reign-change':    '登基恩科',
-      'birthday':        '寿诞恩科',
-      'wedding':         '大婚恩科',
-      'platform-disaster':'平乱恩科',
-      'auspice':         '瑞祥恩科',
-      '_player_edict':   '无故强发'
-    };
-    return {
-      type:        'enke',
-      category:    'enke',
-      subtype:     subtype,
-      text:        text,
-      historyPath: PATH_LABELS[subtype],
-      year:        _getCurYear()
-    };
-  }
-
-  function _kjG2ScanCtxInputEdictsForEnke(edicts) {
-    if (!edicts) return [];
-    // edicts 可能是 string·也可能是 obj {political, military, ...}
-    var out = [];
-    if (typeof edicts === 'string') {
-      var a = _kjG2ParseEnkeFromEdictText(edicts);
-      if (a) out.push(a);
-    } else if (typeof edicts === 'object') {
-      // F1·加 'other'·御案"其他"栏的恩科诏书也要扫
-      var keys = ['political', 'military', 'diplomatic', 'economic', 'other'];
-      for (var i = 0; i < keys.length; i++) {
-        var t = edicts[keys[i]];
-        if (t && typeof t === 'string') {
-          var a2 = _kjG2ParseEnkeFromEdictText(t);
-          if (a2) {
-            a2._sourceCategory = keys[i];
-            out.push(a2);
-          }
-        }
-      }
-      // 也支持 array (兼容 ctx.input.edicts 数组形式)
-      if (Array.isArray(edicts)) {
-        edicts.forEach(function(e) {
-          var t2 = (typeof e === 'string') ? e : (e && e.text);
-          if (!t2) return;
-          var a3 = _kjG2ParseEnkeFromEdictText(t2);
-          if (a3) out.push(a3);
-        });
-      }
-    }
-    return out;
-  }
-
-  // ─── applyEdictActions hook·路由 enke action 到 exam runner ───
-
-  function _kjG2OnEnkeApprovedViaEdict(action) {
-    if (!_isG2Enabled()) return;
-    if (!action || action.type !== 'enke') return;
-    // step a 才 ship `_kjG2OnEnkeApproved` 真 runner·此处先存到 pending queue
-    if (typeof GM === 'undefined' || !GM) return;
-    if (!GM._pendingEnkeFromEdict) GM._pendingEnkeFromEdict = [];
-    // 幂等·同 subtype + 同年 已 push 过·不重
-    var dupKey = action.subtype + ':' + action.year;
-    var existing = GM._pendingEnkeFromEdict.find(function(p) { return p._dupKey === dupKey; });
-    if (existing) return;
-    GM._pendingEnkeFromEdict.push({
-      examType:    'enke',
-      subtype:     action.subtype,
-      historyPath: action.historyPath,
-      year:        action.year,
-      initiative:  'edict',
-      edictText:   action.text,
-      sourceCategory: action._sourceCategory || '',
-      _dupKey:     dupKey,
-      _enqueuedAt: _getCurYear()
-    });
-    // 若 step a 已 ship·路由
-    if (typeof window !== 'undefined' && typeof window._kjG2OnEnkeApproved === 'function') {
-      try {
-        window._kjG2OnEnkeApproved(action.subtype, {
-          examType:    'enke',
-          subtype:     action.subtype,
-          reason:      '陛下下诏·' + action.historyPath,
-          initiative:  'edict',
-          edictRef:    action,
-          detail: {
-            _forceCensorialQuestions: action.subtype === '_player_edict',
-            _affinityHalved:          action.subtype === '_player_edict'
-          }
-        });
-        // 已路由·移出 pending
-        var idx = GM._pendingEnkeFromEdict.findIndex(function(p) { return p._dupKey === dupKey; });
-        if (idx >= 0) GM._pendingEnkeFromEdict.splice(idx, 1);
-      } catch(e) {
-        try { console.warn('[G2.step0a] _kjG2OnEnkeApproved 调用失败', e); } catch(_) {}
-      }
-    }
-  }
-
   // ─── Path B·礼部 wendui ───
 
   function _kjG2OpenLibuEnkeWendui() {
@@ -449,9 +324,8 @@
           tags: ['科举', '恩科', '礼部', '劝阻']
         });
       }
-      // 提示·user 可走 path C (诏令强发)
       if (typeof window !== 'undefined' && typeof window.toast === 'function') {
-        window.toast('礼部劝阻·可于御案下诏强发 (代价 重)');
+        window.toast('礼部劝阻·开恩科之议暂寝');
       }
     } else {
       // caveat·条件性·spawn 时 attach caveat
@@ -471,9 +345,6 @@
 
   // ─── expose ───
   if (typeof window !== 'undefined') {
-    window._kjG2ParseEnkeFromEdictText           = _kjG2ParseEnkeFromEdictText;
-    window._kjG2ScanCtxInputEdictsForEnke        = _kjG2ScanCtxInputEdictsForEnke;
-    window._kjG2OnEnkeApprovedViaEdict           = _kjG2OnEnkeApprovedViaEdict;
     window._kjG2GetEnkeEdictTemplate             = _kjG2GetEnkeEdictTemplate;
     window._kjG2OnNaturalTriggerEnqueueDeskSuggestion = _kjG2OnNaturalTriggerEnqueueDeskSuggestion;
     window._kjG2PruneExpiredEnkeSuggestions      = _kjG2PruneExpiredEnkeSuggestions;
@@ -487,9 +358,6 @@
   }
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
-      _kjG2ParseEnkeFromEdictText:           _kjG2ParseEnkeFromEdictText,
-      _kjG2ScanCtxInputEdictsForEnke:        _kjG2ScanCtxInputEdictsForEnke,
-      _kjG2OnEnkeApprovedViaEdict:           _kjG2OnEnkeApprovedViaEdict,
       _kjG2GetEnkeEdictTemplate:             _kjG2GetEnkeEdictTemplate,
       _kjG2OnNaturalTriggerEnqueueDeskSuggestion: _kjG2OnNaturalTriggerEnqueueDeskSuggestion,
       _kjG2PruneExpiredEnkeSuggestions:      _kjG2PruneExpiredEnkeSuggestions,

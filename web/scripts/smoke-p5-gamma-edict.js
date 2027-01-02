@@ -100,15 +100,6 @@ ctx.PhaseG3 = {
   VERSION: 1
 };
 
-// ─── mock·PhaseC (R12b defensive shim·init no-op) ───
-ctx.PhaseC = {
-  init: function() { /* no-op·R12b inline 后 OVERRIDE 已直接入 v1 */ },
-  tick: ctx.EdictParser.tick,
-  registerDynamicInstitution: ctx.EdictParser.registerDynamicInstitution,
-  abolishInstitution: ctx.EdictParser.abolishInstitution,
-  enhanceOfficeReformDraft: ctx.EdictParser.enhanceOfficeReformDraft,
-  VERSION: 2
-};
 // 注:detectEnvPolicy/routeEnvPolicy/POLICY_KEYWORDS 死代码已于 2026-05-29 删除
 
 // ─── mock·lifecycle 11 globals (tm-edict-lifecycle.js·与 parser 同名 EDICT_TYPES 是不同对象!) ───
@@ -116,10 +107,8 @@ ctx.EDICT_TYPES = { _kind: 'lifecycle-broad-category', _count: 11, military: 'mi
 ctx.EDICT_STAGES = { drafted: 0, executed: 1 };
 ctx.REFORM_PHASES = { initial: 0, mid: 1, late: 2 };
 ctx.RESISTANCE_SOURCES = { faction: 1, class: 2 };
-ctx.classifyEdict = fn('lifecycleClassify');
 ctx.calcEdictMultiplier = fn('lifecycleCalcMul');
 ctx.estimateResistance = fn('lifecycleEstResist');
-ctx.generateEdictForecast = fn('lifecycleGenForecast');
 ctx.daysToTurns = fn('lifecycleDaysToTurns');
 ctx.getEdictLifecycleTurns = fn('lifecycleGetTurns');
 ctx.getReformPhaseTurns = fn('lifecycleGetReformTurns');
@@ -200,34 +189,29 @@ assert(typeof TM.Edict.thresholds.openFuyiSchemeComparison === 'function');
 assert(Array.isArray(TM.Edict.thresholds.CORVEE_ABCD_VARIANTS));
 
 // ─── 10·lifecycle 11 keys 透传 ───
-assert(typeof TM.Edict.lifecycle.classifyEdict === 'function');
 assert(typeof TM.Edict.lifecycle.calcEdictMultiplier === 'function');
 assert(typeof TM.Edict.lifecycle.estimateResistance === 'function');
-assert(typeof TM.Edict.lifecycle.generateEdictForecast === 'function');
 assert(typeof TM.Edict.lifecycle.daysToTurns === 'function');
 assert(typeof TM.Edict.lifecycle.formatLifecycleForScript === 'function');
 assert(TM.Edict.lifecycle.EDICT_STAGES && typeof TM.Edict.lifecycle.EDICT_STAGES === 'object');
 assert(TM.Edict.lifecycle.REFORM_PHASES && typeof TM.Edict.lifecycle.REFORM_PHASES === 'object');
 assert(TM.Edict.lifecycle.RESISTANCE_SOURCES && typeof TM.Edict.lifecycle.RESISTANCE_SOURCES === 'object');
 
-// ─── 11·legacy·PhaseC defensive shim + TM_THRESHOLDS ───
-assert(TM.Edict.legacy.PhaseC === ctx.PhaseC, 'legacy.PhaseC === window.PhaseC (defensive shim)');
-assert(typeof TM.Edict.legacy.PhaseC.init === 'function', 'PhaseC.init exists (no-op since R12b)');
+// ─── 11·legacy·TM_THRESHOLDS ───
 assert(TM.Edict.legacy.TM_THRESHOLDS === ctx.TM_THRESHOLDS, 'legacy.TM_THRESHOLDS alias');
 
 // ─── 12·_buildWindowRefGroup·has/list/listAvailable/listMissing 接口 ───
 assert(typeof TM.Edict.lifecycle.has === 'function', 'lifecycle has() method (from _buildWindowRefGroup)');
-assert(TM.Edict.lifecycle.has('classifyEdict'), 'lifecycle has classifyEdict');
+assert(TM.Edict.lifecycle.has('calcEdictMultiplier'), 'lifecycle has calcEdictMultiplier');
+assert(!TM.Edict.lifecycle.has('classifyEdict'), '照字眼猜诏令是哪一类的已删');
 assert(TM.Edict.lifecycle.has('EDICT_TYPES'), 'lifecycle has EDICT_TYPES');
 assert(typeof TM.Edict.lifecycle.list === 'function');
-assert(TM.Edict.lifecycle.list().length === 12, 'lifecycle 12 entries (EDICT_TYPES/STAGES/REFORM_PHASES/RESISTANCE + 8 fn)');
+assert(TM.Edict.lifecycle.list().length === 10, 'lifecycle 10 entries (EDICT_TYPES/STAGES/REFORM_PHASES/RESISTANCE + 6 fn)');
 assert(TM.Edict.lifecycle.listMissing().length === 0, 'lifecycle 0 missing (all loaded)');
 
 // ─── 13·legacy alias·window 仍可用 (Phase 6 才删) ───
 assert(ctx.EdictParser !== undefined && ctx.EdictParser.VERSION === 2, 'window.EdictParser alias still works');
-assert(ctx.classifyEdict !== undefined, 'window.classifyEdict alias still works');
 assert(ctx.PhaseG3 !== undefined && ctx.PhaseG3.VERSION === 1, 'window.PhaseG3 alias still works');
-assert(ctx.PhaseC !== undefined, 'window.PhaseC defensive shim still exists');
 
 // ─── 14·R200 容器仍存·Edict 不破其他 ns ───
 assert(TM.Chaoyi && typeof TM.Chaoyi === 'object', 'TM.Chaoyi container preserved');

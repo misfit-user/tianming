@@ -7,7 +7,6 @@
  *  - F3 玩家 UI：军屯/改土/迁都/边疆/户口仪表盘 5 入口
  *  - F2 AI 赋能：主动奏疏/人口叙事/虚报判定/改革可行性
  *  - 诏令参考按钮集成（在诏令编辑框右下角）
- *  - 多意图拆分算法
  *  - 朝议强制触发接口
  *  - 年度赋役滑块 UI 触发时机
  *  - 制度志新 tab（史记子页）
@@ -354,51 +353,6 @@
   }
 
   // ═══════════════════════════════════════════════════════════════════
-  //  多意图拆分算法
-  // ═══════════════════════════════════════════════════════════════════
-
-  /** 识别多意图 + 拆分为多子诏令 */
-  function parseMultiIntent(text) {
-    var intents = [];
-    // 关键词族检测
-    var intentFamilies = [
-      { id:'currency',  re:/铸|钱|币|钞/, text:'' },
-      { id:'tax',       re:/征税|行税|立.*税|百抽/, text:'' },
-      { id:'huji',      re:/清查|编审|黄册|保甲/, text:'' },
-      { id:'corvee',    re:/役|征发|徭|调丁/, text:'' },
-      { id:'military',  re:/募兵|府兵|卫所|发兵|整军/, text:'' },
-      { id:'office',    re:/设.*司|立.*部|置.*院/, text:'' },
-      { id:'env',       re:/浚|封山|植树|修渠|治河/, text:'' },
-      { id:'relief',    re:/赈|救|招抚|蠲免/, text:'' },
-      { id:'frontier',  re:/开.*边|垦.*边|屯.*边/, text:'' }
-    ];
-    // 用"兼"、"并"、"且"、逗号分号 拆句
-    var segments = text.split(/[；;，,兼并且或]/);
-    segments.forEach(function(seg) {
-      seg = seg.trim();
-      if (!seg) return;
-      intentFamilies.forEach(function(f) {
-        if (f.re.test(seg)) {
-          intents.push({ id: f.id, text: seg, fullContext: text });
-        }
-      });
-    });
-    // 去重（同一 segment 可能触发多类）
-    var seen = {};
-    var deduped = intents.filter(function(i) {
-      var key = i.id + '::' + i.text;
-      if (seen[key]) return false;
-      seen[key] = true;
-      return true;
-    });
-    return {
-      isMultiIntent: deduped.length > 1,
-      intents: deduped,
-      rawText: text
-    };
-  }
-
-  // ═══════════════════════════════════════════════════════════════════
   //  朝议强制触发接口
   // ═══════════════════════════════════════════════════════════════════
 
@@ -552,7 +506,6 @@
     openInstitutionsChronicle: openInstitutionsChronicle,
     openEnvironmentChronicle: openEnvironmentChronicle,
     openEdictReferenceBar: openEdictReferenceBar,
-    parseMultiIntent: parseMultiIntent,
     triggerForcedCourtDiscussion: triggerForcedCourtDiscussion,
     generateProactiveMemorial: generateProactiveMemorial,
     generatePopulationNarrative: generatePopulationNarrative,

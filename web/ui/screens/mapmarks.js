@@ -317,6 +317,13 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
     for (const rt of ahead.pts ? [...routes, ahead] : routes) drawRoute(rt, rem * s);
   });
 
+  // 落座时：诸军的旗自西向东一面面插下（书案的 arrive）
+  function plant() {
+    const flags = pins.filter((p) => p.q).sort((a, b) => a.x - b.x);
+    flags.forEach((p, i) => p.q.animate([{ translate: '0 -2.5rem', opacity: 0 }, { translate: '0 .125rem', offset: 0.72 }, { translate: '0 0' }],
+      { duration: 420, delay: 160 + 780 * i / flags.length, easing: 'ease-in', fill: 'backwards' }));
+  }
+
   function seat(p, x, y, z) {
     const tx = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
     if (tx !== p.tx) { p.tx = tx; p.el.style.transform = tx; }
@@ -379,5 +386,5 @@ export function createMapMarks({ layer, map, game, isLive, placeOf, regionOf, kn
     return { title: `${head} · 合${p.rough ? '约' + roughCount(total) : shortCount(total)}`, text: all.map((q) => q.line).join('\n') + '\n镜头拉近即各归其处' };
   }
 
-  return { refresh, preview, point, spot };
+  return { refresh, preview, point, spot, plant };
 }

@@ -45,6 +45,11 @@ export function createChangjuan({ root, onPull }) {
   }
   set(false);
 
+  // 俯身入图：案面连同案上的东西迎面放大 z 倍、挪 (x, y)（屏左上角起算），淡到 a；什么都不给就放平
+  function near({ z = 1, x = 0, y = 0, a = 1 } = {}) {
+    Object.assign(el.style, z === 1 && a === 1 ? { transform: '', opacity: '' } : { transform: `matrix(${z}, 0, 0, ${z}, ${x}, ${y})`, opacity: a });
+  }
+
   return {
     an,                                 // 案面：搁在案上的东西挂在这里
     get rolled() { return rolled; },
@@ -55,6 +60,7 @@ export function createChangjuan({ root, onPull }) {
     lay(ms = 0) {
       turn++;
       set(true);
+      near();
       el.style.setProperty('--gai', `${ms}ms`);
       el.classList.remove('zou');
       el.classList.add('on');
@@ -63,11 +69,12 @@ export function createChangjuan({ root, onPull }) {
     },
     // 案上正办着事（读卷、落座），卷身不应声
     hold(on) { gun.inert = on; },
+    near,
     // 案面连同案上的东西一道淡去，露出底下的
     async lift(ms) {
       await el.animate?.({ opacity: [1, 0] }, { duration: this.ms && ms, easing: 'ease-in-out' }).finished;
       this.clear();
     },
-    clear() { turn++; el.classList.remove('on', 'zou'); set(false); feng?.stop(); }
+    clear() { turn++; el.classList.remove('on', 'zou'); set(false); near(); feng?.stop(); }
   };
 }

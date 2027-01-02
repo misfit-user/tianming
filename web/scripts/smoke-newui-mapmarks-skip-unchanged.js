@@ -219,6 +219,15 @@ function makeEl(tag, ns) {
     mm.point('');
     ok(ringed() === '', '不指了就撤');
 
+    // ⑨ 落座：诸军的旗自西向东一面面插下
+    rC.center = [300, 300];
+    mm.refresh();
+    const planted = [];
+    for (const el of layer.children[1].children) el.children[0].animate = (_frames, o) => planted.push([el.getAttribute('aria-label'), o.delay]);
+    mm.plant();
+    planted.sort((a, b) => a[1] - b[1]);
+    ok(planted.map((x) => x[0]).join() === '拱州驻军,应天驻军' && planted[0][1] < planted[1][1], '靠西的先插：' + planted.join(' '));
+
     console.log(JSON.stringify({ suite: 'newui-mapmarks-skip-unchanged', passed }));
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

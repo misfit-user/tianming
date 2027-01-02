@@ -34,7 +34,7 @@ function worldOf({ realms, own }) {
   return { regions: { regions, factions, primary: own } };
 }
 
-// 画一幅：宽 w、高 h（屏上像素），dpr 倍细。→ { canvas, edge(realm) 那一国在画上的外廓（svg 路径） }
+// 画一幅：宽 w、高 h（屏上像素），dpr 倍细。→ { canvas, edge(realm) 那一国在画上的外廓（svg 路径）, shot 渲它的那一镜（入图时从这一镜接着俯下去，见 rutu.js） }
 export async function juantu(map, vol, { w, h, dpr = 1, clear }) {
   const { target, dist } = framing(vol, w / h, clear);
   await map.setWorld(worldOf(vol));
@@ -44,5 +44,5 @@ export async function juantu(map, vol, { w, h, dpr = 1, clear }) {
     const dz = y - target[1], deep = dist - dz * sin;
     return `${(w / 2 + (x - target[0]) / deep * k).toFixed(1)} ${(h / 2 + dz * cos / deep * k).toFixed(1)}`;
   };
-  return { canvas, edge: (realm) => realm.rings.map((ring) => 'M' + ring.map(spot).join('L') + 'Z').join('') };
+  return { canvas, edge: (realm) => realm.rings.map((ring) => 'M' + ring.map(spot).join('L') + 'Z').join(''), shot: { target, dist, polar: POLAR, az: 0, fov: FOV } };
 }

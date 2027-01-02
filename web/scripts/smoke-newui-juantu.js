@@ -51,6 +51,7 @@ const box = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
   for (const [w, h, clear] of [[1568, 696, [.2, .81]], [868, 474, [.38, .77]], [2208, 696, [.12, .87]], [1000, 500, undefined]]) {
     const pic = await juantu(map, vast, { w, h, dpr: 2, clear }), [from, to] = clear || [0, 1];
     assert.deepEqual([shot.width, shot.height, pic.canvas.width], [w * 2, h * 2, w * 2], '照画幅渲，dpr 倍细');
+    assert.deepEqual(pic.shot, { target: shot.target, dist: shot.dist, polar: shot.polar, az: 0, fov: shot.fov }, '渲它的那一镜交出来，入图从这里接着俯下去');
     const within = (vol) => { for (const [x, y] of vol.realms[0].rings.at(-1).map((p) => seen(p, w, h))) assert.ok(x > w * from && x < w * to && y > 0 && y < h, `${w}×${h}：${vol.own}的地方都在没有字的那一段里（${x.toFixed(0)}, ${y.toFixed(0)}）`); };
     within(vast);
     const heart = seen(vast.heart, w, h)[0];

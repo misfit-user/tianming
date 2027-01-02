@@ -140,8 +140,10 @@ export function createTitle({ root, stage, map, vista, study, game, onEnter }) {
     try {
       if (await game.newGame(sid, { gameMode, rehearsal }) === false) return;      // 看了开场白又合上，卷还在案上，接着挑
       await shelf.sit();
-      await enterDesk(async () => { await shelf.done(); await long.lift(900); shelf.close(); });
+      await enterDesk({ ready: shelf.done, near: long.near, lift: (ms = 0) => (ms ? long.lift(ms) : long.clear()) });
+      shelf.close();
     } catch (err) {
+      long.lay();
       if (!vista.opened) { borrow(); stage.freeze(); }          // 舆图已经还了：再借回来，案面底下照旧是启幕
       shelf.resume();
       juan({ title: '未能開卷', width: '30rem', content: h('p', { style: { margin: 0, lineHeight: 2 } }, plainError(String(err && err.message || err))) });
@@ -153,19 +155,19 @@ export function createTitle({ root, stage, map, vista, study, game, onEnter }) {
 
   // ---------- 續卷：案卷目录 ----------
   function pickSave() {
-    openSaves({ game, inGame: false, onLoaded: async (cov) => { const lift = () => { long.clear(); return cov.done(); }; busy = true; try { await enterDesk(lift); } finally { busy = false; lift(); } } });
+    openSaves({ game, inGame: false, onLoaded: async (cov) => { const lift = () => { long.clear(); return cov.done(); }; busy = true; try { await enterDesk({ lift }); } finally { busy = false; lift(); } } });
   }
 
-  // 落座：在案面（或墨幕）底下把舆图还给局里、换上书房，书案连舆图都摆好了再撤（lift）。
+  // 落座：在案面（或墨幕）底下把舆图还给局里、换上书房，书案连舆图都摆好了再撤（cover：怎么撤，见 desk.js 的 home）。
   // 先撤了再摆，摆的那一阵主线程僵住，屋里空着十来秒像卡死
-  async function enterDesk(lift) {
+  async function enterDesk(cover) {
     el.classList.remove('on');
     vista.close();
-    stage.thaw();
     stage.show('study');
     study.setShot('desk');
+    if (!cover.near) stage.thaw();           // 墨幕半透，底下得有一间屋；案面盖得严实，舞台先歇着，书案摆得快些
     root.classList.remove('sky');
-    await onEnter(lift);
+    await onEnter(cover);
   }
 
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));

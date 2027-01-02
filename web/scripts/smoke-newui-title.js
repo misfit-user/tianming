@@ -28,7 +28,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     document.body.append(root);
 
     const log = [];
-    let slots = [], desktop = [], fail = null, told = null, opening = null;
+    let slots = [], desktop = [], fail = null, broke = null, told = null, opening = null;
     const vista = { opened: false, open() { if (!this.opened) log.push('借图'); this.opened = true; }, close() { log.push('还图'); this.opened = false; }, lift() { log.push('出山'); } };
     const stage = { show: (n) => log.push('台上 ' + n), freeze() { this.still = true; }, thaw() { this.still = false; } };
     const game = {
@@ -39,7 +39,14 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
         { id: 'b', name: '乙朝·末年——诸侯并起', era: '乙朝末年', role: '乙朝之君·某', background: '', official: true }],
       newGame: async (id, o) => { log.push('开局 ' + id + ' ' + o.gameMode); if (fail) throw new Error(fail); return opening ? new Promise((r) => told({ ...opening, begin: () => r({}), leave: () => r(false) })) : {}; }
     };
-    const title = createTitle({ root, stage, map: {}, vista, study: { setShot: (n) => log.push('机位 ' + n) }, game, onEnter: async (lift) => { title.hide(); log.push(`落座 ${vista.opened} ${stage.still} ${shelf.has('on')} ${long.has('on')}`); await lift(); } });
+    const title = createTitle({ root, stage, map: {}, vista, study: { setShot: (n) => log.push('机位 ' + n) }, game, onEnter: async ({ ready, near, lift }) => {
+      title.hide();
+      log.push(`落座 ${vista.opened} ${stage.still} ${shelf.has('on')} ${long.has('on')}`);
+      await ready();
+      near({ z: 2, x: -300, y: -200, a: 0.5 });       // 俯身俯到一半
+      if (broke) throw new Error(broke);
+      lift();
+    } });
     const el = root.children.find((x) => x.has('scr-title')), shelf = root.find((x) => x.has('jz')), nav = (cls) => el.children.find((x) => x.has(cls));
     const long = root.children.find((x) => x.has('cj')), gun = long.find((x) => x.has('cj-gun'));
     const words = (n) => n.textContent, entry = (t) => [...nav('tt-mu').children, ...nav('tt-yu').children].find((b) => words(b).includes(t));
@@ -109,8 +116,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     rolls()[1].click();
     enter();
     await wait(1200);
-    check(log.join() === '开局 b yanyi,还图,台上 study,机位 desk,落座 false false true true' && !root.has('sky'), '落座之前舆图已经还了、台上是书房且醒着，案面与诸卷还盖在上头：' + log);
-    check(![el, shelf, long].some((x) => x.has('on')), '局里铺排好了，案面才揭，诸卷跟着撤');
+    check(log.join() === '开局 b yanyi,还图,台上 study,机位 desk,落座 false true true true' && !root.has('sky'), '落座之前舆图已经还了、台上是书房，案面与诸卷严严实实盖在上头，舞台先歇着：' + log);
+    const flat = () => !long.style.transform && !long.style.opacity;
+    check(![el, shelf, long].some((x) => x.has('on')) && flat(), '俯身入了图，案面与诸卷撤下，下回拿出来还是平的');
 
     // ———— 离局 ————
     log.length = 0;
@@ -134,6 +142,15 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const esc = () => document.body.send('keydown', { key: 'Escape' });
     esc();
     check(shelf.has('on'), 'Esc 先收那张告示，案上照旧');
+
+    // ———— 俯身俯到半路出了岔子 ————
+    log.length = 0;
+    broke = '舆图没起来';
+    enter();
+    await wait(1200);
+    check(vista.opened && stage.still && long.has('on') && flat() && shelf.has('on') && !shelf.inert && words(scroll()).includes('舆图没起来'), '退回案上：案面放平、诸卷还在，舆图又借了回来，缘故写明白：' + log);
+    broke = null;
+    esc();
 
     // ———— 看完开场白又合上 ————
     opening = { opening: '甲朝初年，新君嗣位，百废待兴。', player: { name: '某' } };

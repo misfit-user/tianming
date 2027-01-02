@@ -4,12 +4,40 @@
 
 .scr-desk .hm-me, .scr-desk .hm-alerts, .scr-desk .hm-corner { display: none; }
 .scr-desk.home-map .hm-me, .scr-desk.home-map .hm-alerts, .scr-desk.home-map .hm-corner { display: flex; }
-.scr-desk.home-map .dock, .scr-desk.home-map .left > .q-qi { display: none; }
+.scr-desk.home-map :is(.dock, .hint, .left > .q-qi) { display: none; }
 
 /* 入图、飞行时界面不撤：舆图就是家；案上牙牌、提示照旧只在案前（飞行途中不接点击） */
 .scr-desk.home-map.inmap > *:not(.tags, .hint) { opacity: 1; }
 .scr-desk.home-map.inmap > *:not(.tags, .hint, .hm-mo, .hm-outline) { pointer-events: auto !important; }
 .scr-desk.home-map.flying > *:not(.tags, .hint) { opacity: 1; pointer-events: none !important; }
+
+/* ---------- 落座（desk.js 的 home、arrive）：俯身入图的路上案上空着（.kong）；落定了，诸件各从自己那一边到场（.lai）——
+   账簿自上垂下，邸报自左，书一册册插回来，立像、历牌自下，名牌刷出一笔，墨一滴滴点上，末了钤下「推演」。位移、大小用各自的属性，不碰各件自己的 transform ---------- */
+.scr-desk.kong > * { opacity: 0 !important; pointer-events: none !important; }
+.scr-desk.kong .hm-alert { animation: none; }
+.scr-desk.lai .topbar { animation: lai-shang .56s var(--ease-paper) backwards; }
+.scr-desk.lai .left { animation: lai-zuo .56s var(--ease-paper) .1s backwards; }
+.scr-desk.lai .rail > * { animation: lai-you .4s var(--ease-paper) calc(.24s + var(--i, 0) * 45ms) backwards; }
+.scr-desk.lai :is(.hm-xiang, .q-lipai) { animation: lai-xia .56s var(--ease-paper) .3s backwards; }
+.scr-desk.lai .hm-plate { animation: lai-shua .46s var(--ease-out) .7s backwards; }
+.scr-desk.lai .hm-mo { animation: tg-shua .46s var(--ease-out) .7s backwards; }
+.scr-desk.lai ~ .scr-map .mm-panel, .scr-desk.lai .speed::after { animation: lai-dan .4s ease .9s backwards; }
+.scr-desk.lai .hm-alert { animation-delay: .8s; }
+.scr-desk.lai .tg > .xin { animation-delay: calc(.8s + var(--i, 0) * 45ms); }
+.scr-desk.lai :is(.hm-ring, .tools, .speed) > * { animation: lai-dian .32s var(--ease-out) calc(.86s + var(--i, 0) * 55ms) backwards; }
+.scr-desk.lai :is(.hm-ring, .tools, .speed) > :nth-child(2) { --i: 1; }
+.scr-desk.lai :is(.hm-ring, .tools, .speed) > :nth-child(3) { --i: 2; }
+.scr-desk.lai :is(.hm-ring, .tools, .speed) > :nth-child(4) { --i: 3; }
+.scr-desk.lai :is(.hm-ring, .tools, .speed) > :nth-child(n + 5) { --i: 4; }
+.scr-desk.lai .q-clock > .tuiyan { animation: lai-yin .38s ease-in 1.24s backwards; }
+@keyframes lai-shang { from { translate: 0 calc(-100% - 2rem); } }
+@keyframes lai-zuo { from { translate: calc(-100% - 2rem) 0; } }
+@keyframes lai-you { from { translate: calc(100% + 1rem) 0; } }
+@keyframes lai-xia { from { translate: 0 calc(100% + 2rem); } }
+@keyframes lai-shua { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes lai-dan { from { opacity: 0; } }
+@keyframes lai-dian { from { scale: 0; } 62% { scale: 1.16; } }
+@keyframes lai-yin { from { scale: 1.9; opacity: 0; } 66% { scale: .93; opacity: 1; } }
 
 /* ---------- 右上一组：读数在当中（样式见 kit/readout.css、kit/zhangbu.css），右边一摞书是书目（kit/qi.css 的 .q-shugen），左边从纸底下露出待办的黄签 ---------- */
 .scr-desk.home-map .rail { top: var(--ro-t); }

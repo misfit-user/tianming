@@ -21,6 +21,7 @@ export function createShumu({ onOpen, isOpen }) {
     rows.clear();
     books.forEach(({ key, name, note }, i) => {
       const row = { b: shugen({ name, key, onclick: () => onOpen(key) }), due: '' };
+      row.b.style.setProperty('--i', String(i));   // 第几册：落座时一册一册插回来（world.css 的 .lai）
       tiao(row.b, () => ({ title: name, text: [row.due, note, i < 10 ? `Shift＋${(i + 1) % 10}` : ''].filter(Boolean).join('\n') }));
       rows.set(key, row);
     });

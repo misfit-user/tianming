@@ -76,10 +76,9 @@ export async function startApp(root) {
   game.on('ui:settings', () => openSettings());
   const title = createTitle({
     root, stage, map, vista, study, game,
-    onEnter: async (lift) => {
+    onEnter: async (cover) => {
       title.hide();
-      try { await desk.show(); await desk.home(); } catch (err) { desk.hide(); throw err; }
-      await lift();
+      try { await desk.show(); await desk.home(cover); } catch (err) { desk.hide(); throw err; }
       showWelcome({ game, profile: () => desk.profile });
     }
   });

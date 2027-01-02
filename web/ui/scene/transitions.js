@@ -1,10 +1,13 @@
 // 转场：入图（俯身看案上绢图 → 绢图自己发光 → 与立体舆图同机位交叉淡换 → 起山、设色由旧转鲜）与起身回案（倒过来）。
 // 两个视图同在一个舞台上：书房 study、舆图 map。云从镜头前掠过是 DOM 层（clouds.jpg）。
+// 开局落座（enter）不经书房：从案上那一卷的画一路俯下去，画里的天下就是局里的舆图（怎么走在 rutu.js）。
 // 另有快切（toStudy / toMap）：舆图为家时，批阅、撰写、传书这些案上之事要升起书房，一片云过、交叉淡换，镜头不飞，约一秒。
 import { LOOK_QINGLV, LOOK_QINGLV_AGED, RELIEF, mixLook } from './map/looks.js';
+import { course } from './rutu.js';
 import { SHOTS } from './study/shots.js';
 import { SHEET_EXTENT } from './world.js';
 
+const SPAN = 3600;                                // 落座入图走多久（毫秒）
 const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -41,16 +44,16 @@ export function createDive({ stage, study, map, clouds = [], fov = 30, onMode = 
       step();
     });
   }
-  // 一片云从镜头前掠过：入图时由远及近、出图时由近及远
-  function cloudPass(direction) {
+  // 一片云从镜头前掠过：入图时由远及近、出图时由近及远。zIndex：盖得比哪一层高（平时在界面底下，scene.css）
+  function cloudPass(direction, zIndex = 3) {
     const [a, b] = clouds;
     if (!a) return;
     const near = 'scale(1.9) translateY(4%)', mid = 'scale(1.25) translateY(0)', far = 'scale(0.9) translateY(-6%)';
-    const [p0, p2] = direction > 0 ? [near, far] : [far, near];
+    const [p0, p2] = direction > 0 ? [far, near] : [near, far];
     // 云平时 visibility:hidden（scene.css），只在掠过这一段可见：各帧都带 visibility，放完不留，回到藏着
-    const v = 'visible';
-    a.animate([{ opacity: 0, transform: p0, visibility: v }, { opacity: 0.85, transform: mid, offset: 0.45, visibility: v }, { opacity: 0, transform: p2, visibility: v }], { duration: 1700, easing: 'ease-in-out' });
-    b?.animate([{ opacity: 0, transform: 'scaleX(-1) ' + p0, visibility: v }, { opacity: 0.6, transform: 'scaleX(-1) ' + mid, offset: 0.5, visibility: v }, { opacity: 0, transform: 'scaleX(-1) ' + p2, visibility: v }], { duration: 1900, delay: 120, easing: 'ease-in-out' });
+    const all = { visibility: 'visible', zIndex };
+    a.animate([{ opacity: 0, transform: p0, ...all }, { opacity: 0.85, transform: mid, offset: 0.45, ...all }, { opacity: 0, transform: p2, ...all }], { duration: 1700, easing: 'ease-in-out' });
+    b?.animate([{ opacity: 0, transform: 'scaleX(-1) ' + p0, ...all }, { opacity: 0.6, transform: 'scaleX(-1) ' + mid, offset: 0.5, ...all }, { opacity: 0, transform: 'scaleX(-1) ' + p2, ...all }], { duration: 1900, delay: 120, easing: 'ease-in-out' });
   }
   // 飞行途中按进度调绢图自发光
   function glowWith(promise, curve) {
@@ -90,15 +93,88 @@ export function createDive({ stage, study, map, clouds = [], fov = 30, onMode = 
     mode = 'map';
     onMode('map');
     // 3) 起山：地形由平而起，设色由旧转鲜，镜头斜倾到落点
-    const end = point
-      ? { target: [point[0], 0, point[1]], dist, polar: 0.8, az: 0.04 }
-      : { target: [1190, 0, 690], dist: 1500, polar: 0.52, az: 0 };
-    await mapTween(end, { relief: RELIEF, look: [LOOK_QINGLV_AGED, LOOK_QINGLV], duration: 2.0 });
+    await mapTween(landing(point, dist), { relief: RELIEF, look: [LOOK_QINGLV_AGED, LOOK_QINGLV], duration: 2.0 });
+    settle();
+  }
+  // 落点：point 的上空；没有落处的看天下。看全境、看天下那么远的，镜头端正些
+  const landing = (point, dist) => {
+    const [x, y] = point || [1190, 690], far = point ? dist : 1500, wide = far > 1350;
+    return { target: [x, 0, y], dist: far, polar: wide ? 0.52 : 0.8, az: wide ? 0 : 0.04 };
+  };
+  // 到了：舆图交给人操控
+  function settle() {
     map.controls.minPolarAngle = 0.12;
     map.controls.maxDistance = 2600;
     map.setInteractive(true);
     onMode('settled');
     busy = false;
+  }
+
+  // 落座入图：案面盖着的时候先把舆图备好，再从案上那一卷的画里俯下去，落到 point 上空。
+  // ready()：等案上收拾停当，回话是画在屏上的框与渲它的那一镜（没有画的，就从高处落下来）；near(一刻)：案面跟着迎面放大、淡去；lift()：淡尽了，撤掉它
+  async function enter(point, dist = 820, { ready, near, lift }) {
+    if (busy || mode !== 'desk') return;
+    busy = true;
+    onMode('flying');
+    const calm = document.documentElement.dataset.motion === 'less', cam = map.camera, { w, h } = map.size, home = landing(point, dist);
+    const spot = [home.target[0], home.target[2]], goal = { ...home, target: spot, fov };
+    const high = { box: { x: 0, y: 0, width: w, height: h }, shot: { target: [spot[0], spot[1] - dist * 0.1], dist: home.dist * 2.2, polar: 0.42, az: 0, fov } };
+    const way = (from) => course({ ...from, home: goal, w, h });
+    // 摆到某一刻：视野、画面挪开几成、机位、设色
+    function stand(now) {
+      cam.fov = now.fov;
+      cam.setViewOffset(1, 1, ...now.shift, 1, 1);
+      map.resize(map.size.w, map.size.h);
+      map.setPose(now.pose);
+      cam.updateMatrixWorld();
+      map.uniforms.uCam.value.copy(cam.position);
+      map.setLook(mixLook(LOOK_QINGLV_AGED, LOOK_QINGLV, now.look));
+    }
+    let off = null;
+    try {
+      map.setInteractive(false);
+      map.controls.minPolarAngle = 0;
+      map.controls.maxDistance = 1e5;
+      map.relief = RELIEF;
+      // 幕后先画几帧：书房（头一回批阅时不顿）、落定那一镜的城郭林木、高处那一镜的疆界题名，显卡都备下了，路上才不卡
+      stage.show('study');
+      stage.thaw();
+      await stage.nextFrames(1);
+      stage.show('map');
+      map.setActive(true);
+      for (const t of [1, 0]) { stand(way(high)(t)); await stage.nextFrames(1); }
+      stage.freeze();
+      const at = way(await ready() || high), t0 = performance.now();
+      let cloudy = !calm, over = true;
+      // 案面还严实的时候舆图歇着，案面自己走得顺；一开始淡，舆图就醒过来，往后两边同在一帧里动，画与舆图处处对得上
+      await new Promise((done) => {
+        function step() {
+          const t = calm ? 1 : Math.min(1, (performance.now() - t0) / SPAN), now = at(t);
+          if (cloudy && t > 0.24) { cloudy = false; cloudPass(+1, 35); }
+          if (now.a < 1) stand(now);
+          if (now.a < 1 && mode === 'desk') {
+            mode = 'map';
+            off = map.onFrame(step);
+            stage.thaw();
+            onMode('map');
+          }
+          if (over) near(now);
+          if (over && !now.a) { over = false; lift(); }
+          if (t === 1) done();
+          else if (mode === 'desk') requestAnimationFrame(step);
+        }
+        step();
+      });
+    } finally {
+      off?.();
+      cam.clearViewOffset();
+      cam.fov = fov;
+      map.resize(map.size.w, map.size.h);
+      busy = false;
+    }
+    map.setPose(home);
+    map.setLook(LOOK_QINGLV);
+    settle();
   }
 
   async function rise() {
@@ -177,5 +253,5 @@ export function createDive({ stage, study, map, clouds = [], fov = 30, onMode = 
     busy = false;
   }
 
-  return { dive, rise, toStudy, toMap, leave, get mode() { return mode; }, get busy() { return busy; } };
+  return { dive, enter, rise, toStudy, toMap, leave, get mode() { return mode; }, get busy() { return busy; } };
 }

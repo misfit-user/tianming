@@ -118,10 +118,11 @@ export function createXuanjuan({ root, map, game, onStart, onBack, onBusy }) {
       const pic = await juantu(map, v.vol, { w, h: tall, dpr: Math.min(quality().maxPixelRatio, window.devicePixelRatio || 1), clear: [Math.max(0, ba - left + rem(7)) / w, 1 - rem(19) / w] });
       const guo = drawn('svg', { viewBox: `0 0 ${w} ${tall}` });
       guo.append(...v.vol.realms.map((r) => tiao(drawn('path', { d: pic.edge(r) }), { title: r.name, text: about(r) })));
+      v.shot = pic.shot;
       v.tu.replaceChildren(pic.canvas, guo);
       v.tu.classList.remove('wu');
       v.tu.classList.add('hua');
-    }).catch((err) => { console.warn('[newui] 卷里的舆图没画成', err); v.size = ''; v.tu.classList.add('wu'); v.tu.replaceChildren(h('p', '舆图没能画出来')); });   // 下回展开再试
+    }).catch((err) => { console.warn('[newui] 卷里的舆图没画成', err); v.size = ''; v.shot = null; v.tu.classList.add('wu'); v.tu.replaceChildren(h('p', '舆图没能画出来')); });   // 下回展开再试
   }
   const about = (r) => [r.leader && !/^[（(]/.test(r.leader) ? `其主${r.leader}` : '', r.rank ? `国势天下第${cnNum(r.rank)}` : ''].filter(Boolean).join('，');
 
@@ -193,14 +194,22 @@ export function createXuanjuan({ root, map, game, onStart, onBack, onBusy }) {
     await sit();
     begin();
   }
-  // 往后舆图归局里：正铺着的画铺完，不再铺新的
+  // 往后舆图归局里：正铺着的画铺完，不再铺新的；案上诸物也不再应声
   async function sit() {
     if (step !== 'sit') to('sit');
+    el.inert = true;
     await queue;
     await painted();
   }
+  // 局里都摆好了：圈合上，等卷面走回画上。回话是那幅画：在屏上占着的框、渲它的那一镜（没有画的不给）
+  async function done() {
+    const v = vols[k];
+    await Promise.all([jian.done(), still(v.fu)]);
+    return v.shot ? { box: v.tu.getBoundingClientRect(), shot: v.shot } : null;
+  }
   // 没开成，或是看完开场白又合上：卷还展在案上，接着挑
   function resume() {
+    el.inert = false;
     if (opening) huahui();
     to('pick');
     jian.ask(preview ? REHEARSE : '入卷', fa);
@@ -223,6 +232,7 @@ export function createXuanjuan({ root, map, game, onStart, onBack, onBusy }) {
 
   function onKey(e) {
     if (openScrolls()) return;
+    if (step === 'sit') { e.stopImmediatePropagation(); return; }          // 底下的书案已经摆着了，还盖着，键别漏下去
     const dir = { ArrowLeft: 1, ArrowRight: -1 }[e.key];
     if (dir) step === 'open' ? vols[k].mian.turn(dir) : unroll(k + dir);
     else if (e.key === 'Escape') step === 'open' ? shut() : leave();
@@ -249,6 +259,7 @@ export function createXuanjuan({ root, map, game, onStart, onBack, onBusy }) {
   // sid：先展开哪一卷；after：等多久才展（启幕那一长卷卷过去，这一卷接着往回展）
   function open(sid, after = 420) {
     const first = lay(sid);
+    el.inert = false;
     to('pick');
     jian.ask(preview ? REHEARSE : '入卷', fa, after);
     if (!opened) {
@@ -267,7 +278,7 @@ export function createXuanjuan({ root, map, game, onStart, onBack, onBusy }) {
     enter,
     read,
     sit,
-    done: jian.done,
+    done,
     resume
   };
 }

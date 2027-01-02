@@ -29,7 +29,7 @@ async function enter(p, which, { timeout = 300000, settle = 6000, at = async () 
   await wait(4500);
   await at('opening');
   await click('.aj-zi');                                      // 臨朝、视事……字随身份，钮还是那一个
-  await p.waitForFunction(() => document.querySelector('.scr-desk.on') && !document.querySelector('.cj.on'), null, { timeout });      // 主画面上来了，案面也撤了
+  await p.waitForFunction(() => document.querySelector('.scr-desk.on:is(:not(.home-map), .inmap:not(.lai))') && !document.querySelector('.cj.on'), null, { timeout });      // 案面撤了；舆图为家的，俯身落定、诸件也到齐了
   await wait(settle);
 }
 

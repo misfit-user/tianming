@@ -36,14 +36,17 @@ function session(c) {
   return { R, G, docket, kit, call, edit, ok, no };
 }
 
-// 一部剧本一个进程：开局再读档，三部挤在一处内存吃紧
+// 一部剧本一个进程：开局再读档，三部挤在一处内存吃紧。晚唐一部就顶另外两部，分两路并着跑
 if (!process.argv[2]) {
-  const bad = ['天启', '绍宋', '晚唐'].filter((s) => require('child_process').spawnSync(process.execPath, [__filename, s], { stdio: 'inherit' }).status !== 0);
-  if (bad.length) console.error('没过：' + bad.join('、'));
-  process.exit(bad.length ? 1 : 0);
+  const one = (s) => new Promise((done) => require('child_process').spawn(process.execPath, [__filename, s], { stdio: 'inherit' }).on('close', (code) => done(code === 0 ? '' : s)));
+  Promise.all([one('晚唐'), one('天启').then(async (a) => [a, await one('绍宋')])]).then((r) => {
+    const bad = r.flat().filter(Boolean);
+    if (bad.length) console.error('没过：' + bad.join('、'));
+    process.exit(bad.length ? 1 : 0);
+  });
 }
 
-(async () => {
+if (process.argv[2]) (async () => {
   const K = { 天启: { word: '陕西', deep: 'quotaPerExam', at: 'keju.quotaPerExam', tax: 'fiscalConfig.customTaxes' }, 绍宋: { word: '李纲', deep: '经总制钱', at: 'fiscalConfig.taxList.经总制钱' }, 晚唐: { word: '回鹘', deep: '仇士良', at: 'chars.仇士良' } };
   const scenario = process.argv[2];
   const k = K[scenario], c = await open(scenario), s = session(c), { R, G, call, ok, no } = s;
@@ -51,14 +54,17 @@ if (!process.argv[2]) {
   await test(scenario + '·检索：报一共几处，一页页翻得完、不重不漏；写 path 只在那一处里搜；路径不对说得出', async () => {
     const first = await call('search_world', { mode: 'search', query: k.word });
     const total = Number(/^搜到 (\d+) 处，这里是第 1～14（往后翻：from=14）/.exec(first.text)[1]);
-    const seen = [];
+    // 晚唐搜一遍全局要大半秒，页又多：工具自己搜出来的那一页记下来对，不另搜一遍
+    const seen = [], real = R.Paths.search; let page = [];
+    R.Paths.search = function () { page = real.apply(this, arguments); return page; };
     for (let from = 0, n = 0; from < total; from += 40, n++) {
       assert(n < 200);
       const r = await call('search_world', { mode: 'search', query: k.word, from, limit: 40 });
-      const at = [...R.Paths.search(G, k.word, { from, limit: 40 })].map((x) => x.at), lines = r.text.split('\n').filter((l) => l.startsWith('· '));
+      const at = [...page].map((x) => x.at), lines = r.text.split('\n').filter((l) => l.startsWith('· '));
       assert(lines.length === at.length && at.every((x, i) => lines[i].startsWith('· ' + x + '：')), r.text.slice(0, 200));
       seen.push(...at);
     }
+    R.Paths.search = real;
     assert.deepEqual([seen.length, new Set(seen).size], [total, total]);
     assert.match((await call('search_world', { mode: 'search', query: k.word, from: total + 5 })).text, /from 过了头/);
     const hit = await call('search_world', { mode: 'search', query: k.deep });

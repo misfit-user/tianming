@@ -258,28 +258,10 @@ async function _runPreSubmitPartyClassCalibration() {
       throw _minxinResponsibilityE;
     }
     try {
-      if (typeof window !== 'undefined' && window.TM && TM.HujiGovernanceLoop && typeof TM.HujiGovernanceLoop.ingestPlayerSignals === 'function') {
-        TM.HujiGovernanceLoop.ingestPlayerSignals(GM, {
-          source: 'pre-submit-huji-governance',
-          turn: GM && GM.turn
-        });
-        if (typeof TM.HujiGovernanceLoop.applyCourtFeedbacks === 'function') {
-          TM.HujiGovernanceLoop.applyCourtFeedbacks(GM, {
-            source: 'pre-submit-huji-governance-court-feedback',
-            turn: GM && GM.turn
-          });
-        }
-      }
-    } catch(_hujiGovernanceE) {
-      try { console.warn('[endTurn] pre-submit huji governance loop failed', _hujiGovernanceE); } catch(_){}
-      throw _hujiGovernanceE;
-    }
-    try {
       if (typeof window !== 'undefined' && window.TM && TM.HujiRuntimeBridge && typeof TM.HujiRuntimeBridge.maintain === 'function') {
         _hujiFirstPass = TM.HujiRuntimeBridge.maintain(GM, {
           source: 'pre-submit-huji-runtime-bridge',
-          turn: GM && GM.turn,
-          includePlayerSignals: true
+          turn: GM && GM.turn
         });
       }
     } catch(_hujiRuntimeBridgeE) {
@@ -1469,7 +1451,7 @@ EndTurnHooks.register('before', function() {
   if(GM.memorials&&GM.memorials.length>0){
     GM.memorials.forEach(function(m){
       var statusText=m.status==="approved"?"准奏":m.status==="rejected"?"驳回":"未批复";
-      var exists=GM.jishiRecords.find(function(r){return r.turn===GM.turn&&r.char===m.from&&r.playerSaid&&r.playerSaid.indexOf("奏疏")>=0;});
+      var exists=GM.jishiRecords.find(function(r){return r.turn===GM.turn&&r.char===m.from&&r.mode==='memorial'&&r.playerSaid===("\u594F\u758F("+m.type+"): "+m.content);});
       if(!exists)GM.jishiRecords.push({turn:GM.turn,char:m.from,playerSaid:"\u594F\u758F("+m.type+"): "+m.content,npcSaid:"\u6279\u590D: "+statusText+(m.reply?" | "+m.reply:""),mode:'memorial'});   // \u26052026-07-01 O2\u00B7\u6253 mode:memorial\u00B7\u4EE4 O1 \u95EE\u5BF9\u6BB5\u8FC7\u6EE4\u6321\u6389(\u594F\u758F\u5DF2\u6709:581\u4E13\u6BB5\u00B7\u53BB\u53CC\u6CE8\u5165)\u00B7\u5B9E\u5F55\u4ECD\u4FDD\u7559\u6B64\u6761
     });
     renderJishi();
@@ -1916,9 +1898,6 @@ EndTurnHooks.registerFragment('party-class-calibration', function(ctx) {
   if (diag) {
     lines.push('turn=' + diag.turn + ' tier=' + diag.tier + ' seq=' + diag.actionSeq + ' calibrated=' + diag.lastCalibratedSeq);
     if (diag.lastResult) lines.push('lastCalibration=' + (diag.lastResult.source || '') + ' applied=' + JSON.stringify(diag.lastResult.applied || {}));
-    if (diag.playerSignals && diag.playerSignals.policyTags && diag.playerSignals.policyTags.length) {
-      lines.push('policyTags=' + diag.playerSignals.policyTags.slice(0, 8).join(','));
-    }
   }
   try {
     var edges = GM.partyClassRelations && GM.partyClassRelations.edges;
@@ -2002,12 +1981,6 @@ EndTurnHooks.registerFragment('party-class-calibration', function(ctx) {
     if (typeof TM !== 'undefined' && TM.HujiRuntimeBridge && typeof TM.HujiRuntimeBridge.formatForPrompt === 'function') {
       var hujiRuntimeBridge = TM.HujiRuntimeBridge.formatForPrompt(GM, { limit: 10 });
       if (hujiRuntimeBridge) lines.push(hujiRuntimeBridge);
-    }
-  } catch (_) {}
-  try {
-    if (typeof TM !== 'undefined' && TM.HujiGovernanceLoop && typeof TM.HujiGovernanceLoop.formatForPrompt === 'function') {
-      var hujiGovernanceLoop = TM.HujiGovernanceLoop.formatForPrompt(GM, { limit: 10 });
-      if (hujiGovernanceLoop) lines.push(hujiGovernanceLoop);
     }
   } catch (_) {}
   try {

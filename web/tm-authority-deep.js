@@ -16,7 +16,6 @@
  *  - 民心 byClass 9 旧分类映射
  *  - 民变干预权重数值化
  *  - 同期多地起义 +5%/地 激励系数
- *  - 改革容忍度接入 decreeParser（唯一 monkey patch 点：_patchDecreeParserWithTolerance）
  *  - 腐败三模式枚举（演义/史实/严格）
  *  - 虚报暴露具体算法
  *  - 诏书巨额支出 AI 预警奏疏
@@ -253,35 +252,6 @@
   // 同期多地起义「同起升一级」11-21 随五级梯删了（删旧）：邻州已起事在民变案起事判定里算（tm-revolt-cases.js 邻州一项）。
 
   // ═══════════════════════════════════════════════════════════════════
-  //  改革容忍度接入 decreeParser
-  // ═══════════════════════════════════════════════════════════════════
-
-  function _patchDecreeParserWithTolerance() {
-    if (typeof global.EdictParser === 'undefined' || global.EdictParser._toleranceChecked) return;
-    global.EdictParser._toleranceChecked = true;
-    var origClassify = global.EdictParser.classify;
-    global.EdictParser.classify = function(text, ctx) {
-      var result = origClassify.call(global.EdictParser, text, ctx);
-      // 注入改革风险判定
-      var G = global.GM;
-      var mx = G.minxin && G.minxin.trueIndex || 60;
-      var reformTolerance = G._reformToleranceMult || 1.0;
-      // 若民心低（< 30） + 重大诏令（importance > 0.7）→ 高风险标记
-      if (mx < 30 && result.importance > 0.7) {
-        result.reformRisk = 'critical';
-        result.warning = '民心崩溃在即（' + Math.round(mx) + '），此诏恐激民变';
-      } else if (mx < 50 && result.importance > 0.6) {
-        result.reformRisk = 'high';
-        result.warning = '民心未固，宜缓行';
-      } else {
-        result.reformRisk = 'normal';
-      }
-      result.reformToleranceMult = reformTolerance;
-      return result;
-    };
-  }
-
-  // ═══════════════════════════════════════════════════════════════════
   //  腐败三模式枚举
   // ═══════════════════════════════════════════════════════════════════
 
@@ -388,7 +358,6 @@
   }
 
   function init() {
-    _patchDecreeParserWithTolerance();
   }
 
   // ═══════════════════════════════════════════════════════════════════

@@ -2,7 +2,7 @@
 // smoke-conspiracy-unification.js — 阴谋拓扑统一战役（刀丁1-5）真源抽取·vm 实跑
 //   刀丁1 止血：六写者 origin/lastTurn 契约 · R-1 sc15 清理不误删他源 · R-2 feudal 不连坐叙事条目
 //   刀丁2 FeudalWarfare 拆离：feudal 数值 scheme 迁 GM._feudalSchemes（迁移幂等 + save mirror 往返）
-//   刀丁3 叙事→机械桥：ConspiracyEngine.seedFromNarrative（去重强化不重开 / kind 判定 / 回标 / prompt 去重 R-3）
+//   刀丁3 叙事→机械桥已删（2026-12-31）：不再照 plan 里的字眼把叙事阴谋立成机械案
 //   刀丁4 统一发动出口：五级选择器 + P-QAM 硬门 + apply-stages 同一 sink（抽公共函数两处调）
 //   刀丁5 同谋牵连羁押：_settle suppressed 族连坐（≤5 / 死者·玩家跳过 / flag OFF 旧行为等价）
 'use strict';
@@ -72,33 +72,7 @@ console.log('smoke-conspiracy-unification');
 assert(makeCE().ConspiracyEngine._resolutionOn() === true, 'A0 flag conspiracyResolutionEnabled 默认 ON');
 assert(makeCE({ conspiracyResolutionEnabled: false }).ConspiracyEngine._resolutionOn() === false, 'A0 flag 显式 false 关');
 
-// ═══ A1 · seedFromNarrative（刀丁3） ═══
-let ce = makeCE();
-ce.GM = { turn: 5, _activePlots: [], _conspiracies: [], chars: [char('权臣', { ambition: 80 }), char('崇祯', { isPlayer: true })] };
-let CE = ce.ConspiracyEngine;
-let sc = { schemer: '权臣', progress: '即将发动', plan: '贪墨库银', allies: '' };
-assert(CE.seedFromNarrative(sc, ce.GM) === null && !sc._seededPlotId, 'A1 非社稷词不播种');
-sc = { schemer: '权臣', progress: '酝酿中', plan: '密谋弑君', allies: '' };
-assert(CE.seedFromNarrative(sc, ce.GM) === null, 'A1 progress 非「即将发动」不播种');
-sc = { schemer: '权臣', progress: '即将发动', plan: '密谋弑君夺位', allies: '党羽甲、党羽乙' };
-let plot = CE.seedFromNarrative(sc, ce.GM);
-assert(plot && plot.kind === 'coup' && plot.momentum === 60 && plot.target === '崇祯', 'A1 社稷词开新 plot·kind=coup·momentum60·target=玩家');
-assert(sc._seededPlotId === plot.id && ce.GM._activePlots.length === 1, 'A1 回标 _seededPlotId·新增一条活跃 plot');
-let sc2 = { schemer: '权臣', progress: '即将发动', plan: '密谋弑君', allies: '' };
-let plot2 = CE.seedFromNarrative(sc2, ce.GM);
-assert(plot2 === plot && ce.GM._activePlots.length === 1, 'A1 去重·同主谋不重开');
-assert(plot.momentum === 60, 'A1 去重·同回合不重复强化');
-ce.GM.turn = 6;
-CE.seedFromNarrative(sc2, ce.GM);
-assert(plot.momentum === 70, 'A1 去重·跨回合强化 +10（封顶）');
-ce.GM.chars.push(char('大将', { ambition: 80, troops: 5000 }));
-assert(CE.seedFromNarrative({ schemer: '大将', progress: '即将发动', plan: '举兵清君侧', allies: '' }, ce.GM).kind === 'mutiny', 'A1 拥兵→mutiny');
-ce.GM.chars.push(char('魏公公', { ambition: 80, officialTitle: '司礼监掌印太监' }));
-assert(CE.seedFromNarrative({ schemer: '魏公公', progress: '即将发动', plan: '谋行废立', allies: '' }, ce.GM).kind === 'palace_coup', 'A1 内廷近侍→palace_coup');
-let ceOff = makeCE({ conspiracyResolutionEnabled: false });
-ceOff.GM = { turn: 5, _activePlots: [], _conspiracies: [], chars: [char('权臣', { ambition: 80 })] };
-let scOff = { schemer: '权臣', progress: '即将发动', plan: '弑君篡位', allies: '' };
-assert(ceOff.ConspiracyEngine.seedFromNarrative(scOff, ceOff.GM) === null && !scOff._seededPlotId && ceOff.GM._activePlots.length === 0, 'A1 flag OFF→seed no-op（零回归）');
+let ce, ceOff;
 
 // ═══ A2 · 五级选择器 + P-QAM 门（刀丁4） ═══
 // P-QAM 门拦：君威盛→未遂 suppressed·主谋下狱·未走 sink 得逞路·_fromEngine 标记
@@ -152,9 +126,8 @@ assert(sinkCall && sinkCall.ev.action === 'regicide' && sinkCall.ev.instigator =
   const test = extra => engine._resolveRipe(G, plotOf(Object.assign({}, original, extra)));
   engine._spawn(G, () => 0, 1);
   assert(G._activePlots.length === 1 && G._activePlots[0].targetId === seat.id, 'A2 自发谋逆绑定目标身份');
+  const seeded = Object.assign({}, G._activePlots[0], { kind: 'coup' });
   G._activePlots = [];
-  const seeded = engine.seedFromNarrative({ progress: '即将发动', schemer: lead.name, plan: '密谋弑君' }, G);
-  assert(seeded.targetId === seat.id, 'A2 叙事播种同步绑定目标身份');
   seat.id = G.playerCharacterId = 'new';
   assert(engine._resolveRipe(G, JSON.parse(JSON.stringify(seeded))).requiresResolution, 'A2 存读后同名异人不得承接旧案');
   G._successionEvent = { turn: 7, toId: seat.id, to: seat.name };
@@ -209,12 +182,12 @@ assert(ce.GM.chars.find(c => c.name === '政敌')._imprisoned, 'A2 plot→目标
 assert(!ce.GM.chars.find(c => c.name === '权臣')._imprisoned, 'A2 plot→主谋不下狱（得逞）');
 assert(ce.GM._conspiracies.some(c => c.action === 'plot_succeeded'), 'A2 plot→史录得逞');
 
-// 民变 modifier（plan 含义军）→ ClassMinxinBridge + 走民变案点名起事的口子（删旧 11-21：不再往民变表塞旧式三级一股）
+// 民变（案上写明 uprising）→ ClassMinxinBridge + 走民变案点名起事的口子（删旧 11-21：不再往民变表塞旧式三级一股）
 // 落州、据州自立、出奔的真跑在 smoke-revolt-legacy；这里只看谋叛这头把人、地方、由头交对了口子，结果照口子的回话记史录
 ce = makeCE();
 ce.TM.RevoltCases = { riseFromAI: (g, d) => { ce._calls.push({ fn: 'rise', d }); return { landed: true, region: '开封府' }; } };
 ce.GM = { turn: 10, minxin: { revolts: [] }, _activePlots: [], _conspiracies: [], chars: [char('渠帅', { location: '河南' })] };
-ce.ConspiracyEngine._resolveRipe(ce.GM, plotOf({ ringleader: '渠帅', kind: 'coup', _narrativePlan: '聚众揭竿·义军举事' }));
+ce.ConspiracyEngine._resolveRipe(ce.GM, plotOf({ ringleader: '渠帅', kind: 'coup', uprising: true, _narrativePlan: '聚众揭竿·义军举事' }));
 assert(ce._calls.some(c => c.fn === 'uprising'), 'A2 民变→ClassMinxinBridge.spawnUprisingCandidates');
 let riseCall = ce._calls.find(c => c.fn === 'rise');
 assert(riseCall && riseCall.d.by === 'conspiracy' && riseCall.d.leaderName === '渠帅' && riseCall.d.region === '河南', 'A2 民变→主谋走民变案点名起事（by conspiracy·首领渠帅·地方河南）');
@@ -224,9 +197,15 @@ assert(ce.GM._conspiracies.some(c => c.action === 'uprising' && c.outcome === 's
 ce = makeCE();
 ce.TM.RevoltCases = { riseFromAI: () => ({ otherPath: true, why: '首领另有去处', leaderKind: 'other' }) };
 ce.GM = { turn: 10, minxin: { revolts: [] }, _activePlots: [], _conspiracies: [], chars: [char('渠帅', { location: '河南' })] };
-ce.ConspiracyEngine._resolveRipe(ce.GM, plotOf({ ringleader: '渠帅', kind: 'coup', _narrativePlan: '聚众揭竿·义军举事' }));
+ce.ConspiracyEngine._resolveRipe(ce.GM, plotOf({ ringleader: '渠帅', kind: 'coup', uprising: true, _narrativePlan: '聚众揭竿·义军举事' }));
 assert(ce.GM.chars.find(c => c.name === '渠帅')._fled === true && ce.GM.minxin.revolts.length === 0, 'A2 民变→落不成→事泄出奔·不生民变');
 assert(ce.GM._conspiracies.some(c => c.action === 'uprising' && c.outcome === 'failed'), 'A2 民变→出奔记史录事败');
+
+// 谋划里写着聚众、义军，案上没写明 uprising：不照字眼当民变
+ce = makeCE();
+ce.GM = { turn: 10, huangquan: { index: 20 }, huangwei: { index: 20 }, minxin: { revolts: [] }, _activePlots: [], _conspiracies: [], chars: [char('渠帅', { location: '河南' }), char('政敌', {})] };
+ce.ConspiracyEngine._resolveRipe(ce.GM, plotOf({ ringleader: '渠帅', kind: 'plot', target: '政敌', _narrativePlan: '聚众揭竿·义军举事' }));
+assert(!ce._calls.some(c => c.fn === 'uprising') && ce.GM._conspiracies.some(c => c.action === 'plot_succeeded'), 'A2 没写明是民变的，照案上的 kind 走');
 
 // ═══ A3 · 同谋牵连羁押（刀丁5） ═══
 ce = makeCE();
@@ -325,10 +304,6 @@ assert(schemeF.progressPct === 55 && typeof schemeF.progress === 'string', 'F ap
 assert(schemeF.lastTurn === 12, 'F apply·advance 刷新 lastTurn');
 runSA({ schemeId: 's1', action: 'expose', reason: '败露' }, GMsa, () => {}, undefined, undefined, undefined);
 assert(schemeF.status === 'exposed' && schemeF.discovered === true, 'F apply·expose 设 status=exposed');
-
-// ═══ G · R-3 prompt 注入去重（滤 _seededPlotId） ═══
-const g3 = [{ schemer: 'a' }, { schemer: 'b', _seededPlotId: 'p1' }].filter(function (_s) { return !_s._seededPlotId; });
-assert(g3.length === 1 && g3[0].schemer === 'a', 'G R-3·过滤剔除已播种条目');
 
 console.log('\nsmoke-conspiracy-unification PASS · ' + A + ' assertions');
 process.exit(0);

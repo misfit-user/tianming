@@ -34,7 +34,6 @@ function load(file) {
 load('tm-engine-constants.js');
 load('tm-class-engine.js');
 load('tm-party-goals.js');
-load('tm-party-class-ecology.js');
 load('tm-social-political-signals.js');
 
 const SPS = sandbox.TM && sandbox.TM.SocialPoliticalSignals;
@@ -116,37 +115,26 @@ const root = {
 };
 sandbox.GM = root;
 
-const result = SPS.recordTurnResult(root, {
+const prose = {
   turnSummary: 'Emergency levy collection caused tenant unrest along the canal.',
-  shizhengji: 'Border wage arrears spread through the garrisons; Keju admission fraud angered Exam Scholars.',
+  shizhengji: 'Border wage arrears spread through the garrisons; Keju admission fraud angered Exam Scholars. 加派辽饷，欠饷哗变，科场舞弊，贪墨成风，民变四起，流民遍野，兼并侵占。',
   zhengwen: 'Local officials pressed arrears and new levy quotas while soldiers complained of unpaid wages.',
   shiluText: 'The Clean Exam Party demanded a review of exam admissions.'
-}, {
-  source: 'smoke-turn-result',
-  turn: 31
-});
+};
+const result = SPS.recordTurnResult(root, prose, { source: 'smoke-turn-result', turn: 31 });
 
-assert(result && result.recorded >= 3, 'turn-result adapter should record tax, military, and keju signals');
-assert(result.kinds.includes('turn-result-tax-pressure'), 'turn result should emit tax pressure');
-assert(result.kinds.includes('turn-result-military-arrears'), 'turn result should emit military arrears');
-assert(result.kinds.includes('turn-result-keju-pressure'), 'turn result should emit keju pressure');
-assert(result.kinds.includes('turn-result-class-evidence'), 'turnChanges class evidence should be mirrored into the ledger without direct deltas');
-assert(result.kinds.includes('turn-result-party-evidence'), 'turnChanges party evidence should be mirrored into the ledger without direct deltas');
+assert(result && result.recorded === 2, '只记真落了账的两笔：一个阶层、一个党派');
+assert(result.kinds.join() === 'turn-result-class-evidence,turn-result-party-evidence', '正文写满税饷科场贪腐民变的字眼，不多记一笔');
 
 let snap = SPS.snapshot(root, { limit: 10 });
-assert(snap.bySystem['turn-result'] >= 3, 'snapshot should aggregate turn-result source');
 assert(snap.pending === result.recorded, 'new turn-result signals should be pending before bridge apply');
-assert(snap.recent.some(s => s && s.kind === 'turn-result-class-evidence' && s.affectedClasses.some(c => c.name === 'Canal Tenants' && c.satisfactionDelta == null)), 'turnChanges class evidence should not double-apply numeric deltas');
+assert(snap.recent.some(s => s && s.kind === 'turn-result-class-evidence' && s.affectedClasses.some(c => c.name === 'Canal Tenants' && c.satisfactionDelta == null)), 'turnChanges class evidence should not add a second numeric impact');
 
-const beforeTenant = root.classes[0].satisfaction;
-const beforeSoldier = root.classes[1].satisfaction;
-const beforeScholar = root.classes[2].satisfaction;
+const before = JSON.stringify([root.classes.map(c => [c.satisfaction, c.influence, c.demands, c.unrestLevels]), root.parties.map(p => [p.influence, p.cohesion, p.currentAgenda, p.shortGoal || ''])]);
 const applied = SPS.applyPending(root, { turn: 31, source: 'smoke-turn-result-apply' });
 assert(applied.signals === result.recorded, 'turn-result signals should be consumable through the standard bridge');
-assert(root.classes[0].satisfaction < beforeTenant, 'tax pressure from turn result should lower matched tenant satisfaction');
-assert(root.classes[1].satisfaction < beforeSoldier, 'military arrears from turn result should lower matched soldier satisfaction');
-assert(root.classes[2].satisfaction < beforeScholar, 'keju pressure from turn result should lower matched scholar satisfaction');
-assert(root.partyClassRelations && Object.keys(root.partyClassRelations.edges || {}).length > 0, 'turn-result signals should also feed dynamic party/class relations');
+assert(JSON.stringify([root.classes.map(c => [c.satisfaction, c.influence, c.demands, c.unrestLevels]), root.parties.map(p => [p.influence, p.cohesion, p.currentAgenda, p.shortGoal || ''])]) === before, '阶层满意、影响、诉求，党派影响、凝聚、议程，一样不动');
+assert(Object.values((root.partyClassRelations || {}).edges || {}).every(e => !e.history.length && e.evidence.every(x => x.source === 'party-socialBase')), '阶层和党派的线只照剧本写的社会基础牵，不凭正文的字眼');
 
 const duplicate = SPS.recordTurnResult(root, {
   turnSummary: 'Emergency levy collection caused tenant unrest along the canal.',

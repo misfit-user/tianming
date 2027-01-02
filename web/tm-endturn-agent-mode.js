@@ -149,26 +149,14 @@
   // pipeline 的 post-ai-edict 只按标记幂等跳过，避免自检之后再出现未审计写入。
   function _applyAgentDeterministicInputs(ctx, gm) {
     ctx = ctx || {}; ctx.input = ctx.input || {}; ctx.results = ctx.results || {};
-    var out = { edictActions: 0, keywordActions: 0, tyrantActivities: 0 };
+    var out = { edictActions: 0, tyrantActivities: 0 };
     var ea = ctx.input.edictActions;
-    var hasEA = !!(ea && ((ea.appointments && ea.appointments.length) || (ea.dismissals && ea.dismissals.length) || (ea.deaths && ea.deaths.length) || (ea.armyBuilds && ea.armyBuilds.length) || (ea.rewards && ea.rewards.length) || (ea.payArrears && ea.payArrears.length)));
+    var hasEA = !!(ea && ea.appointments && ea.appointments.length);
     if (hasEA) {
       if (typeof root.applyEdictActions !== 'function') throw new Error('applyEdictActions 未加载');
       root.applyEdictActions(ea); out.edictActions = 1;
     }
     ctx.input._agentEdictActionsApplied = true;
-
-    var edicts = ctx.input.edicts || [];
-    function applyScanned(scanName, applyName) {
-      var scan = root[scanName], apply = root[applyName];
-      if (typeof scan !== 'function' || typeof apply !== 'function' || !edicts.length) return;
-      var actions = scan(edicts) || [];
-      for (var i = 0; i < actions.length; i++) { apply(actions[i]); out.keywordActions++; }
-    }
-    applyScanned('_kjG2ScanCtxInputEdictsForEnke', '_kjG2OnEnkeApprovedViaEdict');
-    applyScanned('_kjG3ScanCtxInputEdictsForWuju', '_kjG3OnWujuApprovedViaEdict');
-    applyScanned('_kjG5ScanCtxInputEdictsForTongzi', '_kjG5OnTongziApprovedViaEdict');
-    ctx.input._agentEdictKeywordActionsApplied = true;
 
     var ta = ctx.input.tyrantActivities || (gm && gm._turnTyrantActivities) || [];
     if (ta.length) {
@@ -541,7 +529,7 @@
       var wh = gm && gm.wenduiHistory;
       if (wh && typeof wh === 'object') {
         var dlg = [];
-        Object.keys(wh).forEach(function (nm) { var arr = wh[nm]; if (Array.isArray(arr)) (typeof _tmFilterWenduiEntries === 'function' ? _tmFilterWenduiEntries(arr, gm) : arr).filter(function (e) { return e && _isThisTurn(e.turn); }).slice(-4).forEach(function (e) { dlg.push('   · 与' + nm + ':' + (e.role === 'player' || e.role === 'user' ? '君曰「' : (nm + '曰「')) + _brief(e.content || e.text || '', 70) + '」'); }); });
+        Object.keys(wh).forEach(function (nm) { var arr = wh[nm]; if (Array.isArray(arr)) arr.filter(function (e) { return e && _isThisTurn(e.turn); }).slice(-4).forEach(function (e) { dlg.push('   · 与' + nm + ':' + (e.role === 'player' || e.role === 'user' ? '君曰「' : (nm + '曰「')) + _brief(e.content || e.text || '', 70) + '」'); }); });
         if (dlg.length) { L.push('▸ 人物问对(君上召对):'); dlg.slice(0, 10).forEach(function (d) { L.push(d); }); }
       }
     } catch (e) {}
@@ -944,11 +932,6 @@
         return fail('引擎基线(engine-first)失败·已回滚:' + (engErr && engErr.message), { rolledBack: true });
       }
     }
-    // 玩家移动令确定性兜底(跨模式复用 LLM 同一 reconcile)·治"人事调动诏书人物原地不动"顽疾:
-    //   prep 已 extractEdictMovements → GM._turnMoveCommands(确定性捕获"令X赴/移动到Y"·含 instant 标);
-    //   agent 模式不走 applier(不调此 reconcile)→ 这里显式调一次·应用玩家移动令(即时令当回合即抵·否则补启行程)·不靠 agent 自觉调 move_character。
-    try { if (typeof root._reconcilePlayerMovements === 'function') root._reconcilePlayerMovements(gm); } catch (_mvE) { try { console.warn('[agent-mode] 玩家移动对账失败(不阻断)', _mvE); } catch (_) {} }
-
     _show('⟨执政⟩察看局面…', 47);                       // 加载层:agent-perceive 拍
     var maxRounds = (P.conf && P.conf.agentModeMaxRounds) || 12;  // D1:上调容纳深度门逼出的多轮深推
     var perRoundCap = 6;

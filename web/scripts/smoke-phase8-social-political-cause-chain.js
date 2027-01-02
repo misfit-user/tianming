@@ -147,22 +147,15 @@ function load(file) {
 load('tm-engine-constants.js');
 load('tm-class-engine.js');
 load('tm-party-goals.js');
-load('tm-party-class-ecology.js');
 load('tm-social-political-signals.js');
 
 const SPS = sandbox.TM && sandbox.TM.SocialPoliticalSignals;
 assert(SPS && typeof SPS.recordTurnResult === 'function', 'SocialPoliticalSignals.recordTurnResult should exist');
 assert(typeof SPS.getRecentCauses === 'function', 'SocialPoliticalSignals.getRecentCauses should exist');
 
-const turnOut = SPS.recordTurnResult(sandbox.GM, {
-  turnSummary: 'Emergency levy collection caused tenant unrest along the canal.',
-  shizhengji: 'The Relief League demanded a review of emergency levy quotas.',
-  zhengwen: 'Local officials pressed arrears and new levy quotas.'
-}, {
-  source: 'smoke-cause-chain-turn',
-  turn: 32
-});
-assert(turnOut.recorded >= 1, 'turn-result should record at least one signal for cause-chain UI');
+sandbox.GM.turnChanges = { classes: [{ name: 'Canal Tenants', changes: [{ field: 'satisfaction', oldValue: 52, newValue: 47, reason: 'Emergency levy tightened' }] }] };
+const turnOut = SPS.recordTurnResult(sandbox.GM, { turnSummary: 'Emergency levy collection caused tenant unrest along the canal.' }, { source: 'smoke-cause-chain-turn', turn: 32 });
+assert(turnOut.recorded === 1, '这一回合真动了账的阶层记一笔来由；正文写了什么不算');
 
 SPS.record(sandbox.GM, {
   sourceSystem: 'player-action',
@@ -178,7 +171,7 @@ SPS.record(sandbox.GM, {
 SPS.applyPending(sandbox.GM, { turn: 32, source: 'smoke-cause-chain-apply' });
 
 const classCauses = SPS.getRecentCauses(sandbox.GM, 'class', 'Canal Tenants', { limit: 6 });
-assert(classCauses.some(c => c.sourceLabel === '本回合推演' && /turn-result-tax-pressure/.test(c.kind || '')), 'class causes should include labeled turn-result pressure');
+assert(classCauses.some(c => c.sourceLabel === '本回合推演' && /turn-result-class-evidence/.test(c.kind || '')), 'class causes should include the change this turn really booked');
 assert(classCauses.some(c => c.sourceLabel === '玩家操作' && /memorial/i.test(c.kind || '')), 'class causes should include labeled player action');
 assert(classCauses.some(c => /满意/.test(c.summary || '') && /诉求/.test(c.summary || '')), 'class cause summary should expose numeric and demand impact');
 
@@ -200,7 +193,7 @@ assert(/紧急征派复核/.test(detailHtml), 'class detail should show localize
 assert(/满意/.test(detailHtml), 'class signal-cause summary should expose class impact');
 assert(!/data-relation-command=/.test(detailHtml), 'right rail detail should not expose direct relation intervention commands');
 let visibleDetail = detailHtml.replace(/\sdata-[a-z0-9-]+="[^"]*"/gi, '');
-assert(!/turn-result-tax-pressure|player-action|Emergency levy/.test(visibleDetail), 'class detail should not leak raw visible English signal text');
+assert(!/turn-result-class-evidence|player-action|Emergency levy/.test(visibleDetail), 'class detail should not leak raw visible English signal text');
 
 bridge._state.rightOutlineTab = 'parties';
 html = bridge.rightrail.renderers.ol();

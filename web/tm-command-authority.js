@@ -171,39 +171,6 @@
       return r;
     } catch(e) { return {ok:false,reason:'军令交接未成，须复核原报'}; }
   }
-  function matchedArmies(text) {
-    // A generic alias embedded in a more specific unit name must not order the
-    // other wing as well. Explicit mentions elsewhere in the sentence survive.
-    var matches = [];
-    (game().armies || []).filter(enabled).forEach(function(a) { [a.name].concat(a.commandChain.aliases || []).forEach(function(n) {
-      if (!n || String(n).length < 2) return;
-      var start = text.indexOf(n);
-      while (start >= 0) { matches.push({army:a,start:start,end:start+n.length}); start = text.indexOf(n,start+1); }
-    }); });
-    return (game().armies || []).filter(function(a) {
-      return enabled(a) && matches.some(function(m) { return m.army === a && !matches.some(function(other) { return other.start <= m.start && other.end >= m.end && other.end-other.start > m.end-m.start; }); });
-    });
-  }
-  function clauses(text) { return String(text || '').split(/[。；;\n]/).filter(function(t) { return /调|出营|出兵|拔营|移防|统领|节制|易将|换帅|军籍|交兵/.test(t) && !/暂不|不得|不许|勿|毋|切莫|缓调|停止|不调|不必/.test(t) && !/可否|是否|何以|如何|[？?]/.test(t); }); }
-  function observeEdict(text) {
-    var seen = {}, out = [];
-    clauses(text).forEach(function(t) { matchedArmies(t).forEach(function(a) {
-      if (seen[a.id || a.name]) return;
-      var wanted = {}, destination = t.match(/(?:调往|开赴|移驻|赴)\s*([^，。；;\s]{1,24})/);
-      if (destination) wanted.destination = destination[1];
-      // These are roster-anchored explicit words of transfer, not the ordinary
-      // appointment of a field commander. Unclear intentions stay pending.
-      if (/交兵|交出军令|交付军籍|交出军籍|接收军籍|接管军籍|交接兵权|收回兵权/.test(t)) {
-        var recipients = (game().chars || []).filter(live).filter(function(ch) {
-          if (!ch.name) return false;
-          return ['交予','交给','交由','付与','交兵予','交兵给','军籍交予','军籍交给'].some(function(pre) { return t.indexOf(pre+ch.name)>=0; }) || ['接掌','接管','接收'].some(function(post) { return t.indexOf(ch.name+post)>=0; });
-        });
-        if (recipients.length === 1) wanted.commandHandoverTo=recipients[0].name;
-      }
-      out.push(request(a,wanted,{text:t.trim()})); seen[a.id || a.name] = true;
-    }); });
-    return out;
-  }
   function describe(a) {
     if (!enabled(a)) return '';
     var cs = holders(a), s = cs.length ? '传令掌兵：' + cs.map(function(c) { return c.name + (c.title ? '（' + c.title + '）' : ''); }).join('、') : '掌兵者失联，须重定承命之人';
@@ -211,14 +178,6 @@
     if (o) s += '\n' + (LABELS[o.status] || '') + '：' + issueText(o) + (o.report ? '\n' + o.report : '');
     if (a.commandChain.note) s += '\n' + a.commandChain.note;
     return s;
-  }
-  function pipeline(text) {
-    return matchedArmies(String(text || '')).map(function(a) {
-      var officers=holders(a),cs=officers.map(function(c) { return person(c.id); }).filter(Boolean);
-      function mean(field) { var values=cs.map(function(c) { return c[field]; }).filter(function(v) { return typeof v === 'number' && isFinite(v); }); return values.length ? values.reduce(function(n,v) { return n+v; },0)/values.length : null; }
-      var who=officers.map(function(c) { return c.name; }).join('、');
-      return {name:a.name + '接令',officer:who,note:describe(a),ability:mean('military'),loyalty:mean('loyalty'),authoritySummary:a.name+'接令（'+(who?'由'+who+'传令，须核军中回报':'承命者待查，尚不能径行调动')+'）'};
-    });
   }
   function prompt() {
     var as = (game().armies || []).filter(enabled);
@@ -233,5 +192,5 @@
     lines.push('旧掌兵者与现主将均已死、俘而无人承命时，可另任到营军官接管：其须实际持有调兵职权、抵达驻地，至少下一回合由本势力领袖与该军官共同回报（commandReceipt.reconstitution:true），并列 commandHandoverTo。未到营、只下任命、无人验交时仍候复。');
     return lines.join('\n');
   }
-  TM.CommandAuthority = {enabled:enabled,holders:holders,basis:basis,request:request,prepare:prepare,commit:commit,withoutCommand:withoutCommand,prepareMarch:prepareMarch,requestMarch:requestMarch,applyNpcOrder:applyNpcOrder,observeEdict:observeEdict,pipeline:pipeline,describe:describe,getPrompt:prompt};
+  TM.CommandAuthority = {enabled:enabled,holders:holders,basis:basis,request:request,prepare:prepare,commit:commit,withoutCommand:withoutCommand,prepareMarch:prepareMarch,requestMarch:requestMarch,applyNpcOrder:applyNpcOrder,describe:describe,getPrompt:prompt};
 })(typeof window !== 'undefined' ? window : globalThis);

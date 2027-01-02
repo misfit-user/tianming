@@ -84,13 +84,13 @@ test('当局模板改名、缺期限用十二个月；写明 0 才不限期，�
   assert.equal(a.expiryTurn,41);
   assert.equal(W.hasTruce('甲国','乙国'),true);
   T.breakTreaty(a,'乙国'); config(c,0);
-  const route=c.TM.Endturn.AI.apply.routeFactionEventWar;
-  assert.equal(route({actor:'甲国',target:'乙国',action:'停战',result:'双方签署停战协定',diplomaticOutcome:{kind:'truce',state:'effective'}}),true);
+  const apply=c.TM.Endturn.AI.apply;
+  assert.equal(apply.routeFactionEventPact({actor:'甲国',target:'乙国',action:'停战',result:'双方签署停战协定',diplomaticOutcome:{kind:'truce',state:'effective'}}),true);
   const save=JSON.stringify(c.GM);
   c.GM=JSON.parse(save); W.deserialize(c.GM._warTruces,c.GM);
   assert.equal(W.truceUntil('甲国','乙国'),-1);
   assert.equal(CB.declareWar('甲国','乙国').success,false);
-  assert.equal(route({actor:'甲国',target:'乙国',action:'撕毁停战协定并宣战'}),true);
+  assert.equal(apply.landFactionWarDeclare({attacker:'甲国',defender:'乙国',breach:'撕毁停战协定'}),true);
   assert.equal(W.hasTruce('甲国','乙国'),false);
   assert.equal(c.GM.activeWars.length,1);
   assert.equal(c.GM.treaties[1].brokenBy,'甲国');

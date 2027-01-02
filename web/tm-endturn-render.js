@@ -568,24 +568,6 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
   playerInner = _unescNarr(playerInner);
   turnSummary = _unescNarr(turnSummary);
   szjSummary = _unescNarr(szjSummary);
-  // 1.4 措施4: 死亡角色二次过滤——标记叙事中已死角色的主动行为
-  if (GM.chars && zhengwen && !(typeof TM !== 'undefined' && TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled())) { // 裁判开着：史官的话照原样，不替他加注
-    var _deadNames = GM.chars.filter(function(c) { return c.alive === false && c.dead; }).map(function(c) { return c.name; });
-    _deadNames.forEach(function(dn) {
-      if (dn.length < 2) return;
-      // 匹配"死者+主动动词"模式并加注
-      var _activePattern = new RegExp('(' + dn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')(说|曰|奏|上书|进言|率军|带领|发兵|下令|命令|宣布)', 'g');
-      zhengwen = zhengwen.replace(_activePattern, '[$1(已故)]$2');
-    });
-    // 对后人戏说同样过滤
-    if (hourenXishuo) {
-      _deadNames.forEach(function(dn) {
-        if (dn.length < 2) return;
-        var _ap = new RegExp('(' + dn.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')(说|曰|奏|上书|进言|率军|带领|发兵|下令|命令|宣布)', 'g');
-        hourenXishuo = hourenXishuo.replace(_ap, '[$1(已故)]$2');
-      });
-    }
-  }
   // 动态更新年号
   (function(){
     // 年号系统始终启用
@@ -620,26 +602,15 @@ function _endTurn_finalizeRecords(shizhengji, zhengwen, playerStatus, playerInne
     var _firstSentence = shizhengji.split(/[。！\n]/)[0];
     _summaryText = _firstSentence || '';
   }
-  // 群臣动向→风闻录事（每条 NPC 事件写入 GM._fengwenRecord）
-  // ※ 奏疏类(奏/谏/弹劾/上书/疏/表)走正常奏疏系统·不入风闻
-  // ※ 只收录 4 类：密札(密谋)/耳报(私交)/军情(军事动向)/风议(舆论)
+  // 群臣动向→风闻录事：每条 NPC 公开的行事照录，都记作风议。不从事件的字眼里分密札、耳报、军情；写明了哪一类的（npc_interactions）回写时另录
   try {
     if (GM.evtLog) {
       var _npcEvtsFw = GM.evtLog.filter(function(e) { return e.type === 'NPC自主' && e.turn === GM.turn - 1; });
       if (_npcEvtsFw.length > 0) {
         if (!GM._fengwenRecord) GM._fengwenRecord = [];
         _npcEvtsFw.forEach(function(e) {
-          var _t = e.text || '';
-          // 奏疏类完全跳过（已由奏疏系统处理）
-          if (/奏|谏|弹劾|上书|疏|表奏|上表|题奏|参劾/.test(_t)) return;
-          var _type = null;
-          if (/密|暗|谋|阴|贿|收买|拉拢|勾结|串/.test(_t)) _type = '密札';
-          else if (/结交|拜|宴|盟|联姻|访|攀交|门生|座师/.test(_t)) _type = '耳报';
-          else if (/军|兵|战|攻|守|练|征|讨|调兵|点卯|调遣/.test(_t)) _type = '军情';
-          else if (/私议|流言|传|说|闲谈|窃语/.test(_t)) _type = '风议';
-          if (!_type) return; // 不分类·不收录
           GM._fengwenRecord.push({
-            type: _type, text: _t,
+            type: '风议', text: e.text || '',
             credibility: 0.75, turn: GM.turn - 1, source: 'npc_action'
           });
         });

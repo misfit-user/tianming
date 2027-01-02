@@ -14,7 +14,7 @@ const PROMPT = fs.readFileSync(path.join(ROOT, 'tm-endturn-prompt.js'), 'utf8');
 
 // ── 抽真片段实跑 ──
 const a = PROMPT.indexOf('// 驱动目标——该 NPC 当前所求');
-const b = PROMPT.indexOf('var sorted = _cleanMem.slice().sort', a);
+const b = PROMPT.indexOf('var sorted = (c._memory || []).slice().sort', a);
 ok(a >= 0 && b > a, '能定位 goal 片段');
 const snippet = PROMPT.slice(a, b).trimEnd();
 

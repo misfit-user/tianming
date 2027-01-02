@@ -114,72 +114,6 @@
         additions: additions, path: fullPath, postOnly: postOnly, reform: r, summary: (postOnly ? parent.name + '增设' + r.position : (r.newDept ? r.dept + '下增设' : '增设') + targetName) };
     } catch (error) { return refusal(error.message || '官制创建校验失败'); }
   }
-  // 只识别明确的设署/设职句式；职责中的“税/水利/监察”不应盖过主动作。
-  function fromEdict(text, tree) {
-    text = String(text || '');
-    if (text.length > 40000) return null;
-    var verb = '(?:设立|增设|新设|增置|创设|添设|建立|设置|新增|设|立|置)';
-    var dept = '([^，。、；;\\s「」《》“”]{1,30}?(?:司|部|院|监|处|局|署|府|所|馆|台|寺|卫|厂|科))';
-    var role = '([^，。、；;\\s「」《》“”0-9一二两三四五六七八九十百千]{1,30}?(?:郎中|主事|尚书|侍郎|御史|少卿|员外郎|官|郎|卿|吏|丞|使|书|尉|监))';
-    var quantity = '(?:\\s*([0-9零〇一二两三四五六七八九十百千]+)\\s*(?:人|员|名))?';
-    var suffix = '(?=[，。；;、\\s「」《》“”]|$)';
-    function re(pattern) { return new RegExp(pattern); }
-    function escape(value) { return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
-    function numeral(value) {
-      if (!value) return 1;
-      if (/^\d+$/.test(value)) return Number(value);
-      var total = 0, current = 0, digits = '零一二三四五六七八九';
-      for (var i = 0; i < value.length; i++) {
-        var ch = value[i], n = ch === '两' ? 2 : ch === '〇' ? 0 : digits.indexOf(ch);
-        if (n >= 0) current = n;
-        else { var unit = { 十: 10, 百: 100, 千: 1000 }[ch]; if (!unit) return NaN; total += (current || 1) * unit; current = 0; }
-      }
-      return total + current;
-    }
-    var clean = text.replace(/^\s*(?:诏令|诏书|诏曰|圣旨|诏)\s*[:：]?\s*/, '').replace(/^\s*(?:今|兹|特|决定)\s*/, '');
-    if (re('^(?:暂不|不得|不要|勿|暂缓|拟议|考虑|研究|讨论).{0,12}' + verb).test(clean)) return { blocked: true, changes: [], reason: '尚未决定设立或明确要求暂缓，未执行创建' };
-    var clauses = clean.split(/[。；;\n]/), changes = [], currentDept = null, primary = false;
-    var existing;
-    try { existing = Array.isArray(tree) ? list(tree).sort(function (a, b) { return b.node.name.length - a.node.name.length; }) : []; } catch (_) { existing = []; }
-    clauses.forEach(function (clause, clauseIndex) {
-      clause = clause.trim(); if (!clause) return;
-      var pieces = clause.split(/[，,]/), r = null;
-      var rankMatch = clause.match(/(?:正|从)?[一二三四五六七八九]品/), rankValue = rankMatch ? rankMatch[0] : '';
-      var main = pieces[0].trim(), m;
-      for (var i = 0; i < existing.length && !r; i++) {
-        var parent = existing[i], prefix = '^(?:在|于)?' + escape(parent.node.name) + '(?:之下|之内|下|内)?\\s*' + verb + '\\s*[「《“]?';
-        m = re(prefix + dept + '[」》”]?' + suffix).exec(main);
-        if (m) r = { action: 'reform', reformDetail: '增设', dept: parent.node.name, newDept: m[1], reason: clause };
-        else {
-          m = re(prefix + '(?:官职)?' + role + '[」》”]?' + quantity + suffix).exec(main);
-          if (m) r = { action: 'reform', reformDetail: '增设', dept: parent.node.name, position: m[1], establishedCount: numeral(m[2]), newRank: rankValue, reason: clause };
-        }
-      }
-      if (!r) {
-        m = re('^' + verb + '\\s*[「《“]?' + dept + '[」》”]?' + suffix).exec(main);
-        if (m) r = { action: 'reform', reformDetail: '增设', dept: m[1], newRank: rankValue, reason: clause };
-      }
-      if (r) {
-        changes.push(r); currentDept = r.position ? null : r; if (clauseIndex === 0) primary = true;
-        // 同一诏书的后句可引用前句刚设立的衙门；这里只增补解析上下文，不提前写树。
-        if (!r.position && !existing.some(function (entry) { return entry.node.name === (r.newDept || r.dept); })) {
-          existing.push({ node: { name: r.newDept || r.dept } });
-          existing.sort(function (a, b) { return b.node.name.length - a.node.name.length; });
-        }
-      }
-      if (currentDept) {
-        pieces.slice(r ? 1 : 0).forEach(function (piece, pieceIndex) {
-          var post = re('^\\s*(?:下)?' + verb + '\\s*' + role + quantity + suffix).exec(piece);
-          if (!post) return;
-          if (!currentDept.positions) currentDept.positions = [];
-          var nextPiece = pieces[pieceIndex + (r ? 2 : 1)] || '';
-          var postRank = (piece + '，' + nextPiece).match(/(?:正|从)?[一二三四五六七八九]品/);
-          currentDept.positions.push({ name: post[1], rank: postRank ? postRank[0] : '', count: numeral(post[2]) });
-        });
-      }
-    });
-    return primary && changes.length ? { changes: changes, blocked: false } : null;
-  }
   function preflight(tree, changes) {
     try {
       if (!Array.isArray(changes) || !changes.length || changes.length > 100) return refusal('官制创建案数量无效');
@@ -192,7 +126,7 @@
       return { ok: true };
     } catch (error) { return refusal(error.message || '官制预检失败'); }
   }
-  var api = { isCreation: isCreation, normalize: normalize, prepare: prepare, preflight: preflight, fromEdict: fromEdict, rank: rank };
+  var api = { isCreation: isCreation, normalize: normalize, prepare: prepare, preflight: preflight, rank: rank };
   root.TM = root.TM || {};
   root.TM.OfficeCreation = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

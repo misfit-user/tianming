@@ -63,320 +63,6 @@
 //  §12 新党派系统 → tm-tinyi-v3-parties.js（载于本文件之后）·保序切割·全局函数跨文件解析
 // ═══════════════════════════════════════════════════════════════════════
 // ═══════════════════════════════════════════════════════════════════════
-//  §0.996·Slice 4.5·玩家发言 paradigm·_ty3_onPlayerSpeak + 8 phase handler (v2.9 §5.1)
-// ═══════════════════════════════════════════════════════════════════════
-// 替换 v3 浮按钮 (SLICE_4_5_DELETE)·改底部 input + 按 currentPhase 分发到 8 handler
-// + 13 keyword regex + 11 intent map + 6+4 priority 抢答 (复用常朝)
-
-// ─── §5.1.4·13 keyword regex (常朝 5 + 廷议 8) ───
-function _ty3_parseDetailKeyword(text) {
-  if (!text) return null;
-  var t = String(text).replace(/[。·，。，！？\s]/g, '');
-  // 常朝继承 5
-  if (/^准奏$|^准$|^可$|准了|可办|从之|奏可/.test(t))   return 'approve';
-  if (/^驳$|^驳奏$|不准|不可|否|不行|不允/.test(t))     return 'reject';
-  if (/留中|从长计议|容朕|缓议|且听/.test(t))           return 'hold';
-  if (/下廷议|集议|付廷议/.test(t))                     return 'escalate';
-  if (/部议|发部|交部/.test(t))                         return 'toPart';
-  // 廷议特化 8
-  if (/敕停|且止|休再争|止争/.test(t))                  return 'haltConfront';
-  if (/钦点|朕意定/.test(t))                            return 'imperialPick';
-  if (/仗下|廷杖|杖之/.test(t))                         return 'flogging';
-  if (/削籍|革其官|革其籍/.test(t))                     return 'strip';
-  if (/摘除|退殿|出殿/.test(t))                         return 'dismiss';
-  if (/转(户|兵|礼|工|吏|刑)部/.test(t))                return 'toPartSpecific';
-  if (/更议|重议|再议之/.test(t))                       return 'reopen';
-  if (/革职|罢职|罢其官/.test(t))                       return 'revoke';
-  return null;
-}
-
-// ─── §5.1.5·11 intent map (常朝 8 + 廷议 3) ───
-function _ty3_parseDetailIntent(text) {
-  if (!text) return 'neutral';
-  var t = String(text).replace(/[。·，。，！？\s]/g, '');
-  // 常朝 8
-  if (/严办|严惩|严办|斩|诛/.test(t))                    return 'punish';
-  if (/[!！]{2,}/.test(t) || /必须|即办|速行|不容/.test(t)) return 'aggressive';
-  if (/民苦|忧|痛|哀|怜|惜民|百姓苦/.test(t))           return 'sympathetic';
-  if (/善|嘉许|勤勉|可嘉|有功|忠勇|赏之/.test(t))       return 'praise';
-  if (/恐有|未必|疑|或非|姑妄|存疑|不可不察/.test(t))   return 'doubt';
-  if (/两全|折中|分发|分批|可缓|商榷|或可/.test(t))     return 'mediate';
-  if (/何如|如何|可乎|几何|详言|细言|奈何/.test(t))     return 'inquire';
-  if (/让.*起对|让.*党首言之|卿且退下|另有要事/.test(t)) return 'v3-legacy';
-  // 廷议特化 3
-  if (/朕亲断|且止|二位且止|朕意已决/.test(t))          return 'arbitrate';
-  if (/退下|入殿|召|起对|休奏/.test(t))                 return 'dispatch';
-  if (/鸣鞭|退朝|跪安|殿仪/.test(t))                    return 'ceremonial';
-  return 'neutral';
-}
-
-// ─── §5.1.6·抢答队列·6 priority + 4 廷议加成 ───
-function _ty3_pickPlayerSpeakRespondents(playerText, intent) {
-  if (typeof CY === 'undefined' || !CY._ty3 || !Array.isArray(CY._ty3.attendees)) return [];
-  var attendees = CY._ty3.attendees.slice();
-  var picked = [];
-  var seen = {};
-  function add(name, priority, reason) {
-    if (!name || seen[name]) return;
-    seen[name] = true;
-    picked.push({ name: name, priority: priority, reason: reason });
-  }
-  // 0·代词识别·refsLastSpeaker
-  if (/你说|讲来|续言|说说|继续/.test(playerText) && CY._ty3._lastSpeaker) {
-    add(CY._ty3._lastSpeaker, 0, '代词');
-  }
-  // 1·点名识别
-  attendees.forEach(function(n) { if (playerText.indexOf(n) >= 0) add(n, 1, '点名'); });
-  // 2·intent 特殊抢答
-  if (intent === 'punish') {
-    // 被批者·从 picked (priority 1) 已含·加言官响应
-    attendees.forEach(function(n) {
-      var ch = (typeof findCharByName === 'function') ? findCharByName(n) : null;
-      if (ch && ch.class === 'kdao') add(n, 2, '言官·punish 响应');
-    });
-  }
-  if (intent === 'mediate' || intent === 'doubt') {
-    // 首辅出来调和
-    attendees.forEach(function(n) {
-      var ch = (typeof findCharByName === 'function') ? findCharByName(n) : null;
-      if (ch && ch.officialTitle && /首辅/.test(ch.officialTitle)) add(n, 2, '首辅·调和');
-    });
-  }
-  // 3·主奏者
-  if (CY._ty3.proposer) add(CY._ty3.proposer, 3, '主奏者');
-  // 6·confront 链中·助 X·force-rebut / force-soften
-  var chain = CY._ty3._confrontChain;
-  if (chain && chain.active) {
-    var assist = CY._ty3._confrontAssist;
-    if (assist) {
-      add(assist.helper, 6, 'confront-助');
-      add(assist.opponent, 6, 'confront-对');
-    } else {
-      add(chain.A, 6, 'confront-A');
-      add(chain.B, 6, 'confront-B');
-    }
-  }
-  // 7·arbitrate intent·confront 链立即结束·跳 phase 5
-  if (intent === 'arbitrate' && chain && chain.active && typeof _ty3_endConfrontChain === 'function') {
-    _ty3_endConfrontChain('imperial-arbitrate');
-  }
-  // 8·dispatch intent·召集 / 摘除
-  if (intent === 'dispatch') {
-    // pattern·"召 X 入殿" → attendees += X·"X 退下" → attendees -= X
-    var summonMatch = playerText.match(/召\s*([一-龥]{2,4})\s*入殿/);
-    if (summonMatch) {
-      var sumName = summonMatch[1];
-      if (CY._ty3.attendees.indexOf(sumName) < 0) CY._ty3.attendees.push(sumName);
-      add(sumName, 8, 'dispatch-召');
-    }
-    var dismissMatch = playerText.match(/([一-龥]{2,4})\s*退下/);
-    if (dismissMatch) {
-      var dimName = dismissMatch[1];
-      var idx = CY._ty3.attendees.indexOf(dimName);
-      if (idx >= 0) CY._ty3.attendees.splice(idx, 1);
-      // favor-3
-      var ch = (typeof findCharByName === 'function') ? findCharByName(dimName) : null;
-      if (ch) ch.favor = Math.max(-100, (ch.favor || 0) - 3);
-    }
-  }
-  // 9·mentee 抢答·punish X·v2.9 §5.1.6 #9·lazy guard mentor index
-  if (intent === 'punish' && typeof GM !== 'undefined' && GM._mentorIndex) {
-    attendees.forEach(function(n) {
-      if (playerText.indexOf(n) < 0) return;
-      var mentees = GM._mentorIndex.mentor && GM._mentorIndex.mentor[n];
-      if (!Array.isArray(mentees)) return;
-      mentees.forEach(function(m) {
-        if (!attendees.includes(m)) return;
-        var mch = (typeof findCharByName === 'function') ? findCharByName(m) : null;
-        if (!mch) return;
-        var d = (typeof _ty3_getDims === 'function') ? _ty3_getDims(mch) : (mch.aggregateDims || {});
-        // honor>=0.5 护师 (force rebut)·<0.5 背师 (force second)
-        var honor = (d.honor != null) ? d.honor : 0.5;
-        add(m, 9, honor >= 0.5 ? 'mentee-护师' : 'mentee-背师');
-      });
-    });
-  }
-  // 4·debate / selfReact 已有立场者
-  Object.keys(CY._ty2 && CY._ty2.stances || {}).forEach(function(n) {
-    var s = CY._ty2.stances[n];
-    if (s && s.current && s.current !== 'neutral') add(n, 4, 'debate-立场');
-  });
-  // 5·闲人兜底·首辅 + 言官头领
-  attendees.forEach(function(n) {
-    var ch = (typeof findCharByName === 'function') ? findCharByName(n) : null;
-    if (ch && ch.officialTitle && /首辅/.test(ch.officialTitle)) add(n, 5, '首辅·兜底');
-    if (ch && ch.class === 'kdao') add(n, 5, '言官·兜底');
-  });
-  // 限 5 NPC 并发抢答 (v2.3 LLM cost cap·DoD #10)
-  picked.sort(function(a, b) { return a.priority - b.priority; });
-  return picked.slice(0, 5);
-}
-
-// ─── §5.1.3·_ty3_onPlayerSpeak 主入口·按 phase 分发 ───
-async function _ty3_onPlayerSpeak(text) {
-  if (!text || !text.trim()) return;
-  var trimmed = text.trim();
-  if (typeof addCYBubble === 'function') addCYBubble('皇帝', trimmed, false);
-
-  if (CY._ty3 && CY._ty3.done) {
-    if (typeof addCYBubble === 'function') addCYBubble('内侍', '（朝会已散·陛下回乾清宫。）', true);
-    return;
-  }
-
-  var keyword = _ty3_parseDetailKeyword(trimmed);
-  var intent = _ty3_parseDetailIntent(trimmed);
-
-  // 按 currentPhase 分发 8 handler (v2.6 Slice 4.5)
-  var phase = (CY._ty3 && CY._ty3.currentPhase) || 'debate';
-  switch (phase) {
-    case 'preAudit':  return _ty3_onSpeakPreAudit(trimmed, keyword, intent);
-    case 'seating':   return _ty3_onSpeakSeating(trimmed, keyword, intent);
-    case 'debate':    return _ty3_onSpeakDebate(trimmed, keyword, intent);
-    case 'confront':  return _ty3_onSpeakConfront(trimmed, keyword, intent);
-    case 'vote':      return _ty3_onSpeakVote(trimmed, keyword, intent);
-    case 'archon':    return _ty3_onSpeakArchon(trimmed, keyword, intent);
-    case 'draft':     return _ty3_onSpeakDraft(trimmed, keyword, intent);
-    case 'seal':      return _ty3_onSpeakSeal(trimmed, keyword, intent);
-    default:          return _ty3_onSpeakDebate(trimmed, keyword, intent);
-  }
-}
-
-// ─── 8 phase handler ───
-function _ty3_onSpeakPreAudit(text, keyword) {
-  // 识别 "留中/私决/下议/明发"
-  if (/留中/.test(text)) { if (typeof toast === 'function') toast('议题留中'); return; }
-  if (/私决/.test(text)) { if (typeof toast === 'function') toast('私决处置'); return; }
-  if (/下议|集议/.test(text)) { if (typeof toast === 'function') toast('五人闭门'); return; }
-  if (/明发|廷议/.test(text)) { if (typeof toast === 'function') toast('明发廷议'); return; }
-  if (typeof addCYBubble === 'function') addCYBubble('内侍', '（请明示·留中/私决/下议/明发）', true);
-}
-
-function _ty3_onSpeakSeating(text, keyword) {
-  if (/开议/.test(text) && typeof _ty3_phase1_startDebate === 'function') { _ty3_phase1_startDebate(); return; }
-  if (/改班/.test(text)) { if (typeof toast === 'function') toast('三班调整'); return; }
-  // 摘 X 出殿
-  var mDismiss = text.match(/摘\s*([一-龥]{2,4})\s*出殿/);
-  if (mDismiss) {
-    var ch = (typeof findCharByName === 'function') ? findCharByName(mDismiss[1]) : null;
-    if (ch && typeof _ty3_actionDismiss === 'function') _ty3_actionDismiss(ch);
-    return;
-  }
-  // 其他·跳进辩议
-  if (typeof _ty3_phase1_startDebate === 'function') _ty3_phase1_startDebate();
-}
-
-async function _ty3_onSpeakDebate(text, keyword, intent) {
-  // 核心 phase·跑 keyword/intent/代词/点名/抢答
-  // 若 keyword 命中 6 廷议 action·调对应 _ty3_action*
-  if (keyword === 'flogging' || keyword === 'strip' || keyword === 'dismiss' || keyword === 'revoke') {
-    // 找 target
-    var m = text.match(/(?:仗下|廷杖|削籍|摘除|革职)\s*([一-龥]{2,4})/);
-    if (m) {
-      var ch = (typeof findCharByName === 'function') ? findCharByName(m[1]) : null;
-      if (ch) {
-        if (keyword === 'flogging' && typeof _ty3_actionFlogging === 'function') _ty3_actionFlogging(ch);
-        else if (keyword === 'strip' && typeof _ty3_actionStrip === 'function') _ty3_actionStrip(ch);
-        else if (keyword === 'dismiss' && typeof _ty3_actionDismiss === 'function') _ty3_actionDismiss(ch);
-        else if (keyword === 'revoke' && typeof _ty3_actionRevoke === 'function') _ty3_actionRevoke(ch);
-      }
-    }
-    return;
-  }
-  if (keyword === 'reopen' && typeof _ty3_actionReopen === 'function') { _ty3_actionReopen(); return; }
-  // 写入 emperor cue·Slice 9 _lastEmperorIntent
-  if (CY._ty3) CY._ty3._lastEmperorIntent = intent;
-  // 触发抢答·5 NPC 并发·_pickPlayerSpeakRespondents
-  var respondents = _ty3_pickPlayerSpeakRespondents(text, intent);
-  if (typeof addCYBubble === 'function' && respondents.length > 0) {
-    addCYBubble('内侍', '〔 ' + respondents.length + ' 员将抢答 〕', true);
-  }
-  // 真 LLM 抢答·调 _ty2_genOneSpeech 并发·留 v2 path (避免我重写流式 LLM)
-  for (var i = 0; i < respondents.length; i++) {
-    var r = respondents[i];
-    if (typeof _ty3_safeGenSpeech === 'function') {
-      try { await _ty3_safeGenSpeech(r.name, (CY._ty2 && CY._ty2.roundNum) || 1, []); } catch (_e) {}
-    }
-  }
-}
-
-function _ty3_onSpeakConfront(text, keyword, intent) {
-  // 助 A / 助 B / 敕停
-  var chain = CY._ty3 && CY._ty3._confrontChain;
-  if (!chain) { _ty3_onSpeakDebate(text, keyword, intent); return; }
-  if (intent === 'arbitrate' || /敕停|且止/.test(text)) {
-    if (typeof _ty3_endConfrontChain === 'function') _ty3_endConfrontChain('player-arbitrate');
-    return;
-  }
-  if (text.indexOf('助') >= 0 && text.indexOf(chain.A) >= 0 && typeof _ty3_assistConfront === 'function') {
-    _ty3_assistConfront('A'); return;
-  }
-  if (text.indexOf('助') >= 0 && text.indexOf(chain.B) >= 0 && typeof _ty3_assistConfront === 'function') {
-    _ty3_assistConfront('B'); return;
-  }
-  // fallback·走 debate
-  return _ty3_onSpeakDebate(text, keyword, intent);
-}
-
-function _ty3_onSpeakVote(text, keyword) {
-  // 钦定 X / 钦点 / 暂阙
-  if (keyword === 'imperialPick') {
-    var m = text.match(/(?:钦点|钦定)\s*([一-龥]{2,4})/);
-    if (m && typeof _ty3_phase3_qinDing === 'function') {
-      _ty3_phase3_qinDing(m[1], '钦定');
-      return;
-    }
-  }
-  if (/暂阙|空缺/.test(text) && typeof _ty3_phase3_skip === 'function') {
-    _ty3_phase3_skip(); return;
-  }
-  if (typeof addCYBubble === 'function') addCYBubble('内侍', '（请明示·钦点 X / 暂阙）', true);
-}
-
-function _ty3_onSpeakArchon(text, keyword) {
-  // 识别 S/A/B/C/D 或自由档位
-  var gradeMatch = text.match(/[SABCD]/i);
-  if (gradeMatch && typeof _ty3_dgPick === 'function') {
-    _ty3_dgPick(gradeMatch[0].toUpperCase()); return;
-  }
-  if (typeof addCYBubble === 'function') addCYBubble('内侍', '（请明示·S / A / B / C / D 档）', true);
-}
-
-function _ty3_onSpeakDraft(text, keyword) {
-  // 翰林 / 钦点 X / 自拟
-  if (/翰林/.test(text) && typeof _ty3_phase5_pickFree === 'function') { _ty3_phase5_pickFree(); return; }
-  var m = text.match(/(?:钦点|拟)\s*([一-龥]{2,4})/);
-  if (m && typeof _ty3_phase5_pick === 'function') { _ty3_phase5_pick(m[1]); return; }
-  if (/自拟|跳过/.test(text) && typeof _ty3_phase5_skip === 'function') { _ty3_phase5_skip(); return; }
-  if (typeof addCYBubble === 'function') addCYBubble('内侍', '（请明示·翰林 / 钦点 X / 自拟）', true);
-}
-
-function _ty3_onSpeakSeal(text, keyword) {
-  if (/用印|准/.test(text) && typeof _ty3_phase6_doSeal === 'function') { _ty3_phase6_doSeal(false); return; }
-  if (/强行/.test(text) && typeof _ty3_phase6_doSeal === 'function') { _ty3_phase6_doSeal(true); return; }
-  if (/退还|留中/.test(text)) {
-    if (typeof addCYBubble === 'function') addCYBubble('内侍', '〔 诏命暂缓·议题留中 〕', true);
-    return;
-  }
-  if (typeof addCYBubble === 'function') addCYBubble('内侍', '（请明示·用印 / 强行 / 退还）', true);
-}
-
-// expose
-if (typeof window !== 'undefined') {
-  window._ty3_parseDetailKeyword = _ty3_parseDetailKeyword;
-  window._ty3_parseDetailIntent = _ty3_parseDetailIntent;
-  window._ty3_pickPlayerSpeakRespondents = _ty3_pickPlayerSpeakRespondents;
-  window._ty3_onPlayerSpeak = _ty3_onPlayerSpeak;
-  window._ty3_onSpeakPreAudit = _ty3_onSpeakPreAudit;
-  window._ty3_onSpeakSeating = _ty3_onSpeakSeating;
-  window._ty3_onSpeakDebate = _ty3_onSpeakDebate;
-  window._ty3_onSpeakConfront = _ty3_onSpeakConfront;
-  window._ty3_onSpeakVote = _ty3_onSpeakVote;
-  window._ty3_onSpeakArchon = _ty3_onSpeakArchon;
-  window._ty3_onSpeakDraft = _ty3_onSpeakDraft;
-  window._ty3_onSpeakSeal = _ty3_onSpeakSeal;
-}
-
-// ═══════════════════════════════════════════════════════════════════════
 //  §0.997·Slice 7.5/2.5.3/8.5·UI 收口·footer / modal / ceremony CSS / hotkey (v2.9 §5.2/5.4)
 // ═══════════════════════════════════════════════════════════════════════
 
@@ -681,7 +367,7 @@ function _ty3_openConveningQuick() {
   if (!topic) { if (typeof toast === 'function') toast('暂无议题·无可召集'); return; }
   var scn = (typeof getScenarioOrLegacy === 'function') ? getScenarioOrLegacy() : null;
   var tags = (typeof _ty3_inferTopicTags === 'function')
-    ? _ty3_inferTopicTags((CY._ty3.meta && CY._ty3.meta.topicType) || (CY._ty2 && CY._ty2.topicType), topic) : [];
+    ? _ty3_inferTopicTags((CY._ty3.meta && CY._ty3.meta.topicType) || (CY._ty2 && CY._ty2.topicType)) : [];
   _ty3_openConveningModal(topic, tags, scn, function(attendees) {
     if (typeof addCYBubble === 'function') addCYBubble('内侍', '〔 召集快捷·' + (attendees || []).length + ' 员 〕', true);
     if (typeof _ty2_render === 'function') _ty2_render();
@@ -1153,7 +839,6 @@ function _ty3_buildImpeachmentCharges(accusedCh, partyMetrics, topicText) {
   var perceived = GM.corruption && typeof GM.corruption.perceivedIndex === 'number' ? GM.corruption.perceivedIndex : 0;
   var targetParty = accusedCh && accusedCh.party ? accusedCh.party : '';
   var partyState = partyMetrics && partyMetrics.state ? partyMetrics.state : _ty3_getPartyStateSnapshot(targetParty);
-  var title = ((accusedCh && (accusedCh.officialTitle || accusedCh.title)) || '') + ' ' + (topicText || '');
 
   if ((source.officeSelling || 0) >= 45 || (source.nepotism || 0) >= 40 || perceived >= 65) {
     add('\u5356\u5b98\u9b3b\u7235', 4, 'GM.corruption.sources.officeSelling/nepotism');
@@ -1161,7 +846,7 @@ function _ty3_buildImpeachmentCharges(accusedCh, partyMetrics, topicText) {
   if ((source.lumpSumSpending || 0) >= 40 || (source.emergencyLevy || 0) >= 40) {
     add('侵蚀钱粮', 3, 'GM.corruption.sources.lumpSumSpending/emergencyLevy');
   }
-  if ((source.military || 0) >= 45 || /military|army|兵|军/.test(title)) {
+  if ((source.military || 0) >= 45) {
     add('\u519b\u653f\u5931\u5bdf', 3, 'GM.corruption.sources.military');
   }
   if ((partyState && (partyState.cohesion || 0) < 45) || targetParty) {
@@ -1375,33 +1060,18 @@ function _ty3_strifeChange(oldVal, newVal) {
   }
   return deltaText;
 }
-function _ty3_partyStanceOnTopic(partyName, topicText, topicType) {
-  var p = _ty3_getPartyObj(partyName);
-  if (!p) return 'neutral';
-  var t = (topicText || '').toLowerCase();
-  // 有的剧本（晚唐）把 policyStance 写成一句话：当一条读，别让 .map 抛错（起议站班整场起不来）
-  var stances = (Array.isArray(p.policyStance) ? p.policyStance : (p.policyStance ? [p.policyStance] : [])).map(function(s){return String(s||'').toLowerCase();});
-  // focal_disputes[].topic hit means the party has a stance.
-  var disputes = (p.focal_disputes || []);
-  for (var i = 0; i < disputes.length; i++) {
-    if (disputes[i] && disputes[i].topic && t.indexOf(disputes[i].topic.toLowerCase()) >= 0) {
-      return disputes[i].stake === 'support' ? 'support' : 'oppose';
-    }
-  }
-  var goals = _ty3_partyGoalEntries(p);
-  for (var g = 0; g < goals.length; g++) {
-    if (_ty3_textIncludesGoal(t, goals[g].text)) return 'support';
-  }
-  // policyStance 关键字软匹配
-  for (var j = 0; j < stances.length; j++) {
-    var sw = stances[j];
-    if (!sw) continue;
-    if (t.indexOf(sw) >= 0) return 'support';
-    // Topic handling note.
-    var negMatch = sw.match(/^反(.+)/);
-    if (negMatch && t.indexOf(negMatch[1]) >= 0) return 'oppose';
-  }
-  return 'neutral';
+/** 一党站哪边：起议的单子上写明附的、驳的照写；主奏者本党和盟党是附，敌党是驳；别的不预判。不拿党的主张去对题目的字 */
+function _ty3_partySideOnTopic(partyName, meta) {
+  var mine = (meta && (meta.proposerParty || meta.party)) || '';
+  if (!partyName) return 'neutral';
+  if (meta && _ty3_normalizePartyNames(meta.opposingParties || []).indexOf(partyName) >= 0) return 'oppose';
+  if (meta && _ty3_normalizePartyNames(meta.supportingParties || []).indexOf(partyName) >= 0) return 'support';
+  if (!mine) return 'neutral';
+  if (partyName === mine) return 'support';
+  var p = _ty3_getPartyObj(mine) || {}, q = _ty3_getPartyObj(partyName) || {};
+  var has = function(rows, name) { return _ty3_normalizePartyNames(rows || []).indexOf(name) >= 0; };
+  if (has(p.enemies, partyName) || has(q.enemies, mine)) return 'oppose';
+  return has(p.allies, partyName) || has(q.allies, mine) ? 'support' : 'neutral';
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -1640,7 +1310,7 @@ function _ty3_paUpdateForecast() {
   }
   var support = [], oppose = [], neutral = [];
   parties.forEach(function(p) {
-    var s = _ty3_partyStanceOnTopic(p.name, topic);
+    var s = _ty3_partySideOnTopic(p.name, CY._ty3_paMeta);
     var entry = { name: p.name, infl: _ty3_partyInfluence(p.name) };
     if (s === 'support') support.push(entry);
     else if (s === 'oppose') oppose.push(entry);
@@ -2340,7 +2010,6 @@ if (typeof window !== 'undefined') {
   window._ty3_paChoose = _ty3_paChoose;
   window._ty3_paCancel = _ty3_paCancel;
   window._ty3_paUpdateForecast = _ty3_paUpdateForecast;
-  // v2.6 Slice 4.5·5 浮按钮 expose 已删·改 _ty3_onPlayerSpeak 主分发
   window._ty3_dgPick = _ty3_dgPick;
   window._ty3_settleArchonGrade = _ty3_settleArchonGrade;
   window._ty3_computeArchonGrade = _ty3_computeArchonGrade;
@@ -2350,7 +2019,7 @@ if (typeof window !== 'undefined') {
   window._ty3_getPartyObj = _ty3_getPartyObj;
   window._ty3_getPartyMembers = _ty3_getPartyMembers;
   window._ty3_getPartyLeader = _ty3_getPartyLeader;
-  window._ty3_partyStanceOnTopic = _ty3_partyStanceOnTopic;
+  window._ty3_partySideOnTopic = _ty3_partySideOnTopic;
   // Party strife bookkeeping for Tinyi state and UI summaries.
   window._ty3_strifeLabel = _ty3_strifeLabel;
   window._ty3_strifeDelta = _ty3_strifeDelta;
@@ -2441,7 +2110,7 @@ function _ty3_phase1_openSeating(topic, meta) {
       else if (enemiesPN.indexOf(partyName) >= 0) sideByParty = 'right';
     }
     if (!sideByParty && partyName) {
-      var stance = _ty3_partyStanceOnTopic(partyName, topic);
+      var stance = _ty3_partySideOnTopic(partyName, CY._ty3 && CY._ty3.meta);
       if (stance === 'support') sideByParty = 'left';
       else if (stance === 'oppose') sideByParty = 'right';
     }
@@ -2641,7 +2310,7 @@ async function _ty3_phase2_run() {
   try {
     if (typeof _ty3_initialStanceFromDims === 'function' && CY._ty3.attendees && CY._ty2.stances) {
       var tags = (typeof _ty3_inferTopicTags === 'function')
-        ? _ty3_inferTopicTags((CY._ty3.meta && CY._ty3.meta.topicType) || (CY._ty2 && CY._ty2.topicType), CY._ty3.topic)
+        ? _ty3_inferTopicTags((CY._ty3.meta && CY._ty3.meta.topicType) || (CY._ty2 && CY._ty2.topicType))
         : [];
       var _initMeta = (CY._ty3 && CY._ty3.meta) || ((typeof _ty3_currentTinyiMeta === 'function') ? _ty3_currentTinyiMeta() : null);
       CY._ty3.attendees.forEach(function(name) {
@@ -2768,13 +2437,12 @@ async function _ty3_handlePlayerInterject(prevSpeeches) {
   if (!CY || !CY._pendingPlayerLine) return false;
   var line = CY._pendingPlayerLine;
   CY._pendingPlayerLine = null;
-  // v2.6 Slice 4.5·改调 _ty3_onPlayerSpeak·按 currentPhase 8 handler 分发
-  if (typeof _ty3_onPlayerSpeak === 'function') {
-    try { await _ty3_onPlayerSpeak(line); } catch (_e) {
-      try { window.TM && TM.errors && TM.errors.captureSilent(_e, 'tinyi-onPlayerSpeak'); } catch (_) {}
+  // 陛下说的话只当话：上气泡、点名的和刚说过话的人接着应。准驳、赏罚、召退都走各自的按钮
+  if (typeof addCYBubble === 'function') addCYBubble('皇帝', line, false);
+  if (typeof _ty2_playerTriggeredResponse === 'function') {
+    try { await _ty2_playerTriggeredResponse(line); } catch (_e) {
+      try { window.TM && TM.errors && TM.errors.captureSilent(_e, 'tinyi-player-line'); } catch (_) {}
     }
-  } else if (typeof _ty2_playerTriggeredResponse === 'function') {
-    try { await _ty2_playerTriggeredResponse(line); } catch (_) {}
   }
   return true;
 }

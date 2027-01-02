@@ -21,10 +21,10 @@ function check(kind, revert) {
   assert.deepEqual(Array.from(c.GM.facs[1].aiStrategy.allianceIds),[]);
   console.log('PASS '+kind+' 回滚后只读盟友仍在，续写仍跟原约变动');
 }
-check('自治宣战', c=>{
+check('宣战落账', c=>{
   c.CasusBelliSystem.declareWar=()=>({success:false,message:'战事不成'});
-  const route=c.TM.Endturn.AI.apply.routeFactionEventWar;
-  assert.match(route({actor:'甲国',target:'乙国',action:'撕毁盟约并宣战'}),/战事不成/);
+  const res=c.applyAITurnChanges({_landFactionWarDeclare:true,narrative:'',faction_war_declare:[{attacker:'甲国',defender:'乙国',breach:'背盟'}]});
+  assert.match(JSON.stringify(res.applied.failed),/战事不成/);
 });
 check('批量落账', c=>{
   const res=c.applyAITurnChanges({_landFactionPactBreak:true,narrative:'',faction_pact_break:[

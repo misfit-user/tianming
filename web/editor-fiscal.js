@@ -285,7 +285,6 @@ function openFiscalConfigEditor() {
     body += '<div>· <b>[' + e.dynasty + ']</b> ' + e.text + ' <span style="color:var(--txt-s);">(' + e.type + ')</span></div>';
   });
   body += '</div>';
-  body += '<div style="font-size:0.8rem;color:var(--txt-s);margin-top:0.6rem;">运行时：玩家输入诏书 → EdictParser 三维评估（完整度/紧急度/重要度）→ 分流 direct/memorial/ask</div>';
   body += '</div>'; // fisc-edict end
 
   // Tab 9: 权力初值（皇威/皇权/民心/腐败/党争）

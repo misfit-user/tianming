@@ -183,11 +183,10 @@ async function publicEdict(){
   assert.equal((await run(prep)).state,'blocked');
   delete c._tmNewUiMemorialBridge;
   form['edict-pol']={value:''};
-  c._endTurn_collectInput(); // Exact old route still applies its original language-owned effects.
-  assert.equal(g.guoku.emergency.extraTax.active,true);
-  assert.equal(g.guoku.emergency.extraTax.rate,0.2);
-  assert.equal(g._turnFiscalActions[0].type,'extraTax');
-  assert(g.customPolicies?.length);
+  c._endTurn_collectInput(); // 旧入口也一样：诏令里写了加派、国策，程序不照字面动账
+  assert.equal(g.guoku.emergency,undefined);
+  buffers.forEach(key=>assert.equal(g[key].length,0));
+  assert(!g.customPolicies?.length);
 }
 function desktop(){
   const {c,g}=world();

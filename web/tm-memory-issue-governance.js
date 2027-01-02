@@ -239,38 +239,6 @@
     });
   }
 
-  function payNote(G, speaker) {
-    var api = root.TM.MilitaryArrears;
-    var owner = courtReader(G);
-    if (!api || !api.paymentOrder || !api.outstanding || !api.payable || !owner) return '';
-    if (speaker) {
-      if (speaker._envoy || (typeof root._tmIsForeignCourtChar === 'function' && root._tmIsForeignCourtChar(speaker))) return '';
-      var authorized = false;
-      seats(G, owner, function(p, dept) {
-        return /兵部尚书|户部尚书|军饷|军需|军费/.test((dept.name || '') + p.name + (p.duties || ''));
-      }, function(p, ch) { if (ch === speaker) authorized = true; });
-      if (!authorized) return '';
-    }
-    var last = null;
-    arr(G._edictTracker).forEach(function(e) {
-      var r = e && e._armyPayReceipt && api.paymentOrder(e, e._armyPayReceipt.turn);
-      if (!r || !arr(r.armies).length || !(r.turn <= G.turn) || !r.feedback ||
-          !r.paid || !(r.paid.money > 0 || r.paid.grain > 0 || r.paid.cloth > 0)) return;
-      if (!last || r.turn >= last.turn) last = r;
-    });
-    if (!last) return '';
-    var owed = 0, matched = 0;
-    arr(G.armies).forEach(function(a) {
-      if (!api.payable(G, a) || last.armies.indexOf(a.id) < 0) return;
-      matched++;
-      if (api.outstanding(G, a)) owed++;
-    });
-    if (!matched) return '';
-    return '第' + last.turn + '回合回执：' + clean(last.feedback, 160) +
-      (owed ? '该批现有' + owed + '军另有欠额。' : '') +
-      '只据所列范围答复，不把旧欠当现欠，也不据此推断全军实领。';
-  }
-
   function liveNote(G, issue) {
     if (!issue || issue.status !== 'pending' || issue._spyReport) return '';
     var owner = courtReader(G);
@@ -289,17 +257,6 @@
       });
       if (holders.length) lines.push(holders.join('、'));
     }
-    if (/赈/.test(text) && root.EdictParser && root.EdictParser.reliefRegion) {
-      var dest = root.EdictParser.reliefRegion(G, text);
-      if (dest) arr(G.transferOrders).filter(function(o) {
-        return o && o.purpose === 'disaster_relief' && o.fromAccount === 'guoku.money' && String(o.toRegion) === dest.id &&
-          o.createTurn >= Number(issue.raisedTurn || 0) && o.createTurn <= G.turn && o.amount > 0 &&
-          Number.isFinite(o.deliveredAmount) && /^(pending|transit|completed)$/.test(o.status);
-      }).slice(-2).forEach(function(o) {
-        lines.push('第' + o.createTurn + '回合' + dest.name + '赈银实拨' + o.amount + unit + '，实到' + o.deliveredAmount + unit);
-      });
-    }
-    if (/军饷|欠饷|补饷|积饷/.test(text)) lines.push(payNote(G));
     var note = lines.filter(Boolean).join('；');
     return note ? '【据账核对】' + note : '';
   }
@@ -311,7 +268,6 @@
 
   ns.liveNote = liveNote;
   ns.describe = describe;
-  ns.payNote = payNote;
   ns.repeatedBrief = repeatedBrief;
   ns.issueId = issueId;
   ns.issueRef = issueRef;

@@ -6,7 +6,6 @@ const path = require('path');
 const vm = require('vm');
 
 const ROOT = path.resolve(__dirname, '..');
-const edictSource = fs.readFileSync(path.join(ROOT, 'tm-edict-parser.js'), 'utf8');
 const authoritySource = fs.readFileSync(path.join(ROOT, 'tm-authority-complete.js'), 'utf8');
 
 let passed = 0;
@@ -183,22 +182,6 @@ for (const [label, sourceValue, targetValue, count] of [
 }
 
 context.addEB = function() {};
-context.GM = {
-  population: {
-    national: { mouths: 100, households: 20 },
-    hiddenCount: 0,
-    fugitives: 0,
-    byCategory: { bianhu: { mouths: 80 }, junhu: { mouths: 20 } },
-    meta: {}
-  }
-};
-vm.runInContext(edictSource, context, { filename: 'tm-edict-parser.js' });
-const edictTransfer = context.EdictParser.EDICT_TYPES.huji_reform.aiEntry({
-  action: 'change_category', fromCategory: 'bianhu', toCategory: 'junhu', count: 1000
-});
-assert(edictTransfer.ok && edictTransfer.actual === 80 && edictTransfer.limitedBySource, 'edict category change returns the canonical structured transfer result');
-assert(context.GM.population.byCategory.bianhu.mouths + context.GM.population.byCategory.junhu.mouths === 100, 'edict category change preserves the category total');
-
 const linkageStart = authoritySource.indexOf('function _linkageFiscalFlow');
 const linkageEnd = authoritySource.indexOf('\n  // ═══════════════════════════════════════════════════════════════════\n  //  P2-16', linkageStart);
 assert(linkageStart >= 0 && linkageEnd > linkageStart, 'authority population linkage is locatable');

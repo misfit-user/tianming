@@ -24,25 +24,6 @@
   var _resolvePath         = _PathUtils && _PathUtils.resolvePath;
   var _findDivisionByNameOrId = _PathUtils && _PathUtils.findDivisionByNameOrId;
 
-  // 内联·原 applier.js 闭包工具·拆模块后跨闭包看不见·复制 17 行避免循环依赖
-  function _getNarrativeText(aiOutput) {
-    var t = '';
-    if (!aiOutput) return t;
-    if (aiOutput.narrative)    t += String(aiOutput.narrative) + '\n';
-    if (aiOutput.shilu_text)   t += String(aiOutput.shilu_text) + '\n';
-    if (aiOutput.shizhengji)   t += String(aiOutput.shizhengji) + '\n';
-    if (aiOutput.yupiHuiting)  t += String(aiOutput.yupiHuiting) + '\n';
-    if (aiOutput.qijuHistory)  t += String(aiOutput.qijuHistory) + '\n';
-    if (aiOutput.event && aiOutput.event.desc) t += String(aiOutput.event.desc) + '\n';
-    if (Array.isArray(aiOutput.events)) {
-      aiOutput.events.forEach(function(e){ if (e && e.desc) t += String(e.desc) + '\n'; });
-    }
-    if (Array.isArray(aiOutput.npc_actions)) {
-      aiOutput.npc_actions.forEach(function(na){ if (na && na.desc) t += String(na.desc) + '\n'; });
-    }
-    return t;
-  }
-
     function _clampNum(n, min, max) {
     n = Number(n);
     if (!isFinite(n)) n = 0;
@@ -571,11 +552,6 @@
     var army = exactArmies?exactArmies[0]:(explicitCreate ? null : _findArmyForAIChange(G, name));
     var reason = change.reason || change.rationale || opts.reason || 'AI推演';
     var recruitment = null;
-    var intent = String(reason || '') + ' ' + String(change.action || '');
-    var isRecruit = change.action === 'recruit' || /募|征兵|招兵|招募|抽丁|建军|扩编/.test(intent);
-    // 旧军的叙事总额校准不是实募。只认叙事写口传入的来源，不读模型自报的 change.source。
-    var correction = opts.source === 'narrative.army_fields' && change.reason === '叙事军队数值补录' &&
-      change.delta != null && !change.action && army && army._createdTurn !== (G.turn || 0);
     function refuseHeadcount(detail) {
       var msg = name + '：' + (detail || '募兵的军号、军名或所属势力不明或冲突，未增兵、未扣款；改隶须另行办理。');
       if (!detached && !opts.silentEB && typeof global.addEB === 'function') global.addEB('军事待核', msg);
@@ -594,11 +570,13 @@
       }
       army = target.army;
     }
-    if (!opts.authoritative && !correction && (explicitCreate || delta > 0)) {
+    if (!opts.authoritative && (explicitCreate || delta > 0)) {
       recruitment = _headcountTarget(G, name, change, opts, explicitCreate);
       if (!recruitment) return refuseHeadcount();
       army = recruitment.army;
     }
+    // 增的兵是实募还是调入，只看 action 写的，不从缘由的字里猜；没写的照实募算，扣银粮、占兵源
+    var isRecruit = change.action === 'recruit' || !!recruitment && !/^(?:reinforce|transfer|merge|调入|增援|并入|转隶|归建)$/.test(String(change.action || ''));
     if (detached && !explicitCreate && change.destination) return {ok:false,reason:'预演不能发出行军令'};
     var commanderFields = _armyCommanderField(change);
     if (commanderFields && commanderFields.conflict) {
@@ -651,11 +629,6 @@
         loss.old = before; loss.new = after; loss.ok = true;
       }
       G._turnReport.push(report);
-    }
-    // 既有军队的无来源正增不能按叙事校准免单。调防、合军、援军仍按原规则处理。
-    if (recruitment && army && army._createdTurn !== (G.turn || 0) && !isRecruit &&
-        !/调防|合军|援军|援兵|增援|调入|并入|转隶|归建|归队|reinforce|transfer|merge/.test(intent)) {
-      return refuseHeadcount('增兵来源不明，未增兵、未扣款；请注明实募或调入的依据。');
     }
     if (!army) {
       var _forceCreate = (change.action === 'create' || change.create === true || change.isNewArmy === true);
@@ -767,9 +740,9 @@
         }
       }
       if (delta) {
-        // S6（2026-06-12）募兵硬上限：明示募兵类扩编按驻地兵源池（militaryDetail.availableRecruits·硬链引擎每回合算）封顶；
-        // 越限视为强征——民心叶账立扣。仅拦「募」字号正向扩编，调防/合军/援军不受限。
-        if (delta > 0 && (change.action === 'recruit' || /募|征兵|招兵|招募|抽丁/.test(String(reason || '') + ' ' + String(change.action || '')))) {
+        // S6（2026-06-12）募兵硬上限：实募按驻地兵源池（militaryDetail.availableRecruits·硬链引擎每回合算）封顶；
+        // 越限视为强征——民心叶账立扣。调入的不受限。
+        if (delta > 0 && isRecruit) {
           try {
             var _fpRec = global.TM && global.TM.FieldPipes;
             if (_fpRec && typeof _fpRec.capRecruitDelta === 'function') {
@@ -918,100 +891,6 @@
     return count;
   }
 
-  function _escapeRegExp(s) {
-    return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  }
-
-  function _armyLooseNamePattern(name) {
-    var raw = String(name || '').trim();
-    if (!raw) return '';
-    var parts = raw.split(/[\s,，、。？！；：:·•・\-—–_]+/).filter(Boolean);
-    if (parts.length > 1) {
-      return parts.map(_escapeRegExp).join('[\\s,，、。？！；：:·•・\\-—–_]*');
-    }
-    return _escapeRegExp(raw);
-  }
-
-  function _armyNarrativeAliases(army) {
-    var out = [];
-    ['name', 'armyName', 'title', 'id'].forEach(function(k) {
-      var v = army && army[k];
-      if (v != null && String(v).trim()) out.push(String(v).trim());
-    });
-    return out.filter(function(v, idx) { return v && out.indexOf(v) === idx; });
-  }
-
-  function _cleanCommanderCandidate(raw) {
-    var text = String(raw || '').trim();
-    text = text.replace(/^[\s"'“”‘’《》【】「」『』：:，,。；;]+|[\s"'“”‘’《》【】「」『』：:，,。；;]+$/g, '');
-    text = text.replace(/^(?:为|任|由|以|命|令|擢|拜|简|调|改由|更正为|改任为|改为|更为|调整为|换为|易为|新任|继任)\s*/, '');
-    text = text.replace(/\s*(?:为|任|充|领|统领|统带|统辖|节制|督率|督|管带|出任|出掌|接掌|掌管|总理|总督|提督|署理|兼领|兼统|镇守|坐镇|移镇|领军|领兵|掌军|统帅|主将|将领|将帅|总兵|督师|指挥).*$/g, '');
-    return text.trim();
-  }
-
-  function _resolveNarrativeCommanderName(G, raw) {
-    var text = _cleanCommanderCandidate(raw);
-    if (!text) return '';
-    var chars = Array.isArray(G && G.chars) ? G.chars : [];
-    var exact = chars.find(function(c) { return c && c.name && String(c.name).trim() === text; });
-    if (exact) return String(exact.name).trim();
-    var contained = chars.find(function(c) {
-      var name = c && c.name ? String(c.name).trim() : '';
-      return name && text.indexOf(name) >= 0;
-    });
-    if (contained) return String(contained.name).trim();
-    var m = text.match(/[\u4e00-\u9fff·]{2,8}/);
-    return m ? m[0] : text.slice(0, 20);
-  }
-
-  function _applyNarrativeArmyCommanderFallback(G, aiOutput) {
-    if (!G || !Array.isArray(G.armies) || !aiOutput) return 0;
-    var narrative = _getNarrativeText(aiOutput);
-    if (!narrative) return 0;
-    var seen = {};
-    var count = 0;
-    var roleTerms = '统帅|主帅|主将|将领|将帅|总兵|督师|统领|统带|统辖|节制|督率|管带|提督|总督|指挥|掌军|领军|领兵|镇守';
-    var leadTerms = '出任|出掌|接掌|掌管|领|统领|统带|统辖|节制|督率|管带|总督|提督|署理|署|兼领|兼统|镇守|坐镇|移镇|掌军|领军|领兵';
-    var commandTerms = '命|令|着|诏令|诏|旨令|敕|遣|派|委|委任|任命|授|擢|起用|简|拜|以';
-    var handoverTerms = '交由|交与|交付|交|付与|付|委|委任|授|托付|移交|归|令归|改隶|转隶';
-    var roleWords = '(?:' + roleTerms + ')';
-    var leadVerbs = '(?:' + leadTerms + ')';
-    var commandVerbs = '(?:' + commandTerms + ')';
-    var handoverVerbs = '(?:' + handoverTerms + ')';
-    G.armies.forEach(function(army) {
-      _armyNarrativeAliases(army).forEach(function(alias) {
-        var namePat = _armyLooseNamePattern(alias);
-        if (!namePat) return;
-        var patterns = [
-          new RegExp(namePat + '[^。；;\\n]{0,32}?' + roleWords + '[^。；;\\n]{0,16}?由[^。；;\\n]{0,16}?改为\\s*([^，,。；;\\n\\s]{2,16})', 'g'),
-          new RegExp(namePat + '[^。；;\\n]{0,32}?' + roleWords + '[^。；;\\n]{0,12}?(?:更正为|改任为|改为|更为|调整为|换为|易为|任为|新任|继任|补为|补授)\\s*([^，,。；;\\n\\s]{2,16})', 'g'),
-          new RegExp(namePat + '[^。；;\\n]{0,32}?' + roleWords + '\\s*[:：]?\\s*([^，,。；;\\n\\s]{2,16})', 'g'),
-          new RegExp(namePat + '[^。；;\\n]{0,32}?(?:改由|由|转由|交由|移交|付与)\\s*([^，,。；;\\n\\s]{2,16})\\s*(?:接掌|' + leadTerms + ')', 'g'),
-          new RegExp(namePat + '[^。；;\\n]{0,24}?' + handoverVerbs + '\\s*([^，,。；;\\n\\s]{2,16})\\s*(?:' + roleTerms + ')', 'g'),
-          new RegExp(commandVerbs + '\\s*([^，,。；;\\n\\s]{2,16})\\s*(?:为|任|充|领|统领|统带|统辖|节制|督率|督|管带|接掌|' + leadTerms + ')[^。；;\\n]{0,24}?' + namePat + '(?:[^。；;\\n]{0,10}?' + roleWords + ')?', 'g'),
-          new RegExp('([^，,。；;\\n\\s]{2,16})\\s*' + leadVerbs + '[^。；;\\n]{0,24}?' + namePat + '(?:[^。；;\\n]{0,10}?' + roleWords + ')?', 'g'),
-          new RegExp('([^，,。；;\\n\\s]{2,16})\\s*(?:为|任|充|出任|署|署理|兼)\\s*' + namePat + '[^。；;\\n]{0,10}?' + roleWords, 'g')
-        ];
-        patterns.forEach(function(pat) {
-          var m;
-          while ((m = pat.exec(narrative)) !== null) {
-            var commander = _resolveNarrativeCommanderName(G, m[1]);
-            if (!commander) continue;
-            var key = (army.id || army.name || alias) + '|' + commander;
-            if (seen[key]) continue;
-            seen[key] = true;
-            var res = applyAIArmyChange(
-              { name: army.name || alias, commander: commander, reason: '叙事统帅补录' },
-              { source: 'narrative.army_commander' }
-            );
-            if (res && res.ok && res.changed) count++;
-          }
-        });
-      });
-    });
-    return count;
-  }
-
   // ── 部队统帅 linkage：摘帅校正 / 罢兵权 / 诏令补绑（钉死范式·回合末从「统帅死活」反推，不逐路打补丁）──
 
   // 把一支兵的主帅引用清空：清全部 12 个别名 + commanderTitle，按需扣士气/标记/发邸报
@@ -1129,11 +1008,8 @@
       return target && target.army;
     },
     refreshMilitaryViews: _refreshMilitaryViews,
-    armyLooseNamePattern: _armyLooseNamePattern,
     resolveLivingCommanderName: _resolveLivingCommanderName,
-    armyNarrativeAliases: _armyNarrativeAliases,
-    resolveNarrativeCommanderName: _resolveNarrativeCommanderName,
-    applyNarrativeArmyCommanderFallback: _applyNarrativeArmyCommanderFallback,
+    applyNarrativeArmyCommanderFallback: function() { return 0; }, // 从正文认主帅的删了；落账器的装配块还按这个名字来取
     reconcileArmyCommanders: reconcileArmyCommanders,
     vacateArmiesByCommander: vacateArmiesByCommander,
     bindCommanderFromAppointment: bindCommanderFromAppointment,

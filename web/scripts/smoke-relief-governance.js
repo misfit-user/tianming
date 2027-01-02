@@ -43,24 +43,18 @@ await test('Hongyan traveling/blocked/missing identity cannot become completed b
   c.GM.letters[0].status='blocked';assert.equal(entries(c)[0].status,'流转受阻');assert.equal(c.TM.EdictOversight.activeEdicts(c.GM).length,0);
   c.GM.letters.push({id:'l1',status:'delivered'});assert(entries(c)[0].status.includes('歧义'));assert.equal(c.TM.EdictOversight.activeEdicts(c.GM).length,0);
 });
-await test('actual formal-letter delivery pays only through original parser and canonical fiscal ledger',()=>{
+await test('actual formal-letter delivery only marks the order delivered; private letters mark nothing; neither pays',()=>{
   const c=context();hongyan(c);const letter={id:'l1',to:'王明',content:'诏令：下拨河东银5000两赈济水灾。',letterType:'formal_edict',status:'delivered'};
   c.GM.letters.push(letter);c.GM._edictTracker.push({letterId:'l1',source:'letter',content:letter.content,status:'pending',turn:2});
-  const r=c._ltApplyFormalPolicyOnDelivery(letter);assert.equal(r.ok,true,JSON.stringify(r));
-  assert.equal(c.GM.guoku.money,95000);assert.equal(c.GM.guoku.balance,95000);assert.equal(c.GM.guoku.ledgers.money.stock,95000);
-  c._ltApplyFormalPolicyOnDelivery(letter);assert.equal(c.GM.transferOrders.length,1);assert.equal(c.GM.guoku.money,95000);
-  const e=unchanged(c,()=>entries(c))[0];assert.equal(e.channel,'letter');assert.equal(e.transfer.amount,5000);assert.equal(e.transfer.delivered,0);
+  c._ltMarkFormalDelivered(letter);assert.deepEqual([c.GM._edictTracker[0].status,c.GM._edictTracker[0].deliveredTurn],['delivered',2]);
+  c.GM._edictTracker[0].status='executing';c._ltMarkFormalDelivered(letter);assert.equal(c.GM._edictTracker[0].status,'executing');
+  c.GM._edictTracker.push({letterId:'l2',status:'pending'});c._ltMarkFormalDelivered({id:'l2',letterType:'personal',content:letter.content});assert.equal(c.GM._edictTracker[1].status,'pending');
+  assert.equal(c.GM.transferOrders.length,0);assert.equal(c.GM.guoku.money,100000);assert.equal(unchanged(c,()=>entries(c))[0].channel,'letter');
 });
-await test('ordinary private letters do not acquire a financial execution route',()=>{
-  const c=context();hongyan(c);const l={id:'private',content:'下拨河东银5000两赈济',letterType:'personal',status:'delivered'};
-  assert.equal(c._ltApplyFormalPolicyOnDelivery(l),null);assert.equal(c.GM.transferOrders.length,0);assert.equal(c.GM.guoku.money,100000);
-});
-await test('actual court adoption uses the old policy bridge; reading never adds another debit',()=>{
-  const c=context();court(c);const item={title:'赈济河东',content:'下拨河东银5000两赈济水灾。',presenter:'王明',dept:'有司'};
-  c._cc3_writeActionToGM('approve',item,null,'准奏');
-  assert.equal(c.GM._edictTracker.length,1);assert.equal(c.GM.guoku.money,95000);assert.equal(c.GM.transferOrders.length,1);
-  const e=unchanged(c,()=>entries(c))[0];assert.equal(e.channel,'court');assert(e.execution.ok);
-  c._cc3_applyCourtPolicyBridge(c.GM._edictTracker[0],'approve',item,null,'准奏');assert.equal(c.GM.guoku.money,95000);
+await test('actual court adoption only files the order; nothing is paid on the spot',()=>{
+  const c=context();court(c);c._cc3_writeActionToGM('approve',{title:'赈济河东',content:'下拨河东银5000两赈济水灾。',presenter:'王明',dept:'有司'},null,'准奏');
+  assert.equal(c.GM._edictTracker.length,1);assert.equal(c.GM._edictTracker[0].status,'pending');assert.equal(c.GM.guoku.money,100000);assert.equal(c.GM.transferOrders.length,0);
+  const e=unchanged(c,()=>entries(c))[0];assert.equal(e.channel,'court');assert(!e.execution);
 });
 await test('court hold/refer/reject do not turn advice into a new funded decree',()=>{
   for(const action of ['hold','refer','reject']){const c=context();court(c);c._cc3_writeActionToGM(action,{title:'赈济河东',content:'下拨河东银5000两赈济',dept:'有司'},null,action);

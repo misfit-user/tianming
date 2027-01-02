@@ -105,13 +105,6 @@ test('empty map changes on a world without a map are a no-op',()=>{
   const f=fixture();delete f.ctx.GM.mapData;const before=JSON.stringify(f.ctx.GM);
   f.ctx.TMMapRuntime.applyAIMapChanges({map_changes:{ownership_changes:[]}});assert.equal(JSON.stringify(f.ctx.GM),before);
 });
-test('structured ownership failure cannot be bypassed by narrative mirror fallback',()=>{
-  const f=fixture();vm.runInContext(read('tm-ai-change-narrative.js'),f.ctx);const before=JSON.stringify(f.G);
-  const api=f.ctx.TM && f.ctx.TM.AIChange && f.ctx.TM.AIChange.Narrative;assert(api,'narrative module export');
-  Object.freeze(f.d1);
-  assert.throws(()=>api.setRegionOwnerMirrors(f.G,{id:'r1',name:'东州',mapRegion:f.map.regions[0],adminDiv:f.d1},f.b,'test'));
-  assert.equal(JSON.stringify(f.G),before);
-});
 test('replaying unchanged ownership preserves list order and performs no extra refresh',()=>{
   const f=fixture();f.ctx.TMMapRuntime.setRegionOwner('r1','fb');f.ctx.TMMapRuntime.setRegionOwner('r2','fb');
   const before=JSON.stringify(f.G),refreshes=f.refreshes.length,derived=f.derived.length;

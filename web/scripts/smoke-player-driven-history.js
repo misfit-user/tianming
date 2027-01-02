@@ -50,9 +50,6 @@ let fired=0;ctx.getCurrentYear=()=>841;ctx.getCurrentMonth=()=>1;ctx._rigidHisto
 vm.runInContext(functionSource('tm-history-events.js','checkHistoryEvents'),ctx);
 ctx.GM.rigidHistoryEvents=[{id:'future',name:'预设改元',trigger:{year:841,month:1}}];ctx.checkHistoryEvents();check(fired===0,'policy blocks scheduled legacy outcome');ctx.GM.sid='legacy';ctx.checkHistoryEvents();check(fired===1,'legacy scheduled event behavior remains');ctx.GM.sid='open';
 
-const cm=read('tm-class-mobility.js'),hStart=cm.indexOf('  function _checkHuichangDestructBuddhism(ctx) {'),hEnd=cm.indexOf('\n  // ═',hStart);vm.runInContext(cm.slice(hStart,hEnd),ctx);
-ctx.GM.dynasty='唐';ctx.GM._recentEdictText='不得毁佛，保护寺院';ctx.GM.population={byCategory:{sengdao:{mouths:300000},bianhu:{mouths:1000}}};ctx.GM.guoku={money:0,grain:0};ctx._checkHuichangDestructBuddhism({});check(!ctx.GM._huichangDone&&ctx.GM.guoku.money===0,'negative edict cannot paste historical totals under policy');
-
 ctx.P.keju={historicalFigurePolicy:{enableHistorical:true}};ctx.P.ai={key:'unit-test-stub'};ctx.P.dynasty='唐';ctx.P.conf.gameMode='yanyi';ctx.findCharByName=()=>null;ctx.extractJSON=JSON.parse;
 let candidatePrompt='';ctx.callAISmart=async text=>{candidatePrompt=text;return JSON.stringify([{name:'苏轼',birthYear:800,deathYear:900,age:40,nativeEra:'唐',probability:1},{name:'杜牧',birthYear:803,deathYear:852,age:37,nativeEra:'唐',probability:1},{name:'未来未生',birthYear:880,deathYear:920,age:30,nativeEra:'唐',probability:1},{name:'缺生年',age:30,nativeEra:'唐',probability:1}]);};
 vm.runInContext(functionSource('tm-keju.js','_kejuHistoricalWindow')+'\n'+functionSource('tm-keju.js','pickHistoricalCandidates'),ctx);

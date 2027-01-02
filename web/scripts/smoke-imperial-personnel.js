@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Real office picker, turn input, edict parser, clock, travel and report queues. No model or network calls.
+// Real office picker, turn input, clock, travel and report queues. No model or network calls.
+// 诏令正文里点到谁、写了什么，不再自动派差（12-31 旧诏令引擎删了）；官制树点的任免和问对里立的交办照旧。
 'use strict';
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), assert = require('node:assert/strict');
 const read = file => fs.readFileSync(path.resolve(__dirname, '..', file), 'utf8');
@@ -79,32 +80,6 @@ test('agent pre-settlement and a reloaded post step keep picker identity, arriva
   assert.deepEqual(g.officeTree.map(n=>n.positions[0].holder),['吏老','杨嗣昌','杨嗣昌']);
   assert.equal(count(),2);
 });
-test('picker echoes cannot mask another manual dismissal, a same-title transfer or a new concurrent office', () => {
-  for (const [command,expected] of [['罢免杨嗣昌。',['吏老','','阁老']],['命杨嗣昌为吏部左侍郎。',['杨嗣昌','','阁老']],
-                                 ['命杨嗣昌兼任内阁大学士。',['吏老','杨嗣昌','杨嗣昌']]]) {
-    const {g,c,pol,advance}=parallelSeats();
-    c._offPickerConfirm('杨嗣昌','兵部','左侍郎','兵老','resign');
-    pol.value+=command;
-    const {edictActions:ea}=c._endTurn_collectInput();
-    assert.equal(ea.appointments.filter(a=>a.source==='office-tree').length,1);
-    c.applyEdictActions(ea);
-    advance(); c._offSyncHoldersFromChars({force:true});
-    assert.deepEqual(g.officeTree.map(n=>n.positions[0].holder),expected,command);
-  }
-});
-test('manual same-title offices require a unique department, no fuzzy first-match or credit on a tie', () => {
-  for (const dept of ['', '兵部']) {
-    const {g,c,pol}=parallelSeats();
-    const effects=[]; c.adjustCharacterLoyalty=(ch,delta)=>{effects.push([ch.name,Math.sign(delta)]);};
-    pol.value='命杨嗣昌为'+dept+'左侍郎。';
-    const input=c._endTurn_collectInput();
-    assert(!input.edictActions.appointments[0].source);
-    c.applyEdictActions(input.edictActions);
-    assert.deepEqual(g.officeTree.map(n=>n.positions[0].holder),['吏老',dept?'杨嗣昌':'兵老','阁老']);
-    assert.deepEqual(effects,dept?[['兵老',-1],['杨嗣昌',1]]:[]);
-  }
-});
-
 test('an already collected picker action does not reinstate an appointment withdrawn before arrival', () => {
   const {g,c,advance}=parallelSeats();
   c._offPickerConfirm('杨嗣昌','兵部','左侍郎','兵老','resign');
@@ -133,7 +108,7 @@ test('office replacements do not spawn old/new holder tasks on either tracker or
   assert.ok(g.chars.filter(ch=>ch.name.startsWith('旧臣')).every(ch=>!ch.officialTitle));
 });
 
-test('a received travel order already handled by the office trip remains a trip, not a second deadline', () => {
+test('the office trip runs on its own clock; a commitment the model reports from the letter is kept as reported', () => {
   const {g,c,orders,appoint,advance}=harness();
   const ch=appoint('毕自严','郭允厚','户部尚书','南京');
   c._endTurn_collectInput();
@@ -150,109 +125,38 @@ test('a received travel order already handled by the office trip remains a trip,
   assert.ok(g._chronicle.some(r=>r.type==='赴任抵达'));
   orders.fromDialogue(g,[src],[]);
   advance(); advance(); advance();
-  assert.deepEqual([orders.all(g).length,g.memorials.length,(g._pendingNpcLetters||[]).length],[0,0,0]);
+  // 问对、书信里答应的事由模型抽出来，照记一件；程序不看字猜它是不是重复的赴任
+  assert.deepEqual(Array.from(orders.all(g),x=>x.c.task),[trip]);
 });
 
-test('a mixed edict keeps each assignee’s task, deadline and complete source, not the outgoing holder', () => {
-  const {g,c,orders,appoint,person,pol,advance}=harness();
-  appoint(); person('洪承畴');
-  pol.value+='\n命洪承畴核实灾况，限一回合内具奏；命毕自严清查旧账，限二回合内具奏。';
-  c._endTurn_collectInput();
-  const tasks=orders.all(g);
-  assert.equal(tasks.length,2);
-  const bi=tasks.find(x=>x.name==='毕自严').c, hong=tasks.find(x=>x.name==='洪承畴').c;
-  assert.ok(bi.task.includes('清查旧账')&&!bi.task.includes('灾况')&&!bi.task.includes('郭允厚'));
-  assert.ok(hong.task.includes('灾况')&&!hong.task.includes('旧账'));
-  assert.equal(bi.sourceText,pol.value);
-  assert.equal(bi.sourceId,hong.sourceId);
-  assert.equal(hong.deadline,1); assert.equal(bi.deadline,2);
-  advance(); assert.equal(g.memorials.length,1); assert.equal(g.memorials[0]._taskId,hong.id);
-  advance(); assert.equal(g.memorials.length,2);
-  assert.equal(orders.guardEdict(g,{edictId:bi.sourceId.slice(6),status:'completed'}).status,'executing');
-  assert.ok(g.memorials.every(m=>m.title.startsWith('交办复命：')&&!m.title.includes('交办复命｜')));
-});
-
-test('no keyword veto: retain extra duties, explicit reporting, ambiguous wording, and separate real work', () => {
-  for(const content of ['命毕自严为户部尚书，接印后核查旧账并具奏。','命毕自严为百姓请命。','令毕自严赴任后查账。','命毕自严为户部尚书·原任郭允厚着免，并于到任后复命。','命毕自严查核郭允厚任免文书。','命毕自严为户部尚书，着到任后清查仓库。','命毕自严为户部尚书，令三日内复命。','命毕自严以查清旧账后加兼户部尚书。','命毕自严为户部尚书·原任郭允厚查案后着免。']){
-    const {g,orders,appoint}=harness();
-    appoint();
-    g._edictTracker=[{id:'mixed',content,status:'pending'}];
-    orders.tick(g);
-    const tasks=orders.all(g);
-    assert.ok(tasks.some(x=>x.name==='毕自严'&&x.c.task===content),content);
-    assert.equal(tasks.length,1);
-  }
-});
-
-test('separate named and unnamed follow-ups without turning routine travel into a report', () => {
-  const {g,orders,appoint,person,advance}=harness();
-  appoint('毕自严','郭允厚','户部尚书','南京'); person('洪承畴');
-  g._edictTracker=[{id:'a',turn:1,content:'命毕自严为户部尚书，即刻赴任，接印视事。',status:'pending'},
-    {id:'b',content:'命毕自严为户部尚书并令洪承畴核账，着限一回合内具奏。',status:'pending'},
-    {id:'c',content:'命郭允厚着免。',status:'pending'},
-    {id:'d',turn:1,content:'命毕自严赴任。',status:'pending'}];
-  orders.tick(g);
-  const tasks=orders.all(g);
-  assert.equal(tasks.length,1);
-  assert.equal(tasks[0].name,'洪承畴');
-  assert.equal(tasks[0].c.deadline,1);
-  assert.equal(tasks[0].c.task,'并令洪承畴核账，着限一回合内具奏。');
-  advance();
-  assert.deepEqual(Array.from(orders.all(g),x=>x.name),['洪承畴']);
-});
-
-test('unstarted or obstructed travel and a separate task in the same conversation stay visible', () => {
-  const {g,orders,appoint,person}=harness();
+test('obstructed travel and a separate task in the same conversation each keep their own row', () => {
+  const {g,orders,appoint}=harness();
   const ch=appoint('毕自严','郭允厚','户部尚书','南京');
   const src={npc:ch.name,source_type:'鸿雁',source_conv_id:'c1',task:trip};
-  orders.fromDialogue(g,[src,{...src,task:'接印后清查仓库'}],[{npc:ch.name,source_conv_id:'c1',task:trip,status:'completed',feedback:'已赴任'}]);
-  const active=orders.all(g);
-  assert.equal(active.length,1);
-  assert.equal(active[0].c.task,'接印后清查仓库');
-  orders.fromDialogue(g,[],[{npc:ch.name,source_conv_id:'c1',task:trip,status:'completed',feedback:'已赴任'}]);
-  assert.equal(active[0].c.status,'pending');
-  const who=person('孙承宗','南京');
-  orders.fromDialogue(g,[{...src,npc:who.name}],[]);
-  assert.ok(orders.all(g).some(x=>x.name===who.name&&x.c.task===trip));
-  orders.fromDialogue(g,[{...src,source_conv_id:'blocked'}],[{npc:ch.name,source_conv_id:'blocked',task:trip,status:'obstructed',feedback:'途中受阻'}]);
-  assert.ok(orders.all(g).some(x=>x.c.status==='failed'&&x.c.feedback==='途中受阻'));
+  orders.fromDialogue(g,[src,{...src,task:'接印后清查仓库'}],[{npc:ch.name,source_conv_id:'c1',task:trip,status:'obstructed',feedback:'途中受阻'}]);
+  const rows=orders.all(g);
+  assert.deepEqual(Array.from(rows,x=>[x.c.task,x.c.status].join()),[trip+',failed','接印后清查仓库,pending']);
+  assert.equal(rows[0].c.feedback,'途中受阻');
   assert.ok(g._pendingNpcLetters.some(l=>l.content.includes('途中受阻')));
 });
 
-test('direct duplicate costs no energy; the legacy audience extractor also preserves mixed assignments', async () => {
+test('the same direct order costs energy once; the audience extractor records what the model lists', async () => {
   const {g,c,orders,appoint}=harness();
   const ch=appoint('毕自严','郭允厚','户部尚书','南京');
   g.wenduiTarget=ch.name;
   let cost=0;
   c._spendEnergy=n=>{cost+=n;};
-  c._$=id=>id==='wd-order-task'?{value:trip}:null;
-  assert.equal(c._wdDoDirectOrder(),false);
-  assert.equal(cost,0);
+  c._$=id=>id==='wd-order-task'?{value:'免除陕西田赋三个月'}:null;
+  assert.equal(c._wdDoDirectOrder(),true);
+  assert.equal(c._wdDoDirectOrder(),true);
+  assert.equal(cost,2);
+  assert.equal(g.fiscalConfig,undefined); // 面谕写了免税，也只是立了一件交办
   c.P.ai={key:'offline-fixture'};
-  g.jishiRecords=[{char:ch.name,turn:1,playerSaid:'赴任并清查仓库',npcSaid:'遵命'}];
-  c.callAI=async()=>JSON.stringify({commitments:[{task:trip},{task:'赴任后清查仓库'}]});
+  g.jishiRecords=[{char:ch.name,turn:1,playerSaid:'赴任后清查仓库',npcSaid:'遵命'}];
+  c.callAI=async()=>JSON.stringify({commitments:[{task:'赴任后清查仓库'}]});
   c.extractJSON=JSON.parse;
   await c._wd_extractCommitments(ch.name);
-  assert.deepEqual(Array.from(orders.all(g),x=>x.c.task),['赴任后清查仓库']);
-});
-
-test('remote command waits for all linked couriers; historical final states never restart it', () => {
-  const {g,c,orders,person,pol,advance}=harness();
-  person('甲臣','南京');person('乙臣','山东');
-  pol.value='命甲臣、乙臣会查盐政。';
-  c._endTurn_collectInput();
-  assert.equal(g.letters.length,2);
-  assert.equal(orders.all(g).length,0);
-  g.letters[0].status='returned'; g.letters[1].status='intercepted'; advance();
-  assert.equal(orders.all(g).length,0);
-  g.letters[1].status='replying'; orders.tick(g);
-  assert.equal(orders.all(g).length,2);
-  assert.ok(orders.all(g).every(x=>x.c.assignedDay===30));
-  for (const status of ['executed','aborted','withdrawn','cancelled','pending_delivery']){
-    g._edictTracker.push({id:status,content:'命甲臣查账',status});
-  }
-  orders.tick(g);
-  assert.equal(orders.all(g).length,2);
+  assert.deepEqual(Array.from(orders.all(g),x=>x.c.task),['免除陕西田赋三个月','赴任后清查仓库']);
 });
 
 test('legacy idle duplicates are archived without inventing completion or withdrawing real reports', () => {
@@ -262,13 +166,13 @@ test('legacy idle duplicates are archived without inventing completion or withdr
   const legacy={id:'old',task:e.content,sourceType:'edict',sourceId:'edict:'+e.id,assignedTurn:1,deadline:3,status:'delayed',overdue:true,progress:0};
   const real={...legacy,id:'real',sourceType:'direct-order',sourceId:'direct',task:'查核旧案后呈报'};
   const failed={...legacy,id:'failed',status:'failed',feedback:'道路封阻'};
-  const letter={...legacy,id:'letter',sourceType:'鸿雁',sourceId:'dialogue:l',task:trip};
+  const idle={...legacy,id:'idle',task:'命毕自严核账，限二回合内具奏'};
   const replied={...legacy,id:'replied',feedback:'人在途中，待验新印'};
-  g._npcCommitments={[ch.name]:[legacy,real,failed,letter,replied]};
+  g._npcCommitments={[ch.name]:[legacy,real,failed,idle,replied]};
   g._imperialReports=[{id:'o1',taskId:'old',reason:'overdue',state:'delivered',content:'旧复命',channel:'memorial'},
-    {id:'o2',taskId:'letter',reason:'overdue',state:'queued',content:'行程旧复命',channel:'letter'}];
+    {id:'o2',taskId:'idle',reason:'overdue',state:'queued',content:'行程旧复命',channel:'letter'}];
   g.memorials=[{_taskId:'old',_taskReportId:'o1',_taskLedgerGenerated:true,status:'pending',content:'旧复命'},{id:'real-petition',content:'任免一案请裁'}];
-  g._pendingNpcLetters=[{taskReportId:'o2',taskId:'letter',content:'行程旧复命'},{taskId:'real',content:'真实回报'}];
+  g._pendingNpcLetters=[{taskReportId:'o2',taskId:'idle',content:'行程旧复命'},{taskId:'real',content:'真实回报'}];
   const saved=JSON.parse(JSON.stringify(g)); c.GM=saved;
   orders.tick(saved); orders.tick(saved);
   const book=saved._npcCommitments[ch.name];
@@ -282,9 +186,6 @@ test('legacy idle duplicates are archived without inventing completion or withdr
   assert.ok(saved._imperialReports.every(r=>r.state==='dismissed'));
   assert.equal(saved._edictTracker[0].status,'pending');
   assert.equal(saved.chars.find(x=>x.name===ch.name)._travelTo,'北京');
-  const src={npc:ch.name,source_conv_id:'l',source_type:'鸿雁',task:trip};
-  orders.fromDialogue(saved,[src],[{...src,status:'obstructed',feedback:'途中道路封阻'}]);
-  assert.ok(orders.all(saved).some(x=>x.c.status==='failed'&&x.c.feedback==='途中道路封阻'));
 });
 
 (async()=>{

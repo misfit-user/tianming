@@ -372,25 +372,10 @@ setTimeout(() => {
     assert(spawnedTopics.some(t => /民心低迷/.test(t)), 'topic spawn should cover popular unrest');
     assert(spawnedTopics.some(t => /国帑亏空/.test(t)), 'topic spawn should cover fiscal deficit');
     assert(spawnedTopics.some(t => /弹劾/.test(t)), 'topic spawn should cover censor impeachment party');
-    assert(spawnedTopics.some(t => /御案时政/.test(t)), 'topic spawn should cover current issues');
-    assert(spawnedTopics.some(t => /边报入闻|灾异入闻/.test(t)), 'topic spawn should cover evtLog natural events');
+    assert(!spawnedTopics.some(t => /御案时政/.test(t)), 'currentIssues 里的字眼不再自动变成廷议议题');
+    assert(!spawnedTopics.some(t => /边报入闻|灾异入闻/.test(t)), '日志里写着「边」「灾」不再自动变成廷议议题');
     assert(!spawnedTopics.some(t => /Party strife|Popular sentiment|Treasury deficit/.test(t)), 'topic spawn should not leak English fallback text');
     assert(GM._pendingTinyiTopics.some(t => t && /弹劾/.test(t.topic || '')), 'pending topics should include the censor impeachment topic');
-
-    GM._pendingTinyiTopics = [];
-    GM._chronicleTracks = [
-      { id: 'cc-track', sourceType: 'changchao', status: 'active', title: '河工整饬', startTurn: 1, expectedEndTurn: 11, progress: 90, currentStage: 'started' },
-      { id: 'meta-track', sourceType: 'tingyi_pending', status: 'active', title: '旧廷议', startTurn: 1, expectedEndTurn: 11, progress: 95, currentStage: '\u8BB0\u5F55' }
-    ];
-    GM.turn = 11;
-    sandbox._ty3_tickChronicleTracks();
-    const ccTrack = GM._chronicleTracks.find(t => t && t.id === 'cc-track');
-    const metaTrack = GM._chronicleTracks.find(t => t && t.id === 'meta-track');
-    assertEq(ccTrack.currentStage, '验收待复', 'changchao track should advance into Chinese verify stage');
-    assert(ccTrack._verifyPrompted, 'changchao track should prompt a 95% verification topic');
-    assert(GM._pendingTinyiTopics.some(t => t && t.trackId === 'cc-track' && /议复/.test(t.topic || '')), 'changchao track should spawn a verification topic');
-    assert(!metaTrack._verifyPrompted, 'tingyi_pending tracks should stay metadata-only and not spawn verification');
-    assert(!GM._pendingTinyiTopics.some(t => t && t.trackId === 'meta-track'), 'metadata-only tracks should not spawn verification topics');
 
     const reviewMemories = [];
     sandbox.NpcMemorySystem = {
@@ -444,7 +429,7 @@ setTimeout(() => {
       title: '亲诏处分',
       assignee: 'review-assignee',
       proposerParty: 'extra-party',
-      feedback: 'backfire',
+      status: 'backfire',
       turn: 17
     });
     assertEq(debateReview.venueType, '廷议', 'tinyi review should use Chinese venue type');

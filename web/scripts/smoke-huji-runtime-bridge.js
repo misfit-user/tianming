@@ -144,7 +144,7 @@ load('tm-huji-runtime-bridge.js', sandbox);
 
 const Bridge = sandbox.TM.HujiRuntimeBridge;
 assert(Bridge && typeof Bridge.maintain === 'function', 'TM.HujiRuntimeBridge.maintain should exist');
-assert(typeof Bridge.recordPlayerOperation === 'function', 'bridge should record player operations');
+assert(!('recordPlayerOperation' in Bridge) && !('classifyPlayerOperation' in Bridge), '户籍桥只对账，不读玩家写的话');
 assert(typeof Bridge.formatForPrompt === 'function', 'bridge should format prompt package');
 assert(typeof Bridge.snapshot === 'function', 'bridge should expose snapshot');
 
@@ -181,26 +181,9 @@ assert(sandbox.GM.military.servicePool.availableRecruits > 0, 'military service 
 assert(sandbox.GM.population.military.servicePool === sandbox.GM.military.servicePool, 'population military should mirror service pool');
 assert(sandbox.GM.military.servicePool.activeSoldiers === 9200, 'service pool should read active GM.armies strength');
 
-const op = Bridge.recordPlayerOperation(sandbox.GM, {
-  channel: 'edict',
-  text: '诏令大造黄册，清查隐户；议一条鞭折银，并募兵三千守边。',
-  linkedIssue: 'hukou-census'
-}, { turn: 88, source: 'smoke-player-op' });
-assert(op && op.ok, 'player operation should be recorded');
-assert(op.operation.tags.indexOf('hukou') >= 0, 'operation should be tagged hukou');
-assert(op.operation.tags.indexOf('corvee') >= 0, 'operation should be tagged corvee');
-assert(op.operation.tags.indexOf('military') >= 0, 'operation should be tagged military');
-assert(sandbox.GM._hujiRuntimeBridge.operations.length >= 1, 'operation ledger should be kept');
-assert(sandbox.GM._socialPoliticalSignals.items.some(s => s.sourceSystem === 'huji-runtime-bridge'), 'bridge should write social/political signal');
-
-sandbox.TM.PlayerActionSignals.record(sandbox.GM, {
-  source: 'right-rail',
-  kind: 'edict',
-  text: '命户部招抚流民，编设保甲，核实军户逃亡。',
-  topic: '户口整顿'
-});
-Bridge.maintain(sandbox.GM, { scenario, turn: 88, source: 'smoke-player-scan', includePlayerSignals: true });
-assert(sandbox.GM._hujiRuntimeBridge.operations.some(x => x.text.indexOf('招抚流民') >= 0), 'bridge should scan player action signals');
+sandbox.TM.PlayerActionSignals.record(sandbox.GM, { source: 'right-rail', kind: 'edict', text: '命户部招抚流民，编设保甲，核实军户逃亡，清查隐户，募兵三千守边。', topic: '户口整顿' });
+Bridge.maintain(sandbox.GM, { scenario, turn: 88, source: 'smoke-player-scan' });
+assert(!sandbox.GM._hujiRuntimeBridge.operations && !sandbox.GM.huji_actions && !((sandbox.GM._socialPoliticalSignals || {}).items || []).some(s => /^(huji-runtime-bridge|player-action)$/.test(s.sourceSystem)), '诏书里写满户籍的字眼，对账时也不立项、不牵动阶层');
 
 const firstHardLinkPass = Bridge.maintain(sandbox.GM, { scenario, turn: 88, source: 'smoke-before-hard-links' });
 sandbox.TM.MinxinHardLinks.tick(sandbox.GM, { turn: 88, source: 'smoke-hard-links' });
@@ -247,10 +230,9 @@ assert(/Huji Runtime Bridge/.test(prompt), 'prompt should identify bridge');
 assert(/hukouLedger/.test(prompt), 'prompt should include hukou ledger');
 assert(/corveeLedger/.test(prompt), 'prompt should include corvee ledger');
 assert(/militaryServicePool/.test(prompt), 'prompt should include military pool');
-assert(/playerHujiOperations/.test(prompt), 'prompt should include player operations');
 
 const snap = Bridge.snapshot(sandbox.GM, { limit: 5 });
-assert(snap.hukou && snap.corvee && snap.military && snap.operations.length >= 2, 'snapshot should expose all bridge sections');
+assert(snap.hukou && snap.corvee && snap.military, 'snapshot should expose all bridge sections');
 
 let exactSmallBreakdowns = true;
 for (let total = 0; total <= 100; total++) {

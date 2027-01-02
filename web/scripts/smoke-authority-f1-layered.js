@@ -190,15 +190,7 @@ testPerceived(20, 60, 22.6, 'lost stage remains close to true value');
   const context = createContext();
   setupAuthority(context, 55, 20);
   loadF1Stack(context);
-  assert(context.PhaseF1 && typeof context.PhaseF1.checkDecreeRealtime === 'function', 'PhaseF1 compatibility API is exported');
-  context.GM.huangquan.index = 80;
-  let res = context.PhaseF1.checkDecreeRealtime('命尚书即日拨银十万修江南水利，半年考核');
-  assert(res.ok === true && res.mode === 'fiveElementsStrict', 'strict decree check accepts complete decree');
-  res = context.PhaseF1.checkDecreeRealtime('修水利');
-  assert(res.ok === false && res.missing.includes('时日') && res.missing.includes('执行人'), 'strict decree check reports missing elements');
-  context.GM.huangquan.index = 50;
-  res = context.PhaseF1.checkDecreeRealtime('修水利');
-  assert(res.ok === true && res.mode === 'ministerAmplify', 'balanced phase does not hard reject incomplete decree');
+  assert(context.PhaseF1 && !context.PhaseF1.checkDecreeRealtime, '诏书缺不缺时日、执行人，程序不照字眼查');
 }
 
 {

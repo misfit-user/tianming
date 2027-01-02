@@ -144,7 +144,8 @@ assert(partyGoal.proposer === 'Minister A', 'party topic should attach party lea
 assert(Array.isArray(partyGoal.supportingClasses) && partyGoal.supportingClasses.indexOf('Merchants') >= 0, 'party topic should carry supporting classes');
 assert(partyGoal.origin && partyGoal.origin.sourceType === 'party_goal' && partyGoal.origin.sourceName === 'Reformers', 'party topic should carry origin metadata');
 assert(Array.isArray(partyGoal.relationEvidence) && partyGoal.relationEvidence.some(e => e && e.className === 'Merchants' && e.partyName === 'Reformers'), 'party topic should retain class-party binding evidence');
-assert(sandbox._ty3_partyStanceOnTopic('Reformers', partyGoal.topic) === 'support', 'party goal should count as a supportive stance');
+assert(sandbox._ty3_partySideOnTopic('Reformers', partyGoal) === 'support', 'the party that raised the topic should side with it');
+assert(sandbox._ty3_partySideOnTopic('Old Guard', partyGoal) === 'oppose', 'a party that names the proposer party as an enemy should oppose');
 
 const classPressure = sandbox.GM._pendingTinyiTopics.find(t => t && t.sourceType === 'class_pressure' && t.className === 'Merchants');
 assert(classPressure, 'low-satisfaction class demand should spawn a tinyi topic');

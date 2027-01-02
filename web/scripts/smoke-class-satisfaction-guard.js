@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* eslint-env node */
 // smoke-class-satisfaction-guard.js — 阶层满意度治本守卫（2026-06-12）
-// 验五病根修复：①方向感知（标签只读事由·惠政反转）②权威反转（AI delta 为主·矩阵为先验）
+// 验五病根修复：①②加减只认推演给的数，事由里写什么字都不算
 // ③总预算闸（多源同回合净变动封顶+近账）④读病（合法 0 不读成 50）⑤党派胜负耦合限幅
 // ＋校准器关闸源码契约（绝对值禁设·demands 不覆盖）。
 'use strict';
@@ -30,24 +30,14 @@ function mkRoot() {
   return r;
 }
 
-// ── ① 方向感知 ──
-ok(CE.deriveDirection('朝廷蠲免赋税并放粮赈济') === 1, '① 蠲赈减免 → 惠政 +1');
-ok(CE.deriveDirection('加派辽饷·摊派各府') === -1, '① 加征摊派 → 苛政 -1');
-ok(CE.deriveDirection('市面如常') === 0, '① 无方向词 → 0');
-ok(CE.deriveDirection('蠲免一半·其余加征') === 0, '① 惠虐并见 → 0（矩阵静默信 AI）');
-
-const r1 = mkRoot();
-const peasant = { name: '佃农', size: '30%', satisfaction: 10, influence: 10, demands: '减赋免派·禁止兼并', description: '赋役最重，最易破产' };
-r1.classes = [peasant];
-const c1 = CE.applyClassChange(r1, peasant, { name: '佃农', reason: '朝廷蠲免赋税并放粮赈济灾民' }, { turn: 12, source: 'smoke' });
-ok(c1.direction === 1 && c1.applied.satisfaction > 0, '① 惠政对受害最重阶层为正向 (applied=' + c1.applied.satisfaction + ')');
-ok(peasant.satisfaction === 20, '① 佃农 10→20（tax 基线 -15 反转 +15·clamp ±10）');
-// 旧病根：阶层自身静态文本不再当事由匹配
-const r1b = mkRoot();
-const peasant2 = { name: '佃农', size: '30%', satisfaction: 30, influence: 10, demands: '减赋免派·禁止兼并', description: '赋役最重' };
-r1b.classes = [peasant2];
-const c1b = CE.applyClassChange(r1b, peasant2, { name: '佃农', reason: '与税赋无关的寻常往来' }, { turn: 12, source: 'smoke' });
-ok(c1b.tags.indexOf('corvee') < 0 && c1b.tags.indexOf('privilege') < 0, '① 静态 demands/description 不再派生标签（旧版必中 corvee/privilege）');
+// ── ① 事由是给人看的话，程序不从里头认字 ──
+ok(!('deriveDirection' in CE) && !('deriveTagsFromReason' in CE), '① 照事由字眼判惠政苛政的函数没了');
+for (const reason of ['朝廷蠲免赋税并放粮赈济灾民', '加派辽饷·摊派各府·强征徭役', '市面如常']) {
+  const r1 = mkRoot(), peasant = { name: '佃农', size: '30%', satisfaction: 10, influence: 10, demands: '减赋免派·禁止兼并', description: '赋役最重，最易破产' };
+  r1.classes = [peasant];
+  const c1 = CE.applyClassChange(r1, peasant, { name: '佃农', reason }, { turn: 12, source: 'smoke' });
+  ok(c1.applied.satisfaction === 0 && c1.applied.influence === 0 && peasant.satisfaction === 10 && JSON.stringify(peasant.unrestLevels) === JSON.stringify({ grievance: 60, petition: 70, strike: 80, revolt: 90 }), '① 没给数，事由写「' + reason.slice(0, 6) + '」也一分不动');
+}
 
 // ── ② 权威反转 ──
 const r2 = mkRoot();
@@ -55,14 +45,13 @@ const gentry = { name: '士绅', size: '12%', satisfaction: 50, influence: 50 };
 r2.classes = [gentry];
 const c2 = CE.applyClassChange(r2, gentry, { name: '士绅', satisfaction_delta: 99, influence_delta: -99, reason: '加税徭役' }, { turn: 12, source: 'smoke' });
 ok(c2.ai.satisfaction === 12 && c2.ai.influence === -8, '② AI delta clamp ±12/±8');
-ok(c2.applied.satisfaction === 12, '② 异号信 AI（旧版被矩阵 30% 限幅夹成 -3）');
+ok(c2.applied.satisfaction === 12, '② 推演给加，事由写「加税徭役」也照加');
 ok(gentry.satisfaction === 62, '② 50→62');
-// 同号取强者不叠加
 const r2b = mkRoot();
 const farmer = { name: '自耕农', size: '20%', satisfaction: 40, influence: 25 };
 r2b.classes = [farmer];
 const c2b = CE.applyClassChange(r2b, farmer, { name: '自耕农', satisfaction_delta: 5, reason: '蠲免田赋' }, { turn: 12, source: 'smoke' });
-ok(c2b.applied.satisfaction === 10, '② 同号取强者：AI+5 与基线+10(反转夹10) → +10 非 +15 (got ' + c2b.applied.satisfaction + ')');
+ok(c2b.applied.satisfaction === 5, '② 给五就是五，不因「蠲免」加码 (got ' + c2b.applied.satisfaction + ')');
 
 // ── ③ 总预算闸 ──
 const c3 = CE.applyClassChange(r2, gentry, { name: '士绅', satisfaction_delta: -12, reason: '又有变故' }, { turn: 12, source: 'smoke' });

@@ -1022,7 +1022,7 @@
         Object.keys(GM.wenduiHistory).forEach(function(name) {
           if (!onStageNames[name]) return;
           var msgs = GM.wenduiHistory[name] || [];
-          var recent = (typeof _tmFilterWenduiEntries === 'function' ? _tmFilterWenduiEntries(msgs, GM) : msgs).filter(function(m){ return (curTurn - (m.turn || curTurn)) <= recentTurns; }).slice(-4);
+          var recent = msgs.filter(function(m){ return (curTurn - (m.turn || curTurn)) <= recentTurns; }).slice(-4);
           if (recent.length > 0) {
             var innerXml = recent.map(function(m){
               var who = (m.role === 'player' || m.role === 'user') ? '帝' : '臣';
@@ -1164,9 +1164,7 @@
           }
           return s;
         };
-        // 刀B·过滤与本局 GM 生死态冲突的记忆条目（治老玩家已污染 ch._memory·npc-hearts 不喂污染条）
-        var _cleanMem = (typeof _tmFilterMemories === 'function') ? _tmFilterMemories(c._memory, GM) : (c._memory || []);
-        var sorted = _cleanMem.slice().sort(function(a,b){ return _memScore(b) - _memScore(a); });
+        var sorted = (c._memory || []).slice().sort(function(a,b){ return _memScore(b) - _memScore(a); });
         // ★2026-07-01 codex-fix S1:hearts 门槛 impMin 随模型上下文动态(3~9·见 tm-ai-infra heartsImportanceMin)·中/小上下文可到 7~8·
         //   会把 imp6 的正式问对记忆挡在推演外。额外放行「近2回合内 importance>=6」的记忆(典型=刚发生的问对/奏疏交谈)·
         //   令新近君臣交谈无论动态门槛多高都能进推演·不改其 importance(避伤疤膨胀)。先过滤后截断·以保其入选。
@@ -1179,8 +1177,8 @@
         //   取最近回合中(turn 最新、同 turn 取 importance 最高)一条·若未入选则占最后 1 槽(perChar<=1 时独占·定义性伤疤已在 <self>)。
         var _lastTurnGate = (GM.turn || 0) - 1;
         var _freshest = null;
-        for (var _fi = 0; _fi < _cleanMem.length; _fi++) {
-          var _fm = _cleanMem[_fi];
+        for (var _fi = 0; _fi < (c._memory || []).length; _fi++) {
+          var _fm = (c._memory || [])[_fi];
           if (!_fm || (_fm.turn||0) < _lastTurnGate) continue;
           if (!_freshest || (_fm.turn||0) > (_freshest.turn||0) || ((_fm.turn||0) === (_freshest.turn||0) && (_fm.importance||0) > (_freshest.importance||0))) _freshest = _fm;
         }
@@ -1236,7 +1234,7 @@
         //   已入上方 <memory> 的不重挂)显式挂 <with>·令两人同场时 AI 见得到"他们之间发生过什么"·对手戏不靠猜。
         try {
           var _gBest = {};
-          _cleanMem.forEach(function(m) {
+          (c._memory || []).forEach(function(m) {
             var w = m && m.who;
             if (!w || w === c.name || !_present[w] || (m.importance || 0) < 5) return;
             if (top.indexOf(m) >= 0) return;  // 已作 <memory> 注入·不重挂
@@ -1277,7 +1275,7 @@
               var _sc = c2._scars[c2._scars.length - 1];
               if (_sc) _defMem = String(_sc.event || '').slice(0, 26) + (_sc.emotion ? '[' + _sc.emotion + ']' : '');
             } else if (Array.isArray(c2._memory) && c2._memory.length) {
-              var _mm = ((typeof _tmFilterMemories === 'function') ? _tmFilterMemories(c2._memory, GM) : c2._memory).slice().sort(function(a, b){ return (b.importance || 0) - (a.importance || 0); })[0];
+              var _mm = c2._memory.slice().sort(function(a, b){ return (b.importance || 0) - (a.importance || 0); })[0];
               if (_mm && _mm.event) _defMem = String(_mm.event).slice(0, 26);
             }
           } catch (_dmE) {}
@@ -1458,27 +1456,6 @@
     tp += '  ※ estimatedDays = 从下旨当日起算的【总】天数（参考剧本驿路·急递 400 里/日·常驿 200 里/日）。两头都在地图上时系统按真实路程重算，这个数只在地名对不上地图时才用。系统会在本回合 endTurn 自动扣 ' + (typeof _getDaysPerTurn === 'function' ? _getDaysPerTurn() : 30) + ' 天·不要 AI 自己扣·照实写总天数。\n';
     tp += '  ※ 已在【旅程在途】列出的角色·不得再次输出 travelTo（会被 applier 幂等保护拒绝并记"复诏催程"）·若需改目的地·先写 reason 说明并直接给新 travelTo·applier 会按新终点重启。\n';
     tp += '  ※ 在途角色不得在 zhengwen/events/npc_actions 中被叙事为"在京视事/出席朝议/参与议政"——他人在路上。可叙事其旅途见闻、地方迎送、信使追及。\n';
-    // 移动对账层·本回合玩家明确下达的移动令（确定性捕获·逐条必须输出 travelTo·否则引擎自动兜底落地）
-    if (GM._turnMoveCommands && GM._turnMoveCommands.length > 0) {
-      tp += '  ※【本回合玩家明确移动令·下列每条都必须在 char_updates 中输出对应 travelTo】\n';
-      GM._turnMoveCommands.forEach(function(mc){
-        tp += '    · ' + mc.char + ' → ' + mc.to + '（须输出 char_updates:[{name:"' + mc.char + '",travelTo:{toLocation:"' + mc.to + '",estimatedDays:N,reason:"…"}}]）\n';
-      });
-      tp += '    ※ 若漏输出·引擎将按玩家规则自动落地（"即时抵达"规则在线则当回合到位·否则启程在途）·但叙事会与数据脱节·务必自己逐条输出 travelTo。\n';
-    }
-    // 财政改革对账层·本回合玩家明确的开源/肃贪改革（确定性捕获·引擎已保证必生效·AI 只按情境定"力度"）
-    if (GM._turnFiscalReforms && GM._turnFiscalReforms.length > 0) {
-      tp += '【本回合玩家财政改革·你按情境定力度·改革本身已必生效】\n';
-      tp += '  ※ 下列改革引擎已确定性落账（必生效·不会"纹丝不动"）·你只需按本回合情境（推行阻力/民心/吏治/改革决心/地方配合）定"力度"·在 reform_effects 中输出：\n';
-      GM._turnFiscalReforms.forEach(function(fr){
-        tp += '    · ' + fr.type + '（' + (fr.raw || '') + '）\n';
-      });
-      tp += '  ※ reform_effects:[{type, complianceDelta?, rateDelta?, corruptionDelta?}]·type 用上列英文标识·\n';
-      tp += '    · anticorruption(肃贪/整饬吏治) → complianceDelta 0~0.20（升中央起运到账率·抑起运段截留）＋ corruptionDelta 0~15（降本势力州县腐败浊度·抬面板实征率 + 经央地 corrPenalty 真账增收）\n';
-      tp += '    · saltreform(盐法/盐课) → rateDelta -0.20~+0.20：盐课税率增减\n';
-      tp += '    · 力度随情境：大刀阔斧/众正盈朝/民心归附→偏高；阻力重重/敷衍塞责/积弊深→偏低。漏给则引擎按粗保底落地（仍生效·只是不随情境浮动）。\n';
-      tp += '    · landsurvey(清丈)/openmaritime(开海)/encouragefarming(劝农) 为开关型·引擎自动落地（查隐田/弛海禁/劝农政策）·无需给数值。\n';
-    }
     // ═══ 通用启动约束·防"叙事而无 schema entry"导致下回合才启动 ═══
     tp += '【启动型动作·必须本回合产生 schema entry·不得仅 zhengwen 叙事】\n';
     tp += '  ※ 玩家本回合行动若属【启动型】，必须在对应 schema 字段输出至少一条新 entry，配合"起步"值表现刚启动·不可只在 zhengwen/shilu 叙事而无对应字段：\n';
@@ -1927,7 +1904,7 @@
     tp += '  1. 我的处境如何？——忠诚/压力/野心数值 + 最近经历（参考心绪记忆）\n';
     tp += '     被表扬→自信膨胀；被冷落→怨恨积累；被背叛→信任崩塌\n';
     tp += '  2. 我在意什么？——personalGoal是否被满足？离目标更近还是更远了？\n';
-    tp += '     目标满足度高→安分守己；目标受挫→铤而走险\n';
+    tp += '     志愿得遂→安分守己；志愿受挫→铤而走险\n';
     tp += '  3. 谁是我的盟友、谁是我的敌人？——亲疏关系 + 恩怨记录\n';
     tp += '     恩人有难→拼命相救；仇人得势→暗中破坏\n';
     tp += '  4. 当前局势对我有利还是不利？——势力格局、党派形势、君主态度\n';
@@ -3747,7 +3724,7 @@
     sysP += '\n- class_alert_responses: \u56DE\u5E94\u9636\u5C42\u4E34\u754C\u8B66\u62A5\uFF08alertId\u3001action=address/defer/partial\u3001reason\uFF09';
     sysP += '\n- regent_decisions: \u6444\u653f\u51b3\u65ad\uFF08action\u3001subject\u3001regentName\u3001hardCeiling\u3001reason\uFF09';
     sysP += '\n- reissue_topics: \u5efa\u8bae\u5c06\u7559\u4e2d\u518c\u8bae\u9898\u8d77\u590d\u518d\u8bae\uff08topic\u3001reason\uff09';
-    sysP += '\n- army_changes: 修改部队兵力/士气/训练(写 training_delta·练兵真生效)/统帅（降至0→全军覆没；统帅或主将变更必须写 commander/newCommander，不能只写在叙事里）';
+    sysP += '\n- army_changes: 修改部队兵力/士气/训练(写 training_delta·练兵真生效)/统帅（降至0→全军覆没；统帅或主将变更必须写 commander/newCommander，不能只写在叙事里）；增兵写 action：recruit 实募（扣银粮、占兵源）、reinforce 别处调入（不扣），不写按实募算';
     sysP += '\n  调往别处写 destination，按路程逐块行军（日行一舍，在途的见【行军状况】）；location 写本地块或其四邻的当回合改驻，写到更远处的同样按路程行军。两者都只写舆图上的地块名（见【诸军驻地】），舆图上认不出是哪块地的不落地、退回。';
     sysP += '\n- armory_procurement: 采买军备（玩家诏令市买/外购军械时·银→军备入武库·应急且贵·非自产）。格式 [{"category":"火器","quantity":300,"channel":"市舶/茶马互市/边市","reason":"红夷炮外购"}]。category=甲胄/兵刃/弓弩/火器/战马(或原料铁/硝石/皮革/木)·按市价扣国库银(火器/战马尤贵·买比造贵)。★渠道把关:火器外购须已开海或通贡市舶、市马须有茶马互市边镇——无渠道则 feasibility 标不合理勿采。国库不继则按可负担减采。';
     sysP += '\n  ★交战伤亡只写 battleResult，每场唯一 battleId，重报沿用，不再用 army_changes 扣兵。疾病、行军、裁汰等独立减员写 army_changes（soldiers_delta 用负数，sourceKind:"attrition"，另给与战果不同的稳定 effectId，重报沿用），不能只写在叙事里。name 须是该军的精确番号或其主帅姓名（如"后金·两红旗(代善领)"或"代善"）；只写势力名（如"后金"含多支旗军）无法定位到具体军，折损会落空——敌军每回合"折几千却永远杀不完"正是此故。';

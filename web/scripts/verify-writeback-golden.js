@@ -7,9 +7,8 @@
 //   的行为等价性。真值面：跑 writeBack 后 canonical(GM) + GM._unappliedChanges（含于 GM）
 //   + addEB 调用序（spy）+ ctx.record/ctx.apply/ctx.meta 发布字段。
 // 双路（★不许误定义 callAI 污染确定性路）：
-//   Path A（确定性核心）：不定义 callAI/callAIWithTools → niyi/reconcile 的 await 分支自跳。
-//   Path B（await 覆盖）：stub callAI+callAIWithTools（确定性返回）+ 置 GM._needsReconcile +
-//     GM.memorials 待批 → 走通 niyi/奏疏代拟/reconcile 三处 await。
+//   Path A（确定性核心）：不定义 callAI → 拟议、代拟的 await 分支自跳。
+//   Path B（await 覆盖）：stub callAI（确定性返回）+ GM.memorials 待批 → 走通拟议、奏疏代拟两处 await。
 // 确定性护栏：冻结 Date.now / Math.random；两路各起独立 sandbox（互不污染）。
 // 用法：
 //   node scripts/verify-writeback-golden.js --record   # 落盘金样基线（改 writeBack 前跑一次）
@@ -453,22 +452,14 @@ async function runPath(kind) {
   sandbox.GM = GM;
 
   if (kind === 'B') {
-    // Path B：定义 callAI/callAIWithTools（确定性）+ 触发 reconcile
+    // Path B：定义 callAI（确定性）
     sandbox.callAI = function(prompt) {
       // niyi 解析 [{i,niyi}] → 置 m._fuchenNiyi（可观测·令漏 await 被金样抓）；
-      // 奏疏代拟因无 _needsAiBody 不触发；reconcile else 分支只读 toolCalls(空)·忽略此文本。
+      // 奏疏代拟因无 _needsAiBody 不触发。
       return Promise.resolve('[{"i":1,"niyi":"依议·先勘河工"},{"i":2,"niyi":"下有司核议"}]');
     };
-    sandbox.callAIWithTools = function(prompt, tools, opts) {
-      return Promise.resolve({ text: '', toolCalls: [], fallback: false });
-    };
-    GM._needsReconcile = {
-      warnings: { personnel: 2, fiscal: 1 },
-      narrativeSnapshot: '叙事节选：河工议而未决。',
-      structuredSnapshot: { personnel_changes: [], office_assignments: [], fiscal_adjustments: [], military_changes: [] }
-    };
   }
-  // Path A：不定义 callAI/callAIWithTools（确定性核心）
+  // Path A：不定义 callAI（确定性核心）
 
   const ctx = {
     input: {},

@@ -720,7 +720,7 @@ function _wdDoDirectOrder() {
   var dl=_$('wd-order-deadline'),deadline=dl?Number(dl.value):3;
   if(!(typeof TM!=='undefined'&&TM.ImperialOrders)){if(typeof toast==='function')toast('交办核验模块未就绪');return false;}
   var willingness=Math.max(0,Math.min(1,((Number.isFinite(ch.loyalty)?ch.loyalty:50)+(Number.isFinite(ch._rapport)?ch._rapport:50))/200));
-  var result=TM.ImperialOrders.create(GM,ch.name,text,{deadline:deadline,willingness:willingness,executeTax:true});
+  var result=TM.ImperialOrders.create(GM,ch.name,text,{deadline:deadline,willingness:willingness});
   if(!result.ok){if(typeof toast==='function')toast(result.reason);return false;}
   if(result.duplicate){if(typeof toast==='function')toast('此项交办已经登记，未重复扣精力');return true;}
   if(typeof _spendEnergy==='function')_spendEnergy(2,'面谕差遣');
@@ -728,7 +728,7 @@ function _wdDoDirectOrder() {
   GM.wenduiHistory[ch.name].push({role:'system',content:'【面谕】命'+ch.name+'：'+text+'（限'+result.task.deadline+'回合）',taskId:result.task.id,turn:GM.turn});
   if(typeof addEB==='function')addEB('问对·差遣',ch.name+'领命：'+text);
   if(TM.Qiju)TM.Qiju.recordEntry({turn:GM.turn,content:'【面谕】'+ch.name+'：'+text,category:'问对',taskId:result.task.id});
-  if(typeof toast==='function')toast(result.task.executionBlock?'已登记交办；税务执行受阻：'+result.task.executionBlock:'交办已登记；完成须核验，期限到时须复命');
+  if(typeof toast==='function')toast('交办已登记；完成须核验，期限到时须复命');
   return true;
 }
 // ★2026-07-01 W4·交办追踪面板:GM._npcCommitments 数据早已结构化(进度/期限/意愿/复命/逾期兜底全齐)·但只散落进混排事件流·
@@ -1147,14 +1147,6 @@ function _wdResolveAudienceReplyText(name, ch, parsed, rawReply) {
   return _wdSanitizeDialogueReplyText(name, ch, parsed, rawReply);
 }
 
-// 刀B·给带生死矛盾（如「魏忠贤已伏诛」而本局魏在世）的问对历史条目打 _histConflict 标；回放侧据标跳过。
-// 回复原文已展示给玩家不能拒收，故只打标不拒写；检测器安家 tm-mechanics-memory.js·此处 typeof 守卫调用。
-function _wdFlagVitalConflict(entry) {
-  try {
-    if (entry && typeof entry.content === "string" && typeof _tmDetectVitalConflict === "function" && _tmDetectVitalConflict(entry.content)) entry._histConflict = true;
-  } catch (_) {}
-  return entry;
-}
 function _wdCommitAudienceOpening(name, ch, replyText) {
   // 无模型答复时只出示已有账目，不以 NPC 口吻捏造复命，也不记作起居注发言。
   var agenda = !replyText && ch && !ch._envoy && _wdDeriveAudienceAgenda(ch);
@@ -1168,7 +1160,7 @@ function _wdCommitAudienceOpening(name, ch, replyText) {
     GM.wenduiHistory[name].push({ role: 'system', content: safeText, taskId: agenda.taskId, turn: GM.turn });
     return bubble;
   }
-  GM.wenduiHistory[name].push(_wdFlagVitalConflict({ role: 'npc', content: safeText, turn: GM.turn }));
+  GM.wenduiHistory[name].push({ role: 'npc', content: safeText, turn: GM.turn });
   if (!GM.jishiRecords) GM.jishiRecords = [];
   GM.jishiRecords.push({ turn: GM.turn, char: name, playerSaid: '（NPC主动求见）', npcSaid: safeText, mode: 'formal' });
   return bubble;
@@ -2110,7 +2102,6 @@ async function _wd_extractCommitments(targetName, guardCtx) {
       if (!c || !c.task) return;
       var _cTask = String(c.task || '').trim();
       if (!_cTask) return;
-      if (!c.conditions && typeof TM !== 'undefined' && TM.ImperialOrders && TM.ImperialOrders.managedPersonnel && TM.ImperialOrders.managedPersonnel(ch, _cTask)) return;
       var _cKey = _cTask.slice(0, 30);
       var _dupCommit = GM._npcCommitments[targetName].find(function(old) {
         if (!old || old.assignedTurn !== GM.turn) return false;
@@ -2538,9 +2529,7 @@ async function sendWendui(paperTicket){
         // 映 user+纪事前缀·相邻 user 合并(防严格交替 API 400)。
         var _isSys = h.role === 'system';
         var _r = (h.role === 'player' || _isSys) ? 'user' : 'assistant';
-        // 刀B·生死矛盾条目(标记 或 运行时侦测)不原样回放：assistant 位置以占位替换(保 Q-A 配对/上下文深度·避免删条致相邻 user 合并)
-        var _vitalBad = (_r === 'assistant') && (h._histConflict || (typeof _tmWenduiEntryConflict === 'function' && _tmWenduiEntryConflict(h, GM)));
-        var _c = _isSys ? ('【朝廷纪事·非对话】' + h.content) : (_vitalBad ? '（前次答复所述人物存殁与本局不符·已作废）' : h.content);
+        var _c = _isSys ? ('【朝廷纪事·非对话】' + h.content) : h.content;
         var _last = messages[messages.length - 1];
         if (_last && _last.role === 'user' && _r === 'user') _last.content += '\n' + _c;
         else messages.push({ role: _r, content: _c });
@@ -2693,7 +2682,7 @@ async function sendWendui(paperTicket){
           const receipt=TM.MemorialExhibit?.finishShowing?.(shownPapers);
           if (receipt) _wdEntry._shown=receipt;
         }
-        GM.wenduiHistory[name].push(_wdFlagVitalConflict(_wdEntry));
+        GM.wenduiHistory[name].push(_wdEntry);
         // 性能·2026-06-10·写入端封顶:单人 400 条(AI 上下文只用 slice(-10)·UI 只渲最近 60·起居注/纪事另有完整留痕)·防长局单人史无界膨胀存档
         if (GM.wenduiHistory[name].length > 400) GM.wenduiHistory[name] = GM.wenduiHistory[name].slice(-400);
         // #4·君臣私交长弧：每次问对累积亲信度（私下更快·负面交流不涨·封顶100）
@@ -2782,7 +2771,7 @@ async function sendWendui(paperTicket){
               + '<div class="wendui-npc-bubble wd-selectable">' + escHtml(_crText) + '</div></div>';
             chat.appendChild(_crDiv);
             if (!GM.wenduiHistory[cr.name]) GM.wenduiHistory[cr.name] = [];
-            GM.wenduiHistory[cr.name].push(_wdFlagVitalConflict({ role:'npc', content:_crText, turn:GM.turn, mode:_wenduiMode, _confrontWith:name }));
+            GM.wenduiHistory[cr.name].push({ role:'npc', content:_crText, turn:GM.turn, mode:_wenduiMode, _confrontWith:name });
             if (Array.isArray(GM.jishiRecords)) GM.jishiRecords.push({ turn:GM.turn, char:cr.name, playerSaid:'〔' + name + '对质·在场〕' + msg, npcSaid:_crText, loyaltyDelta:0, mode:_wenduiMode });
           });
           chat.scrollTop = chat.scrollHeight;
@@ -2907,7 +2896,7 @@ async function sendWendui(paperTicket){
     if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = '奉旨'; }
   }else{
     var fb=ch&&ch.dialogues&&ch.dialogues[0]?ch.dialogues[0]:'臣谨遵。';
-    GM.wenduiHistory[name].push(_wdFlagVitalConflict({role:'npc',content:fb,toneEffect:'本地预设'}));
+    GM.wenduiHistory[name].push({role:'npc',content:fb,toneEffect:'本地预设'});
     _wdAppendNpcBubble(chat, name, ch, fb, 0, null, '本地预设');
     chat.scrollTop=chat.scrollHeight;
   }

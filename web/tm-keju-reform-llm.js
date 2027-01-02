@@ -92,21 +92,8 @@
   }
 
   function _kjpDescriptorFallback(descriptor) {
-    // 关键字匹配 hardcode·LLM 不在时
-    var d = String(descriptor || '');
-    var scale = 30, years = 5, reversible = true, tags = ['moderate'];
-    if (/复古|返本|归源|废元|周礼|复辟/.test(d)) {
-      // 复古·重组织·阻力高·不可逆 (老制度推翻新政)
-      scale = 70; years = 12; reversible = false; tags = ['restorative'];
-    } else if (/急|骤|一旦|百日|商鞅|戊戌|激进/.test(d)) {
-      scale = 80; years = 15; reversible = false; tags = ['radical'];
-    } else if (/王安石|考成|中改|循序|渐进/.test(d)) {
-      // moderate 优先·"渐进改良" 是 moderate·非 incremental
-      scale = 50; years = 10; reversible = true; tags = ['moderate'];
-    } else if (/缓改|徐徐|庆历|轻改/.test(d)) {
-      scale = 20; years = 5; reversible = true; tags = ['incremental'];
-    }
-    return { scale: scale, tags: tags, years: years, reversible: reversible, paraphrase: d.slice(0, 30), _source: 'fallback' };
+    // 没接模型时一律按中等力度记；急改还是缓改由模型读原话，程序不从字眼里猜
+    return { scale: 30, tags: ['moderate'], years: 5, reversible: true, paraphrase: String(descriptor || '').slice(0, 30), _source: 'fallback' };
   }
 
   function _kjpClassifyScale(scale) {
@@ -498,7 +485,7 @@
                         ? _kjpSummarizeDiff(topicData.paradigmDiff)
                         : '');
     if (!topicDigest) return promptBuf;
-    var history = (typeof _tmFilterWenduiEntries === 'function') ? _tmFilterWenduiEntries(GM.wenduiHistory[ch.name], GM) : GM.wenduiHistory[ch.name];
+    var history = GM.wenduiHistory[ch.name];
     var curTurn = (typeof GM !== 'undefined' && GM.turn) || 0;
     var matches = [];
     for (var i = history.length - 1; i >= 0; i--) {
@@ -764,8 +751,8 @@
   // 读两 advisor 的 cedui 最新 entry·LLM 抽 consensus + disagreements + advisorRelations
   async function _kjpLlmMergeAdvisorViews(advisorAName, advisorBName, paradigmDigest) {
     var GM_ = (typeof GM !== 'undefined') ? GM : (typeof window !== 'undefined' ? (window.GM || {}) : {});
-    var histA = ((typeof _tmFilterWenduiEntries === 'function') ? _tmFilterWenduiEntries((GM_.wenduiHistory && GM_.wenduiHistory[advisorAName]) || [], GM_) : ((GM_.wenduiHistory && GM_.wenduiHistory[advisorAName]) || [])).filter(function(m) { return m.mode === 'cedui'; }).slice(-3);
-    var histB = ((typeof _tmFilterWenduiEntries === 'function') ? _tmFilterWenduiEntries((GM_.wenduiHistory && GM_.wenduiHistory[advisorBName]) || [], GM_) : ((GM_.wenduiHistory && GM_.wenduiHistory[advisorBName]) || [])).filter(function(m) { return m.mode === 'cedui'; }).slice(-3);
+    var histA = ((GM_.wenduiHistory && GM_.wenduiHistory[advisorAName]) || []).filter(function(m) { return m.mode === 'cedui'; }).slice(-3);
+    var histB = ((GM_.wenduiHistory && GM_.wenduiHistory[advisorBName]) || []).filter(function(m) { return m.mode === 'cedui'; }).slice(-3);
     if (!histA.length || !histB.length) return _kjpMergeViewsFallback(advisorAName, advisorBName, paradigmDigest);
 
     var npcA = (typeof findCharByName === 'function') ? findCharByName(advisorAName) : null;
@@ -993,15 +980,10 @@
     var trimmed = String(userInput || '').trim();
     if (!trimmed) return null;
     var name = trimmed.slice(0, 8);
-    // RBB·BB-B8·按 input 关键词推 ideology·非永远 reformist
-    var ideology = 'reformist';
-    if (/经|礼|诗|书|易|春秋|论语|孟子|大学|中庸/.test(trimmed)) ideology = 'traditional';
-    else if (/算|工|矿|机|物理|化学|西|科技|天文|医|船/.test(trimmed)) ideology = 'modern';
-    else if (/律|刑|盐|铁|农|策|实务|时务|漕|河|海防|兵/.test(trimmed)) ideology = 'practical';
     return _kjpL6NormalizeSubject({
-      name: name, weight: 10, ideology: ideology,
+      name: name, weight: 10, ideology: 'reformist',
       format: '笔策', historicalAnalog: '无 LLM·无法考据',
-      rationale: '(fallback·user 输 ' + name + '·无 AI 合理化·ideology 按关键词推)'
+      rationale: '(fallback·user 输 ' + name + '·无 AI 合理化)'
     });
   }
 

@@ -38,7 +38,6 @@ P.conf.useNewKejuG5 = false;
 _check('A2·isG5Enabled false when off', _isG5Enabled() === false);
 P.conf.useNewKejuG5 = true;
 _check('A3·_kjG5DecorateSpawnedEntryForKeyi skips non-tongzi', (function(){ var e={type:'enke'}; _kjG5DecorateSpawnedEntryForKeyi(e); return !e._kjPromoteToKeyi; })());
-_check('A4·_kjG5ParseTongziFromEdictText empty returns null', _kjG5ParseTongziFromEdictText('') === null);
 
 console.log('=== §B·主考 pick ===');
 var ex = _kjG5PickTongziChiefExaminer();
@@ -98,13 +97,6 @@ _kjG5DetectTongziFamily();
 _check('H1·李家神童 detected (≥2 同姓)', GM._tongziFamilies && GM._tongziFamilies.bySurname && GM._tongziFamilies.bySurname['李']);
 _check('H2·王 不形成家族 (仅 1 人)', !GM._tongziFamilies.bySurname['王']);
 
-console.log('=== §I·EDICT parser ===');
-_check('I1·识别 "童子科" keyword', _kjG5ParseTongziFromEdictText('再开童子科。') !== null);
-_check('I2·识别 "神童" keyword', _kjG5ParseTongziFromEdictText('州县藩司荐神童。') !== null);
-_check('I3·non-keyword reject', _kjG5ParseTongziFromEdictText('开恩科一次。') === null);
-_check('I4·subtype recommendation when 州县', _kjG5ParseTongziFromEdictText('州县荐神童。').subtype === 'recommendation');
-_check('I5·subtype royal-recognition when 钦点', _kjG5ParseTongziFromEdictText('钦点神童入翰林。').subtype === 'royal-recognition');
-
 console.log('=== §J·flag gate + tone hint + reset ===');
 _check('J1·early_genius_died tone has "小子"', _kjG5GetTongziToneHint({_origin:'tongzi',_tongziArchetype:'early_genius_died'}).indexOf('小子') >= 0);
 _check('J2·late_bloomer tone has "小子"', _kjG5GetTongziToneHint({_origin:'tongzi',_tongziArchetype:'late_bloomer'}).indexOf('小子') >= 0);
@@ -112,7 +104,6 @@ _check('J3·non-tongzi returns empty', _kjG5GetTongziToneHint({_origin:'enke'}) 
 GM._tongziFamilies = {test:1};
 _kjG5MaybeResetCrossScenarioFields();
 _check('J4·reset clears _tongziFamilies', !GM._tongziFamilies);
-_check('J5·DEFERRED affinity helper returns 0', _kjG5GetTongziFamilyTinyiAffinityBonus() === 0);
 
 console.log('');
 console.log('========================================');

@@ -1742,10 +1742,6 @@
               "influence": 0,
               "satisfaction": -2
             },
-            "baseline": {
-              "influence": 0,
-              "satisfaction": 0
-            },
             "before": {
               "influence": 50,
               "satisfaction": 50
@@ -1756,7 +1752,6 @@
             },
             "classKey": "gentry_high",
             "className": "士绅",
-            "direction": 0,
             "gateCapped": false,
             "ok": true,
             "partyCoupling": {
@@ -1765,7 +1760,6 @@
               "ok": false,
               "totalDelta": 0
             },
-            "tags": [],
             "turn": 24
           },
           "_lastClassUpdateTurn": 24,
@@ -2626,11 +2620,6 @@
   },
   "pathB": {
     "gm": {
-      "_aiAuthAcc": {
-        "huangquan": 0,
-        "huangwei": 0
-      },
-      "_aiAuthCapTurn": 24,
       "_chronicle": [
         {
           "date": "",
@@ -3635,7 +3624,6 @@
         }
       ],
       "_narrativeDigest": [],
-      "_needsReconcile": null,
       "_npcCommitments": {
         "韩旷": [
           {
@@ -4372,10 +4360,6 @@
               "influence": 0,
               "satisfaction": -2
             },
-            "baseline": {
-              "influence": 0,
-              "satisfaction": 0
-            },
             "before": {
               "influence": 50,
               "satisfaction": 50
@@ -4386,7 +4370,6 @@
             },
             "classKey": "gentry_high",
             "className": "士绅",
-            "direction": 0,
             "gateCapped": false,
             "ok": true,
             "partyCoupling": {
@@ -4395,7 +4378,6 @@
               "ok": false,
               "totalDelta": 0
             },
-            "tags": [],
             "turn": 24
           },
           "_lastClassUpdateTurn": 24,
@@ -5257,7 +5239,7 @@
     }
   },
   "hashes": {
-    "A": "2b975e53dd2eee1a7df3c8cb7efc395d722d55f36ad63be858ba92be5bd82135",
-    "B": "168c9273594ad5a0f3325d7f691b2b822ddd8e5adcaa1c2b1ab07eadf5b2974c"
+    "A": "f97102ce2523dcd6465dfa000468a17818b41fd4381c35649b623babba7aec91",
+    "B": "10309567e1e2e43f3e41811866d5d230a12fc0609ae527a810cffc2c7f0be102"
   }
 }

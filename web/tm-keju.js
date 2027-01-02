@@ -180,12 +180,6 @@ function openKejuPanel(){
       (P.keju.specialRules?'<p>\u7279\u6B8A\u89C4\u5219\uFF1A'+escHtml(P.keju.specialRules)+'</p>':'')+
       '<p>\u4E0A\u6B21\u79D1\u4E3E\uFF1A'+(_kejuFmtDate(P.keju.lastExamDate)||'\u4ECE\u672A\u4E3E\u529E')+'</p>';
 
-    // 显示筹办状态
-    if(GM.keju && GM.keju.preparingExam) {
-      content+='<p style="color:var(--gold);font-weight:700;margin-top:0.5rem;">🔄 正在筹办科举考试</p>'+
-        '<p style="color:var(--txt-d);font-size:0.85rem;">筹办进展将在史记正文中展示，请耐心等待</p>';
-    }
-
     content+='</div>';
 
     // 历史记录

@@ -167,18 +167,14 @@ const AM = TM.Endturn.AgentMode;
   assert(parallelSignals[0].ok && parallelSignals[1].ok && reaskSignal === recallCtrl.signal, '⑤ 并行专家互不覆盖信号，延迟 JSON 重问仍持有本调用 AbortSignal');
 
   // ⑥ 玩家规则动作由 Agent 在 engine-first 基线前取得所有权并标记幂等。
-  var inputCalls = { edict: 0, keyword: 0, tyrant: 0 };
+  var inputCalls = { edict: 0, tyrant: 0 };
   globalThis.applyEdictActions = function () { inputCalls.edict++; };
-  globalThis._kjG2ScanCtxInputEdictsForEnke = function () { return [{ kind: 'enke' }]; };
-  globalThis._kjG2OnEnkeApprovedViaEdict = function () { inputCalls.keyword++; };
   globalThis.TyrantActivitySystem = { applyEffects: function (xs) { inputCalls.tyrant += xs.length; return { applied: xs.length }; } };
   var ownCtx = { input: { edicts: ['开恩科'], edictActions: { appointments: [{ name: '甲' }] }, tyrantActivities: [{ type: '宴' }] }, results: {} };
   var own = AM.applyDeterministicInputs(ownCtx, { turn: 2 });
-  assert(inputCalls.edict === 1 && inputCalls.keyword === 1 && inputCalls.tyrant === 1, '⑥ Agent 前置执行诏令、关键词规则与暴君活动');
-  assert(own.edictActions === 1 && own.keywordActions === 1 && own.tyrantActivities === 1 && ownCtx.input._agentEdictActionsApplied && ownCtx.input._agentEdictKeywordActionsApplied && ownCtx.input._agentTyrantActivitiesApplied, '⑥ 前置结果和三类幂等所有权标记完整');
+  assert(inputCalls.edict === 1 && inputCalls.tyrant === 1, '⑥ Agent 前置执行点选的任命与暴君活动');
+  assert(own.edictActions === 1 && !('keywordActions' in own) && own.tyrantActivities === 1 && ownCtx.input._agentEdictActionsApplied && ownCtx.input._agentTyrantActivitiesApplied, '⑥ 前置结果和三类幂等所有权标记完整');
   delete globalThis.applyEdictActions;
-  delete globalThis._kjG2ScanCtxInputEdictsForEnke;
-  delete globalThis._kjG2OnEnkeApprovedViaEdict;
   delete globalThis.TyrantActivitySystem;
 
   console.log('[smoke-agent-mode-governance] pass assertions=' + passed.value);

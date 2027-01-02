@@ -56,48 +56,6 @@
     });
     return out;
   }
-  // 中枢作出任免与外地当事人收到告身是两件事。仅限整份可识别的人事诏；
-  // 夹有外地实务、跨国、手写信或不明收件人的，一律保留原送达门槛。
-  function courtRecipients(G,t) {
-    if(!t||t._crossFaction||t._diplomaticMsg||t.letterId||t.source==='letter'||/外交|军令/.test(t.category))return null;
-    if(t._offTreeAppoint&&t._appointmentAction)return [t._appointmentAction.character,t._appointmentAction.oldHolder].filter(Boolean);
-    var clauses=str(t.content).split(/[。；;，,！!\n]/).map(function(s){return s.replace(/\s+/g,'');}).filter(Boolean);
-    var names=[],posts=new Set();
-    function walk(nodes){list(nodes).forEach(function(d){if(!d)return;list(d.positions).forEach(function(p){
-      if(p&&p.name){posts.add(p.name);posts.add((d.name||'')+p.name);}
-    });walk(d.subs);});}
-    walk(G.officeTree);
-    var ok=clauses.every(function(s){
-      if(/^(?:奉天承运|皇帝诏曰|钦此|.{2,8}(?:旧奏|所奏|来奏)已阅)$/.test(s))return true;
-      var line=s.replace(/^(?:诏曰|诏书|政令)[：:]/,'');
-      var touched=list(G.chars).filter(function(c){
-        if(!c||!c.name||c.isPlayer||c.name.length<2||line.indexOf(c.name)<0)return false;
-        var i=line.indexOf(c.name),left=line.slice(0,i),right=line.slice(i+c.name.length);
-        if(/^(?:免去|免|罢免|罢黜|革去|革职)$/.test(left)&&(/^(?:之职|职务|职)?$/.test(right)||posts.has(right.replace(/(?:之职|职务)$/,''))))return true;
-        if(!/^(?:另|并|又|再)?(?:任命|擢升|擢任|擢拜|改任|起用|起复|授任|着任|特命|特授|授|命|令|擢|拜|召|迁|升|除授|着)?$/.test(left))return false;
-        var m=right.match(/^(?:以[^·]{2,20})?(?:为|任|出任|担任|兼任|加兼|兼领|调任|迁任|转任|就任)([^·]{2,32})(?:·原任.{2,8}着免职?)?$/);
-        return !!m&&(posts.has(m[1])||!posts.size&&/^[\u4e00-\u9fa5]{2,14}$/.test(m[1])&&!/具奏|查办|赈济|督办|办理|奏报|前往/.test(m[1]));
-      });
-      if(touched.length!==1)return false;
-      names.push(touched[0].name);return true;
-    });
-    return ok&&names.length?names:null;
-  }
-  function restoreCourtDelivery(G) {
-    list(G._edictTracker).forEach(function(t){
-      if(!t||!t._deliveryChecked||t._deliveryStatus!=='sending'||!list(t._letterIds).length||
-         !OPEN[t.status]||!courtRecipients(G,t))return;
-      var notices=list(t._letterIds).every(function(id){
-        var letter=list(G.letters).find(function(l){return l&&l.id===id;});
-        return letter&&letter._autoFromEdict===true&&letter._edictId===t.id&&letter.letterType==='formal_edict';
-      });
-      if(!notices)return;
-      t._noticeLetterIds=t._letterIds;t._letterIds=[];t._remoteTargets=[];t._deliveryStatus='local';
-      if(t.status==='pending_delivery'){
-        t.status='pending';t.feedback='中枢任免不待告身送达，任职结果待核。';
-      }
-    });
-  }
   function match(G,feedback,turn) {
     if(!feedback)return null;
     var id=str(feedback.edictId||feedback.sourceEdictId),all=list(G&&G._edictTracker).filter(function(t){return !isReceipt(t);});
@@ -142,27 +100,16 @@
       progressPercent:t.progressPercent,feedback:t.feedback,status:t._offApplied?'completed':'failed',
       source:'office-tree',coverage:'reported',effects:[]},seat));
   }
-  function receive(G,output,edicts,turn,effects,payEntries) {
+  function receive(G,output,edicts,turn,effects) {
     turn=turn==null?Number(G.turn)||0:turn;
-    var check=coverage(G,edicts,output,turn),seen={},unknown=check.unmatched,book=TM.MilitaryArrears;
-    function project(t,row){
-      if(book&&book.pendingPayment&&book.pendingPayment(G,t,turn,payEntries,row)){
-        t.status=row.status;t.feedback=row.feedback;t.progressPercent=row.progressPercent;
-      }
-      record(G,t,row);
-      if(book&&book.reconcilePayment&&t._armyPayReceipt)book.reconcilePayment(t,turn);
-    }
+    var check=coverage(G,edicts,output,turn),seen={},unknown=check.unmatched;
     list(output&&output.edict_feedback).forEach(function(raw){
       var t=match(G,raw,turn);if(!t||t._offTreeAppoint||!str(raw.feedback)||seen[t.id])return;
       seen[t.id]=true;
-      // 模型无权恢复已撤销的补饷令，也不能仅凭回报解除在途约束。
-      var pendingPay=book&&book.paymentCommands&&book.paymentCommands(G,t,turn,payEntries).length;
-      if((pendingPay||book&&book.paymentOrder(t,turn))&&/^(cancelled|revoked|rejected|failed|withdrawn|aborted|archived)$/.test(t.status))return;
       var f=copy(raw);
       if(TM.ImperialOrders)f=TM.ImperialOrders.guardEdict(G,Object.assign({},f,{edictId:t.id}));
       var status=LABELS[f.status]?f.status:'executing',progress=Number(f.progressPercent);
       var inTransit=list(t._letterIds).some(function(id){var l=list(G.letters).find(function(x){return x.id===id;});return !l||['delivered','returned','replying'].indexOf(l.status)<0;});
-      if(pendingPay&&t.status==='pending_delivery'&&!list(t._letterIds).length)inTransit=true;
       if(inTransit){status='pending_delivery';progress=0;}
       else if(status==='pending_delivery'&&t._noticeLetterIds){
         status='pending';progress=0;f.feedback='中枢任免不待告身送达，任职结果待核。';
@@ -198,15 +145,14 @@
         c.feedback=inTransit&&!verified?TRANSIT_NOTE:'此项尚未全部落实，请见实际执行记录。';
         c.note=bad.map(function(e){return e.visibility==='hidden'?'':str(e.note);}).filter(Boolean).join('；');
       });
-      project(t,{turn:turn,edictId:t.id,content:t.content,category:t.category,status:status,reportedStatus:raw.status,assignee:t.assignee,
+      record(G,t,{turn:turn,edictId:t.id,content:t.content,category:t.category,status:status,reportedStatus:raw.status,assignee:t.assignee,
         feedback:t.feedback,reportedFeedback:corrected?raw.feedback:undefined,progressPercent:t.progressPercent,
         nextStep:corrected?(inTransit?'送达后复核。':'核对未落实事项。'):str(f.nextStep),reportedNextStep:corrected?f.nextStep:undefined,
         note:note,clauses:clauses,effects:actual,coverage:'reported'});
-      if(t.status===status&&!(book&&book.paymentOrder(t,turn))&&!t._reliefCaseId&&(!previous||previous.coverage!=='reported')&&typeof root.addEB==='function'&&['completed','partial','obstructed'].indexOf(status)>=0)root.addEB({completed:'诏令功成',partial:'诏令部行',obstructed:'诏令受阻'}[status],(t.category||'诏令')+'：'+t.content.slice(0,40)+' — '+(note||t.feedback));
+      if(t.status===status&&!t._reliefCaseId&&(!previous||previous.coverage!=='reported')&&typeof root.addEB==='function'&&['completed','partial','obstructed'].indexOf(status)>=0)root.addEB({completed:'诏令功成',partial:'诏令部行',obstructed:'诏令受阻'}[status],(t.category||'诏令')+'：'+t.content.slice(0,40)+' — '+(note||t.feedback));
     });
-    check.missing.forEach(function(t){project(t,{turn:turn,edictId:t.id,content:t.content,category:t.category,status:'pending',assignee:t.assignee||'',feedback:'尚未获得本回合的执行回报。',nextStep:'待补正执行情况。',effects:list(effects).filter(function(e){return list(e.edictIds).indexOf(t.id)>=0;}),coverage:'missing'});});
+    check.missing.forEach(function(t){record(G,t,{turn:turn,edictId:t.id,content:t.content,category:t.category,status:'pending',assignee:t.assignee||'',feedback:'尚未获得本回合的执行回报。',nextStep:'待补正执行情况。',effects:list(effects).filter(function(e){return list(e.edictIds).indexOf(t.id)>=0;}),coverage:'missing'});});
     if(unknown.length&&check.required.length){var t=check.required[0],r=list(t.outcomes).find(function(x){return x.turn===turn;});if(r)r.unmatched=unknown.map(function(f){return {edictId:str(f&&f.edictId),content:str(f&&f.content),feedback:str(f&&f.feedback)};});}
-    if(book&&book.reconcilePayment)list(G._edictTracker).forEach(function(t){if(t&&t._armyPayReceipt)book.reconcilePayment(t,turn);});
     return forTurn(G,turn);
   }
   // 裁判逐道令判完的着落：状态、各款结果记进诏令簿。各款自己写了到没到、办没办，不再拿整封诏的在途情形盖掉
@@ -226,23 +172,6 @@
     if(!input.edictId)return null;
     var t=match(G,input,turn);if(!t)return {blocked:true,reason:'诏令编号不存在'};
     if(list(t._letterIds).some(function(id){var l=list(G.letters).find(function(x){return x.id===id;});return !l||['delivered','returned','replying'].indexOf(l.status)<0;}))return {blocked:true,reason:'信使尚未送达'};
-    var relief=TM.EdictEffects&&TM.EdictEffects.agentRelief&&TM.EdictEffects.agentRelief(G,t,name,input);
-    if(relief)return relief;
-    var book=TM.MilitaryArrears,receipt=book&&book.paymentOrder&&book.paymentOrder(t,turn);
-    var amount=name==='adjust_treasury'?-Number(input.delta):Number(input.amount);
-    var payment=receipt;
-    if(receipt&&receipt.pure===false){
-      var portions=list(receipt.parts).filter(function(part){
-        return part.command===str(input.name||input.reason).replace(/\s+/g,'').replace(/[。；;！!]+$/,'')||
-          part.paid&&amount===part.paid[input.resource||input.currency||'money'];
-      });
-      payment=portions.length===1&&portions[0];
-    }
-    if(payment&&book.payExpense(G,input,payment.command||payment.content)&&!input.transferId&&!input.toAccount&&amount>0&&
-       (name==='adjust_treasury'||name==='adjust_fiscal_item'&&/^(expense|支出)$/i.test(input.kind)&&!input.recurring)&&
-       /^(guoku|太仓|太仓库|国库|户部库|外库|公帑|公库|taicang|taicangku|帑廪)$/i.test(input.account||input.target||'guoku')){
-      return {blocked:true,reason:'本诏军饷已由军饷账处理，不可重复扣支。'};
-    }
     var key='agent:'+name+':'+(input.effectId||hash(JSON.stringify(input)));
     var old=list(t.outcomes).find(function(r){return r.turn===turn;}),duplicate=list(old&&old.effects).find(function(e){return e.key===key&&(e.status==='applied'||e.status==='unchanged'||e.status==='recorded');});
     if(duplicate)return {duplicate:true,receipt:duplicate};
@@ -274,7 +203,7 @@
     return row;
   }
   function narrativeReports(G,turn,raw) {
-    var verified=forTurn(G,turn).filter(function(r){return r.source==='army-pay-ledger'||r.status==='pending_delivery'||r.reportedFeedback!==undefined||
+    var verified=forTurn(G,turn).filter(function(r){return r.status==='pending_delivery'||r.reportedFeedback!==undefined||
       list(r.clauses).some(function(c){return c&&c.reportedFeedback!==undefined;});});
     return list(raw).map(function(r){
       var t=match(G,r,turn),v=t&&verified.find(function(item){return item.edictId===t.id;});
@@ -330,5 +259,5 @@
     }
     return true;
   }
-  TM.EdictOutcomes={courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport,recordVerdict:recordVerdict};
+  TM.EdictOutcomes={recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport,recordVerdict:recordVerdict};
 })(typeof window!=='undefined'?window:globalThis);

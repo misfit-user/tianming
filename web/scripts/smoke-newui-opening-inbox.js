@@ -145,7 +145,7 @@ try {
     w.GM = g;
   });
 
-  test('赈济：三档金额、动态货币、清册措辞、诏令识别，不在拟稿时扣款', () => {
+  test('赈济：三档金额、动态货币、清册措辞，不在拟稿时扣款', () => {
     w.GM = g;
     const balance = g.guoku.balance;
     const grain = g.guoku.ledgers.grain.stock;
@@ -162,10 +162,6 @@ try {
         F.granary(scale);
         const draft = g._edictSuggestions.at(-1).content;
         assert(draft.includes(amount) && !/粟米|万石/.test(draft), draft);
-        const actions = w.extractEdictFiscalActions(draft);
-        assert.equal(actions.length, 1);
-        assert.equal(actions[0].type, 'openGranary');
-        assert.equal(actions[0].tier, scale);
       }
     }
     w.CurrencyUnit = currency;

@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-// smoke-party-stance-string.js - 党派 policyStance 写成一句话（晚唐剧本 8/8）时，廷议两处不再抛错。
+// smoke-party-stance-string.js - 党派 policyStance 写成一句话（晚唐剧本 8/8）时，廷议不再抛错。
 //
-// 老写法把它当数组：起议站班算议题立场时 .map 抛 TypeError，整场廷议起不来；
-// 生成发言提示时 .slice().join 同样抛错。数组写法（天启、绍宋）的软匹配不能变。
+// 老写法把它当数组：生成发言提示时 .slice().join 抛错。起议站班原来拿党的主张去对题目的字定附驳，
+// 2026-12-31 起不对字，只照单子写明的和党际关系。
 
 'use strict';
 
@@ -94,18 +94,13 @@ load('tm-tinyi-v3.js');
 load('tm-tinyi-v3-edict-personnel.js');
 load('tm-tinyi-v3-parties.js');
 
-const stanceOf = sandbox._ty3_partyStanceOnTopic;
-assert(typeof stanceOf === 'function', '内核缺 _ty3_partyStanceOnTopic');
-
-// ---------- 起议站班算议题立场 ----------
-assert(stanceOf('句子党', '议军饷如何筹措') === 'neutral', '一句话的立场：议题不沾边时中立，且不抛错');
-assert(stanceOf('句子党', '议' + SENTENCE) === 'support', '一句话的立场：议题里出现这句话算支持');
-assert(stanceOf('无纲党', '议军饷') === 'neutral', '没写立场：中立');
-assert(stanceOf('空串党', '议军饷') === 'neutral', '空串立场：中立');
-// 数组写法的软匹配不变
-assert(stanceOf('数组党', '议开海禁之事') === 'support', '数组立场：关键字命中算支持');
-assert(stanceOf('数组党', '议加派辽饷') === 'oppose', '数组立场：「反×」命中算反对');
-assert(stanceOf('数组党', '议军饷') === 'neutral', '数组立场：不沾边中立');
+// ---------- 起议站班：只照单子上写明的和党际关系，党的主张里写什么字都不去对题目 ----------
+const sideOf = sandbox._ty3_partySideOnTopic;
+assert(sideOf('句子党', { topic: '议' + SENTENCE }) === 'neutral', '题目里出现一党的主张，不当成附议');
+assert(sideOf('数组党', { topic: '议开海禁之事', opposingParties: ['数组党'] }) === 'oppose', '单子上写明反对的，算驳');
+assert(sideOf('数组党', { topic: '议加派辽饷', supportingParties: ['数组党'] }) === 'support', '单子上写明附议的，算附');
+assert(sideOf('无纲党', { proposerParty: '无纲党' }) === 'support', '主奏者本党算附');
+assert(sideOf('空串党', null) === 'neutral', '没有单子的不预判');
 
 // ---------- 生成发言提示：内核那一句单独取出来按真字节跑（整段函数要起一局才进得去） ----------
 const src = fs.readFileSync(path.join(ROOT, 'tm-chaoyi-tinyi.js'), 'utf8');

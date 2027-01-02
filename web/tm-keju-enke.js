@@ -4,7 +4,7 @@
  * tm-keju-enke.js — Phase G·G2·step a·恩科主 runner + 谢恩大典 + Path B keyi promote
  *
  * paradigm·standalone mini-runner·不嵌进 9-tier 常科 runtime (避耦合 startKejuByMethod)
- *   - 自然 trigger / Path B keyi / Path C edict 三入口·汇合 _kjG2OnEnkeApproved
+ *   - 自然 trigger / Path B keyi 两入口·汇合 _kjG2OnEnkeApproved
  *   - 跳过童试/乡试 (恩科本就特赐)·直接生 N 名特赐进士 (jinshi quality 由 step b-deep 调)
  *   - 谢恩大典·LLM 古文奏疏 (无 LLM 时 fallback template)
  *   - 跨turn 状态机·resume on init·避 LLM async 中断
@@ -25,7 +25,6 @@
  *   _kjG2SpawnEnkeJinshiPool(td, examiner)     — 生 N 名 stub 特赐进士入 GM.chars
  *   _kjG2DecorateSpawnedEntryForKeyi(entry)    — G1 spawn → promote keyi
  *   _kjG2SpecialExamKeyiCallback(method, opts)  — keyi callback router
- *   _kjG2ConsumePendingEnkeFromEdict()         — drain step 0a _pendingEnkeFromEdict
  *   _kjG2CalcEnkePrestigeMultiplier()           — step b stub·返 1.0
  *
  * 依赖·
@@ -394,16 +393,6 @@
     return before - GM._enkeParty.members.length;
   }
 
-  function _kjG2GetEnkePartyTinyiAffinityBonus(charName, topicOrText) {
-    // tinyi v3 集成·若 NPC 是恩科党·议题含 恩科 → +25·议题反 → -30
-    if (!_kjG2IsEnkeMember(charName)) return 0;
-    if (!topicOrText) return 0;
-    var s = String(topicOrText);
-    if (/反恩科|反皇恩|节恩典|讥滥赏/.test(s)) return -30;
-    if (/恩科|开恩|特赐|蒙恩/.test(s)) return +25;
-    return 0;
-  }
-
   // ─── step c·歌颂体题目 (5 subtype theme pool) ───
 
   var ENKE_QUESTION_THEMES = {
@@ -576,10 +565,6 @@
     jinshi.memorySeed = jinshi.memorySeed || '蒙陛下不次之恩·特赐进士';
 
     var mult = _kjG2CalcEnkePrestigeMultiplier();
-    // Path C player_edict 额外 ×0.5
-    if (jinshi._enkeInitiative === 'edict' && td && td.detail && td.detail._affinityHalved) {
-      mult *= 0.5;
-    }
     jinshi._enkeMultiplier = mult;
 
     // BB6·fame/virtue 衰减专责给 b-deep ApplyJinshiQualityDegradation·此处不动·避双重衰减
@@ -645,11 +630,7 @@
     if (!Array.isArray(GM.chars)) GM.chars = [];
     var examYear = _getCurYear();
     var count = _kjG2GetEnkePoolCountForEra();  // BB14·按朝代
-    // Path C player_edict + multiplier 低·名额减半 (士不愿应试)
     var mult = _kjG2CalcEnkePrestigeMultiplier();
-    if (td && td.initiative === 'edict' && td.detail && td.detail._forceCensorialQuestions) {
-      count = Math.max(6, Math.round(count * 0.7));
-    }
     if (mult <= 0.3) count = Math.max(5, Math.round(count * 0.6));
 
     var jinshiList = [];
@@ -1145,38 +1126,6 @@
     return entry;
   }
 
-  // ─── consume step 0a _pendingEnkeFromEdict queue ───
-
-  function _kjG2ConsumePendingEnkeFromEdict() {
-    if (!_isG2Enabled()) return 0;
-    if (typeof GM === 'undefined' || !GM) return 0;
-    if (!Array.isArray(GM._pendingEnkeFromEdict)) return 0;
-    var pending = GM._pendingEnkeFromEdict.slice();
-    GM._pendingEnkeFromEdict = [];
-    var fired = 0;
-    for (var i = 0; i < pending.length; i++) {
-      var p = pending[i];
-      try {
-        var td = {
-          examType:    'enke',
-          subtype:     p.subtype,
-          historyPath: p.historyPath,
-          initiative:  p.initiative || 'edict',
-          reason:      '陛下下诏·' + (p.historyPath || ''),
-          detail: {
-            _forceCensorialQuestions: p.subtype === '_player_edict',
-            _affinityHalved:          p.subtype === '_player_edict'
-          }
-        };
-        _kjG2OnEnkeApproved(p.subtype, td);
-        fired++;
-      } catch(e) {
-        try { console.warn('[G2.step a] pending enke 消费失败', e); } catch(_) {}
-      }
-    }
-    return fired;
-  }
-
   // ─── expose ───
   if (typeof window !== 'undefined') {
     window._kjG2OnEnkeApproved             = _kjG2OnEnkeApproved;
@@ -1189,7 +1138,6 @@
     window._kjG2SpawnEnkeJinshiPool        = _kjG2SpawnEnkeJinshiPool;
     window._kjG2DecorateSpawnedEntryForKeyi = _kjG2DecorateSpawnedEntryForKeyi;
     window._kjG2SpecialExamKeyiCallback    = _kjG2SpecialExamKeyiCallback;
-    window._kjG2ConsumePendingEnkeFromEdict = _kjG2ConsumePendingEnkeFromEdict;
     window._kjG2CalcEnkePrestigeMultiplier = _kjG2CalcEnkePrestigeMultiplier;
     window._kjG2InitEnkeAbuseCounter       = _kjG2InitEnkeAbuseCounter;
     window._kjG2ResetEnkeAbuseOnReignChange = _kjG2ResetEnkeAbuseOnReignChange;
@@ -1210,7 +1158,6 @@
     window._kjG2GetEnkePartyTier           = _kjG2GetEnkePartyTier;
     window._kjG2GetEnkePartyMemberCount    = _kjG2GetEnkePartyMemberCount;
     window._kjG2PruneDeadEnkePartyMembers  = _kjG2PruneDeadEnkePartyMembers;
-    window._kjG2GetEnkePartyTinyiAffinityBonus = _kjG2GetEnkePartyTinyiAffinityBonus;
     window._kjG2GetEnkePoolCountForEra     = _kjG2GetEnkePoolCountForEra;
     window._kjG2ApplyEnkeLifecycleCost     = _kjG2ApplyEnkeLifecycleCost;
     window._kjG2GetCharAge                 = _kjG2GetCharAge;
@@ -1232,7 +1179,6 @@
       _kjG2SpawnEnkeJinshiPool:         _kjG2SpawnEnkeJinshiPool,
       _kjG2DecorateSpawnedEntryForKeyi: _kjG2DecorateSpawnedEntryForKeyi,
       _kjG2SpecialExamKeyiCallback:     _kjG2SpecialExamKeyiCallback,
-      _kjG2ConsumePendingEnkeFromEdict: _kjG2ConsumePendingEnkeFromEdict,
       _kjG2CalcEnkePrestigeMultiplier:  _kjG2CalcEnkePrestigeMultiplier,
       _kjG2InitEnkeAbuseCounter:        _kjG2InitEnkeAbuseCounter,
       _kjG2ResetEnkeAbuseOnReignChange: _kjG2ResetEnkeAbuseOnReignChange,
@@ -1253,7 +1199,6 @@
       _kjG2GetEnkePartyTier:            _kjG2GetEnkePartyTier,
       _kjG2GetEnkePartyMemberCount:     _kjG2GetEnkePartyMemberCount,
       _kjG2PruneDeadEnkePartyMembers:   _kjG2PruneDeadEnkePartyMembers,
-      _kjG2GetEnkePartyTinyiAffinityBonus: _kjG2GetEnkePartyTinyiAffinityBonus,
       _kjG2GetEnkePoolCountForEra:      _kjG2GetEnkePoolCountForEra,
       _kjG2ApplyEnkeLifecycleCost:      _kjG2ApplyEnkeLifecycleCost,
       _kjG2GetCharAge:                  _kjG2GetCharAge,

@@ -2,8 +2,7 @@
 /* eslint-env node */
 'use strict';
 // P-VWF 财政改革对账层回归测试·2026-05-29
-// 锁 ① extractEdictFiscalReforms 对玩家诏书的确定性识别（质·有没有）
-//    ② FiscalEngine.adjustPlayerCompliance 真升 cascade 读的 div.fiscal.compliance
+// 锁 FiscalEngine.adjustPlayerCompliance 真升 cascade 读的 div.fiscal.compliance
 //       （"必生效"·实证会动·非"分析完面板纹丝不动"）
 
 const fs = require('fs');
@@ -12,28 +11,6 @@ const vm = require('vm');
 const ROOT = path.resolve(__dirname, '..');
 let passed = 0;
 function assert(cond, label) { if (!cond) throw new Error('[assert] ' + label); passed += 1; }
-
-// ── Part A·识别（单文件 tm-endturn-edict.js）──
-(function () {
-  const sandbox = {
-    console, RegExp, Array, Object, String, Number, Boolean, JSON, Math,
-    GM: { turn: 4, _capital: '京师', chars: [] },
-    uid: () => 'x', _dbg: () => {}, addEB: () => {}, recordPlayerDecision: () => {},
-    clamp: (v) => v, findCharByName: () => null
-  };
-  sandbox.window = sandbox; sandbox.P = {};
-  vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(path.join(ROOT, 'tm-endturn-edict.js'), 'utf8'), sandbox, { filename: 'tm-endturn-edict.js' });
-  const f = sandbox.extractEdictFiscalReforms;
-  assert(typeof f === 'function', 'extractEdictFiscalReforms 已导出');
-  assert(f('严惩贪墨，追赃问罪。').some(r => r.type === 'anticorruption'), 'A①肃贪→anticorruption');
-  assert(f('着户部清丈天下田亩，核实隐占。').some(r => r.type === 'landsurvey'), 'A②清丈→landsurvey');
-  assert(f('改盐法，行纲盐。').some(r => r.type === 'saltreform'), 'A③盐法→saltreform');
-  assert(f('弛海禁，开市舶通商。').some(r => r.type === 'openmaritime'), 'A④开海→openmaritime');
-  assert(f('劝课农桑，奖励垦荒。').some(r => r.type === 'encouragefarming'), 'A⑤劝农→encouragefarming');
-  assert(f('召徐光启延朝。').length === 0, 'A⑥无财政改革不误抓');
-  assert(f('严惩贪墨，肃贪追赃。').filter(r => r.type === 'anticorruption').length === 1, 'A⑦同类去重');
-})();
 
 // ── Part B·拨开关真生效（load tm-fiscal-engine.js·验 compliance 真升 + 护栏）──
 (function () {

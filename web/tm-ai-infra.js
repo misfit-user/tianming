@@ -2215,9 +2215,7 @@ function _buildTemporalConstraint(ch, opts) {
   lines.push('★ 允许：隐约预感/占卜不祥/担忧未来/引前朝/古事为训');
   // 若 ch 有 _memory·注入关键记忆
   if (ch && Array.isArray(ch._memory) && ch._memory.length > 0) {
-    // 读侧兜底（刀B·治老玩家已污染存档）：与本局 GM 生死态冲突的记忆条目不注入（检测器/过滤器安家 tm-mechanics-memory.js·typeof 守卫）
-    var _memSrc = (typeof _tmFilterMemories === 'function') ? _tmFilterMemories(ch._memory, GM) : ch._memory;
-    var memLines = _memSrc.slice(-5).map(function(m) {
+    var memLines = ch._memory.slice(-5).map(function(m) {
       // 时空约束清编号（11-13）：开局前的事写「开局前」，不写负回合（天启真档魏忠贤有 T-1800；0 回合的原来写成 T0）
       var when = typeof m.turn === 'number' ? (m.turn > 0 ? 'T' + m.turn : '开局前') : '';
       return '  · ' + (when ? when + '·' : '') + (m.event || '') + (m.emotion ? '(' + m.emotion + ')' : '');

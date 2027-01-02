@@ -514,74 +514,7 @@
         var _referee = _isRefereeTurn(ctx);
         if (!_referee && !ctx.input._agentEdictActionsApplied && typeof applyEdictActions === 'function') {
           var ea = ctx.input.edictActions;
-          if (ea && ((ea.appointments && ea.appointments.length) || (ea.dismissals && ea.dismissals.length) || (ea.deaths && ea.deaths.length) || (ea.armyBuilds && ea.armyBuilds.length) || (ea.rewards && ea.rewards.length) || (ea.payArrears && ea.payArrears.length))) {
-            applyEdictActions(ea);
-            if (ea.payArrears && ea.payArrears.length && ctx.record && TM.EdictOutcomes) {
-              ctx.record.edictReports = TM.EdictOutcomes.forTurn(GM, GM.turn);
-            }
-          }
-        }
-        // G2·step 0a·Path C·扫 ctx.input.edicts 文本·识别 enke keyword → 路由到 _kjG2OnEnkeApproved (或 pending queue)
-        if (!_referee && !ctx.input._agentEdictKeywordActionsApplied) {
-          if (typeof _kjG2ScanCtxInputEdictsForEnke === 'function' && ctx.input && ctx.input.edicts) {
-            var enkeActions = _kjG2ScanCtxInputEdictsForEnke(ctx.input.edicts);
-            if (enkeActions && enkeActions.length && typeof _kjG2OnEnkeApprovedViaEdict === 'function') {
-              for (var ei = 0; ei < enkeActions.length; ei++) {
-                _kjG2OnEnkeApprovedViaEdict(enkeActions[ei]);
-              }
-            }
-          }
-        }
-        // G3·RAA·C1·扫 ctx.input.edicts 识别 wuju keyword (跟 G2 同 paradigm)
-        if (!_referee && !ctx.input._agentEdictKeywordActionsApplied) {
-          if (typeof _kjG3ScanCtxInputEdictsForWuju === 'function' && ctx.input && ctx.input.edicts) {
-            var wujuActions = _kjG3ScanCtxInputEdictsForWuju(ctx.input.edicts);
-            if (wujuActions && wujuActions.length && typeof _kjG3OnWujuApprovedViaEdict === 'function') {
-              for (var wi = 0; wi < wujuActions.length; wi++) {
-                _kjG3OnWujuApprovedViaEdict(wujuActions[wi]);
-              }
-            }
-          }
-        }
-        // G5·扫 tongzi keyword
-        if (!_referee && !ctx.input._agentEdictKeywordActionsApplied) {
-          if (typeof _kjG5ScanCtxInputEdictsForTongzi === 'function' && ctx.input && ctx.input.edicts) {
-            var tongziActions = _kjG5ScanCtxInputEdictsForTongzi(ctx.input.edicts);
-            if (tongziActions && tongziActions.length && typeof _kjG5OnTongziApprovedViaEdict === 'function') {
-              for (var ti = 0; ti < tongziActions.length; ti++) {
-                _kjG5OnTongziApprovedViaEdict(tongziActions[ti]);
-              }
-            }
-          }
-        }
-        // F6·扫时政记 (AI 推演输出)·覆盖"诏书未明写但 AI 在叙事中体现开恩科"的情况
-        // 复用 3 个 ScanCtxInputEdictsForX·passing string (parser 已加 negative gate 防"罢/未/搁置"误识别)
-        var _ar = ctx.results && ctx.results.aiResult;
-        if (_ar && !_referee && !ctx.input._agentModeRan) {
-            var _shizhengTxt = [_ar.shizhengji || '', _ar.zhengwen || '', _ar.shilu || ''].join('\n');
-            if (_shizhengTxt.trim()) {
-              if (typeof _kjG2ScanCtxInputEdictsForEnke === 'function' && typeof _kjG2OnEnkeApprovedViaEdict === 'function') {
-                var sjEnke = _kjG2ScanCtxInputEdictsForEnke(_shizhengTxt);
-                for (var sei = 0; sei < (sjEnke && sjEnke.length || 0); sei++) {
-                  sjEnke[sei]._sourceCategory = 'shizhengji';
-                  _kjG2OnEnkeApprovedViaEdict(sjEnke[sei]);
-                }
-              }
-              if (typeof _kjG3ScanCtxInputEdictsForWuju === 'function' && typeof _kjG3OnWujuApprovedViaEdict === 'function') {
-                var sjWuju = _kjG3ScanCtxInputEdictsForWuju(_shizhengTxt);
-                for (var swi = 0; swi < (sjWuju && sjWuju.length || 0); swi++) {
-                  sjWuju[swi]._sourceCategory = 'shizhengji';
-                  _kjG3OnWujuApprovedViaEdict(sjWuju[swi]);
-                }
-              }
-              if (typeof _kjG5ScanCtxInputEdictsForTongzi === 'function' && typeof _kjG5OnTongziApprovedViaEdict === 'function') {
-                var sjTongzi = _kjG5ScanCtxInputEdictsForTongzi(_shizhengTxt);
-                for (var sti = 0; sti < (sjTongzi && sjTongzi.length || 0); sti++) {
-                  sjTongzi[sti]._sourceCategory = 'shizhengji';
-                  _kjG5OnTongziApprovedViaEdict(sjTongzi[sti]);
-                }
-              }
-            }
+          if (ea && ea.appointments && ea.appointments.length) applyEdictActions(ea); // 官制树点的任命，按编号
         }
         var _skipTyrantNonSov = !!(typeof TM !== 'undefined' && TM.PerspectiveInfer && typeof TM.PerspectiveInfer.shouldSkipSovereignOnly === 'function' && TM.PerspectiveInfer.shouldSkipSovereignOnly(typeof GM !== 'undefined' ? GM : null, 'tyrant_activity'));
         if (!_skipTyrantNonSov && !ctx.input._agentTyrantActivitiesApplied && typeof TyrantActivitySystem !== 'undefined' && TyrantActivitySystem && TyrantActivitySystem.applyEffects) {
@@ -988,8 +921,6 @@
         catch(e) { _rethrowCriticalFinalizeFailure('keju-cross-scenario-reset', e, ctx); }
         try { if (typeof _kjG2ResumeEnkeXieendaIfPending === 'function') _kjG2ResumeEnkeXieendaIfPending(); }
         catch(e) { _rethrowCriticalFinalizeFailure('keju-xieenda-resume', e, ctx); }
-        try { if (typeof _kjG2ConsumePendingEnkeFromEdict === 'function') _kjG2ConsumePendingEnkeFromEdict(); }
-        catch(e) { _rethrowCriticalFinalizeFailure('keju-pending-edict', e, ctx); }
         try { if (typeof _kjG2PruneDeadEnkePartyMembers === 'function') _kjG2PruneDeadEnkePartyMembers(); }
         catch(e) { _rethrowCriticalFinalizeFailure('keju-enke-party-prune', e, ctx); }
         try { if (typeof _kjG2PruneExpiredEnkeSuggestions === 'function') _kjG2PruneExpiredEnkeSuggestions(); }

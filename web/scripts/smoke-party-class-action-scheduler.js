@@ -42,7 +42,6 @@ function load(file) {
 load('tm-engine-constants.js');
 load('tm-class-engine.js');
 load('tm-party-goals.js');
-load('tm-party-class-ecology.js');
 load('tm-social-political-signals.js');
 load('tm-player-action-signals.js');
 load('tm-party-class-actors.js');
@@ -61,7 +60,7 @@ const root = {
   turn: 41,
   partyState: {},
   currentIssues: [
-    { id: 'issue-levy', title: 'Emergency levy review', category: 'finance', status: 'pending' }
+    { id: 'issue-levy', title: 'Emergency levy review', category: 'finance', status: 'pending', className: 'Canal Tenants', party: 'Relief League' }
   ],
   classes: [
     {

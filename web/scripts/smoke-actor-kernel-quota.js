@@ -58,7 +58,7 @@ const quietDown = (c) => { c.P.conf.actorFloors = { 奏疏: 0, 文事: 0, 来信
     const near = D.chars.filter((x) => x.location === cui.location && x !== cui && x.alive !== false && !x.isPlayer && x.resources && x.resources.privateWealth && x.resources.privateWealth.money > 100)[0];
     const gift = Acts.submit(D, { who: near, kind: '动', sub: 'gift_present', to: cui, amounts: { money: 50 }, text: '薄礼' });
     assert.equal(gift.ok, true, gift.whyNot);
-    assert.equal(d.TM.ImperialOrders.create(D, wei.id, '查清内库积欠，限十日回报').ok, true);
+    assert.equal(d.TM.ImperialOrders.create(D, wei.id, '查清内库积欠，限十日回报', { deadline: '十日' }).ok, true);
     Acts.submit(D, { who: cui, kind: '见', to: wang, text: '崔呈秀说内廷要变天' });
     d.TM.Timeline.schedule(D, { kind: 'due', afterDays: 1, title: '王承恩调守陵寝', basis: [{ type: 'char_alive', charId: wang.id }], visibility: 'public' });
     await A.go(d, 1);

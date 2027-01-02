@@ -733,6 +733,7 @@ var HaremSettlement = {
     if (!GM.chars) return;
     var _dpv = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 30;
     var _ms = _dpv / 30;
+    var S = typeof TM !== 'undefined' && TM.Referee && TM.Referee.Signs, byReferee = !!(S && S.on()); // 裁判开着：谁怀恨、争不争储、生男生女由裁判判，这里只走日子，条件见 signs
 
     // 0. 宫闱政治——妃嫔宠爱度衰减 + 外戚势力波动
     if (GM.harem.consorts && GM.harem.consorts.length > 0) {
@@ -749,7 +750,7 @@ var HaremSettlement = {
           con.clanInfluence = Math.max(0, (con.clanInfluence || 0) - 0.5 * _ms);
         }
         // 低宠妃嫔怨恨→AI事件提示
-        if (con.favor < 15 && (con.ambition || 50) > 60 && !con._grievanceLogged) {
+        if (!byReferee && con.favor < 15 && (con.ambition || 50) > 60 && !con._grievanceLogged) {
           if (typeof addEB === 'function') addEB('后宫', con.name + '失宠已久，心怀怨恨，恐生事端');
           con._grievanceLogged = GM.turn;
         }
@@ -759,14 +760,14 @@ var HaremSettlement = {
       var princes = (GM.chars || []).filter(function(c) {
         return c.alive !== false && c.age && c.age >= 15 && c.gender === '男' && c.isHeir !== false && (c.father || c.motherClan);
       });
-      if (princes.length >= 2) {
+      if (!byReferee && princes.length >= 2) {
         // 多位适龄皇子→储位争端
         var clanDiff = Math.abs((princes[0].motherClanInfluence || 0) - (princes[1].motherClanInfluence || 0));
         if (clanDiff < 20 && !GM.harem._successionDispute) {
           GM.harem._successionDispute = true;
           if (typeof addEB === 'function') addEB('储位', '多位皇子适龄，储位之争暗流涌动');
         }
-      } else {
+      } else if (!byReferee) {
         GM.harem._successionDispute = false;
       }
     }
@@ -781,6 +782,7 @@ var HaremSettlement = {
         }
       });
 
+      if (byReferee) completed = []; // 足月的留在册上，等裁判把孩子（或没保住）写明
       completed.forEach(function(preg) {
         var mother = findCharByName(preg.motherName);
         if (mother && mother.alive !== false) {
@@ -807,6 +809,19 @@ var HaremSettlement = {
 
     // 3. 继承人排序更新（按嫡长子优先，再按年龄）
     this.updateSuccession();
+  },
+
+  /** 裁判看的：有孕的、足月的，失宠又心高的，够岁数的皇子 @returns {string[]} */
+  signs: function(g) {
+    var H = g.harem, rows = [], me = (g.chars || []).filter(function(c) { return c && c.isPlayer; })[0];
+    if (!H) return rows;
+    (H.pregnancies || []).map(function(p) { return { who: p && (p.motherName || p.mother), days: Math.round(p && p.progressDays || 0) }; }).filter(function(p) { return p.who; }).sort(function(a, b) { return b.days - a.days; }).forEach(function(p) {
+      rows.push(p.who + '有孕，' + (p.days >= 300 ? '已经足月：生男生女、母子平不平安由你判，生下来的往名册里添一个人' : '约 ' + Math.max(1, Math.round(p.days / 30)) + ' 个月'));
+    });
+    (H.consorts || []).filter(function(c) { return c && c.name && c.favor < 15 && (c.ambition || 50) > 60 && c.status !== '薨' && c.status !== '废黜'; }).forEach(function(c) { rows.push(c.name + '失宠（宠爱 ' + Math.round(c.favor) + '），心气却高'); });
+    var sons = me ? (g.chars || []).filter(function(c) { return c && c.alive !== false && c.age >= 15 && c.gender !== '女' && c.gender !== 'female' && (c.parentOf === me.name || c.father === me.name); }) : [];
+    if (sons.length > 1 && !H.crownPrince) rows.push('够岁数的皇子 ' + sons.length + ' 人：' + sons.slice(0, 8).map(function(c) { return c.name + '（' + c.age + ' 岁）'; }).join('、') + '；储位没有定');
+    return rows;
   },
 
   // 登记怀孕（由AI通过事件触发，或玩家行录触发）

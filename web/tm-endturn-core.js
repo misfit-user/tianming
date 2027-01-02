@@ -1732,6 +1732,7 @@ EndTurnHooks.registerFragment('summary-rule', function(ctx) {
 EndTurnHooks.register('after', function() {
   var mode=P.conf.gameMode||"yanyi";
   if(mode==="yanyi"||!P.ai.key)return;
+  if(TM.Referee&&TM.Referee.Signs&&TM.Referee.Signs.on())return; // 裁判开着：令会惹出什么，由裁判判，不另问一次模型先定下来（规划稿 0.7）
 
   var sc=findScenarioById(GM.sid);
   if(!sc)return;
@@ -2142,7 +2143,8 @@ EndTurnHooks.registerFragment('game-mode', function(ctx) {
 
 // 钩子 13: 处理AI返回的高级系统变更（原 _origEndTurn 的 after 部分）
 EndTurnHooks.register('after', function() {
-  if(GM.conv.length>0){
+  // 裁判开着：对话里最后那一份还是从前别的模式写的，照它再落一遍就是同一笔落两回
+  if(GM.conv.length>0&&!(TM.Referee&&TM.Referee.Signs&&TM.Referee.Signs.on())){
     var lastMsg=GM.conv[GM.conv.length-1];
     if(lastMsg.role==="assistant"&&lastMsg.content){
       try{

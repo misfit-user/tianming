@@ -40,6 +40,8 @@
     ['facet-court', '待铨', call('kejuWaitingSigns')],
     ['facet-court', '异心', of('SchemeSystem', 'ConspiracyEngine')],
     ['facet-court', '牵动的人', call('fateSigns')],
+    ['facet-court', '在押的', of('WenduiPrison')],
+    ['facet-court', '宫中', of('HaremSettlement')],
     ['facet-court', '党与人群', call('partySigns')],
     ['facet-court', '心里压得重的', of('StressTraitSystem')],
     ['facet-court', '矛盾', of('ContradictionSystem')],

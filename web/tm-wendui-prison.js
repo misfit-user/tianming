@@ -661,6 +661,14 @@
     return { triggered: triggered };
   }
 
+  /** 裁判看的：关着的人，关了几期、身子怎样 @returns {string[]} */
+  function signs(G) {
+    return (G.chars || []).filter(function(c) { return c && c.alive !== false && (c._imprisoned || c.imprisoned); }).map(function(c) {
+      var n = Math.max(0, (G.turn || 0) - (c._imprisonedTurn || G.turn || 0)), hp = typeof c.health === 'number' ? c.health : c.resources && typeof c.resources.health === 'number' ? c.resources.health : null;
+      return { n: n, text: c.name + '关着，' + (n ? n + ' 期了' : '才进去') + (hp == null ? '' : '；身子 ' + Math.round(hp)) + (typeof c.loyalty === 'number' ? '，忠心 ' + Math.round(c.loyalty) : '') };
+    }).sort(function(a, b) { return b.n - a.n; }).map(function(x) { return x.text; });
+  }
+
   // 自动 register endturn hook (in browser)
   if (typeof global.EndTurnHooks !== 'undefined' && typeof global.EndTurnHooks.register === 'function') {
     try {
@@ -674,6 +682,7 @@
     _turnVisitCount: _turnVisitCount,
     _totalVisits: _totalVisits,
     _runTurnEvents: _runTurnEvents,
+    signs: signs,
     _triggerPrisonDeath: _triggerPrisonDeath,
     ACTIONS: ACTIONS,
     EVENTS: EVENTS

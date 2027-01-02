@@ -300,6 +300,8 @@
     if (typeof GM === 'undefined' || !GM || !GM.harem) return;
     if (!Array.isArray(GM.harem.consorts)) return;
     var curTurn = GM.turn || 1;
+    // 怀胎到了日子就生、年高自然薨，归日子管；晋位、选秀是拿主意，裁判开着时不由程序替宫里办（规划稿 0.7）
+    var byReferee = !!(window.TM && TM.Referee && TM.Referee.Signs && TM.Referee.Signs.on());
 
     GM.harem.consorts.forEach(function(c){
       if (c.status === '薨') return;
@@ -350,7 +352,7 @@
             });
             c.favor = Math.min(100, (c.favor || 0) + (isPrince ? 18 : 10));
             // 诞下皇子可获位分提升
-            if (isPrince && c.rank !== '皇后' && c.rank !== '皇贵妃') {
+            if (!byReferee && isPrince && c.rank !== '皇后' && c.rank !== '皇贵妃') {
               if (chance(0.4)) promote(c.name);
             }
             logChronicle('诞育：' + c.name + ' 诞下' + (isPrince ? '皇子' : '公主') + '。');
@@ -383,7 +385,7 @@
     });
 
     // 偶发：选秀 (每 8 回合，若总人数 < 14)
-    if (curTurn > 0 && curTurn % 8 === 0) {
+    if (!byReferee && curTurn > 0 && curTurn % 8 === 0) {
       var living = GM.harem.consorts.filter(function(c){ return c.status !== '薨' && c.status !== '废黜'; });
       if (living.length < 14) selectNew();
     }

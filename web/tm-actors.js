@@ -18,7 +18,7 @@
   var LIMITS = { quota: 24, days: 30, keep: 8, parallel: 3, land: 3, easy: 8, early: 3, pair: 3, souls: 6, soulDays: 10, leadDays: 30, leads: 3, turnDays: 2, local: 6, acts: 6, inbox: 12, watch: 40, patient: 10 };
   // 该他自己拿主意的，本地不替他定，留在他手上等下一回问他：等满几日就过了时候；0 是跟着差事走，差事了结才不再提。
   // 详文和礼有常例的照常例，不等。没列的：信和交办本地有应法；例行、保底是代码自己催的，误了就算
-  var WAITS = { 详文: 30, 馈赠: 30, 奉命: 0, 到期: 0, 来见: 30, 眼前: 30, 场合: 30 };
+  var WAITS = { 拟议: 10, 详文: 30, 馈赠: 30, 奉命: 0, 到期: 0, 来见: 30, 眼前: 30, 场合: 30 };
   var FLOORS = { 奏疏: 2, 文事: 0, 来信: 0, 求见: 0 };
   var SLOTS = 12;
 
@@ -85,7 +85,7 @@
 
   // ─── 名额：每 30 日滚动算，不在月结清零 ───
   function spent(b, day) { return arr(b.quota).filter(function (q) { return day - q.day < LIMITS.days; }); }
-  function used(b, day, ring) { return spent(b, day).filter(function (q) { return !q.soul && (!ring || q.ring === ring); }).length; }
+  function used(b, day, ring) { return spent(b, day).filter(function (q) { return !q.soul && !q.scribe && (!ring || q.ring === ring); }).length; }
   function pairs(b, day, who, from) { return spent(b, day).filter(function (q) { return (q.who === who && arr(q.from).indexOf(from) >= 0) || (q.who === from && arr(q.from).indexOf(who) >= 0); }).length; }
   // 近处和天下各半；玩家就是一国之主时两圈合一
   function afford(b, day, who, rank) {
@@ -139,6 +139,28 @@
   function fresh(p) { return arr(p.inbox).some(function (x) { return !x.waited; }); }
   function rankOf(items) { return items.reduce(function (n, x) { return Math.min(n, TM.ActorInbox.RANK[x.kind] || 4); }, 9); }
   function nudge(kind, id, day, title, text, more) { return Object.assign({ id: id, ref: id, kind: kind, day: day, from: { id: '', name: '', office: '' }, title: title, text: text, thread: id }, more || {}); }
+
+  /**
+   * 引擎账上积下来、该某位管的事，交到他手里，报不报、怎么办由他自己定（演5a，5.2「眼前出的事」）。
+   * x：{ id, title, text }；同一个 id 再来的并在一件里。回 true 是他接着了，程序不必再替他出面写；没开、没模型、没有这么一位的回 false，照旧
+   */
+  function hand(G, ref, x) {
+    var ch = on(G) && hasModel() ? TM.Acts.person(G, ref) : null, had;
+    if (!ch || !TM.ActorInbox.free(G, ch)) return false;
+    had = arr(M().of(G, ch).inbox).filter(function (y) { return y.id === x.id; })[0];
+    if (!had) put(G, ch, nudge('眼前', x.id, M().today(G), x.title, str(x.text)));
+    else if (had.text.indexOf(str(x.text)) < 0) had.text += '\n' + str(x.text);
+    return true;
+  }
+  /** 一处地方归谁管：从行政区划往下数，最近的那位有名有姓的主官 */
+  function chargeOf(G, region) {
+    var div = TM.FieldPipes ? TM.FieldPipes.resolveDivision(G, region).div : null, hit = '';
+    if (!div) return null;
+    Object.keys(G.adminHierarchy || {}).some(function (k) {
+      return (function walk(list, boss) { return arr(list).some(function (d) { var b = d && d.governor || boss; if (d === div) hit = b; return d && (d === div || walk(d.children, b) || walk(d.divisions, b)); }); })(G.adminHierarchy[k] && G.adminHierarchy[k].divisions, '');
+    });
+    return hit ? TM.Acts.person(G, hit) : null;
+  }
 
   // 例行一想：赋予人格的每 10 日；最强几方之主每 30 日；别的首领和要紧的人，谁最久没动过谁先，隔两日叫一个
   function routine(G, b, day, opts) {
@@ -206,6 +228,17 @@
     hold(G, f);
     return f;
   }
+  // 见面说完了的，起一次整理纪要：不算谁的名额，钟也不等它；到日子没回来就算了，两边的原话还在单子上（5.9）
+  function scribe(G, b, day) {
+    return TM.ActorMeet.ready(G, day).filter(function (r) { return b.seen['minutes:' + r.id] == null; }).map(function (r) {
+      var id = 'af-' + day + '-' + (++b.seq), put = TM.Timeline.schedule(G, { kind: 'due', day: day + LIMITS.easy, shichen: SLOTS - 1, title: '整理' + TM.ActKinds.title(r) + '的纪要', payload: { handler: 'actor-land', flight: id }, visibility: 'hidden', autoPause: false, source: { volume: 'actors' } });
+      if (!put.ok) return null;
+      b.seen['minutes:' + r.id] = day;
+      b.quota.push({ day: day, who: '', from: [], scribe: true });
+      b.flights.push({ id: id, who: '', scribe: r.id, day: day, from: day, entry: put.id, items: [] });
+      return id;
+    }).filter(Boolean).length;
+  }
   function flightOf(G, id) { return arr(G.actors && G.actors.flights).filter(function (f) { return f.id === id; })[0] || null; }
   function drop(G, f) {
     var p = M().peek(G, { id: f.who });
@@ -221,7 +254,7 @@
   }
   function slotOf(G, f) { var on = runtime(G).on; return on[f.id] || (on[f.id] = {}); }
   // 读档、月结回滚以后账上那一条换了对象，票要重新领；领过的再领一张只是换新
-  function hold(G, f) { if (!f.reply && TM.Clock && TM.Clock.holdDecision) TM.Clock.holdDecision(G, f.entry); }
+  function hold(G, f) { if (!f.reply && !f.scribe && TM.Clock && TM.Clock.holdDecision) TM.Clock.holdDecision(G, f.entry); }
   /** 他的回答回来了：放开钟，排到今天下一个时辰落；还没收到东西的，等到收到那天 */
   function answered(G, f, reply) {
     var today = M().today(G), slot = (Number(G.clock && G.clock.shichen) || 0) + 1, at;
@@ -245,11 +278,11 @@
     if (!hasModel(opts)) { arr(G.actors && G.actors.flights).forEach(function (f) { if (!f.reply && !slotOf(G, f).going) answered(G, f, { ok: false, none: true, why: '没有可用的模型' }); }); return 0; }
     arr(G.actors && G.actors.flights).forEach(function (f) {
       var s = slotOf(G, f), ch = charOf(G, f.who);
-      if (f.reply || s.reply || s.going || going >= LIMITS.parallel || !ch) return;
+      if (f.reply || s.reply || s.going || going >= LIMITS.parallel || !(ch || f.scribe)) return;
       if (TM.TurnRecorder && !TM.TurnRecorder.launching(f.id, M().today(G))) return;
       going++; sent++;
       s.going = true;
-      s.promise = Promise.resolve().then(function () { return _think(G, ch, copy(f), opts); }).then(function (r) { return r || { ok: false, why: '没有回音' }; }, function (err) { return { ok: false, why: '调用没成：' + str(err && err.message || err).slice(0, 160) }; })
+      s.promise = Promise.resolve().then(function () { return f.scribe ? TM.ActorMeet.write(G, copy(f), opts) : _think(G, ch, copy(f), opts); }).then(function (r) { return r || { ok: false, why: '没有回音' }; }, function (err) { return { ok: false, why: '调用没成：' + str(err && err.message || err).slice(0, 160) }; })
         .then(function (r) {
           s.going = false;
           if (_run !== run || root.GM !== G) return;
@@ -274,7 +307,9 @@
   // 东西还在他手上没有：信真送到了、没换过字、还没回；礼还等着他收
   function stillHis(G, ch, item) {
     var l = letterOf(G, item), row;
-    if (/^letter:/.test(item.ref)) return !!l && l.status === 'delivered' && str(l.content) === item.text && TM.CourierLetters.canReply(G, l, ch);
+    if (/^letter:/.test(item.ref)) return !!l && l.status === 'delivered' && str(l.content) === (item.said != null ? item.said : item.text) && TM.CourierLetters.canReply(G, l, ch);
+    if (item.kind === '来见') return !!TM.Acts.atDoor(G, item.ref, ch);
+    if (item.kind === '拟议') return TM.ActorInbox.onDesk(G).some(function (m) { return 'memorial:' + m.id === item.ref && !m._fuchenNiyi; });
     if (item.kind !== '馈赠') return true;
     row = TM.Acts.get(G, item.ref);
     return !!row && row.receipt.give.state === '待收';
@@ -291,6 +326,7 @@
   TM.Timeline.registerHandler('actor-land', function (G, entry) {
     var f = flightOf(G, str(entry.payload && entry.payload.flight)), ch = f && charOf(G, f.who);
     if (!f) return { applied: false, summary: '已经撤了' };
+    if (f.scribe) { drop(G, f); return TM.ActorMeet.land(G, f); }
     if (!ch || !TM.ActorInbox.free(G, ch)) { drop(G, f); return { applied: false, summary: '不由他自己拿主意了' }; }
     if (overtaken(G, ch, f)) { drop(G, f); giveBack(G, ch, f.items); return { applied: false, summary: '又有新的来，重想' }; }
     var held = f.items.filter(function (x) { return stillHis(G, ch, x); });
@@ -330,13 +366,21 @@
       if (i >= LIMITS.acts) { rows.push({ part: '做', line: i, ok: false, why: '一回至多办' + LIMITS.acts + '件' }); return; }
       if (!line || typeof line !== 'object' || line.bad) { rows.push({ part: '做', line: i, ok: false, why: str(line && line.bad) || '这一行认不得' }); return; }
       var raw = Object.assign({}, line, { who: { id: str(ch.id), name: ch.name }, by: '模型' });   // 原样的那一行在日志里
+      delete raw.said;   // 别人说了什么由别人自己说，不许替他写
       if (raw.on) raw.on = deref(f.items, raw.on);
       if (raw.cause) raw.cause = deref(f.items, raw.cause);
+      // 手上只有一道疏要拟的，没写是哪一道就是它
+      if (raw.kind === '文' && str(raw.sub) === '拟议' && !raw.on) { var desk = held.filter(function (x) { return x.kind === '拟议'; }); if (desk.length === 1) raw.on = desk[0].ref; }
       // 写给来信那个人的，就是回他那封
       if (!raw.cause && (raw.kind === '书' || raw.kind === '文')) {
         var to = [].concat(raw.to || []).map(function (t) { var c = TM.Acts.person(G, t); return c ? str(c.id) : ''; });
         var src = held.filter(function (x) { return /^letter:/.test(x.ref) && to.indexOf(str(x.from.id)) >= 0; })[0];
         if (src) raw.cause = src.ref;
+      }
+      // 来客还在门上，要见的又正是他，就是见这一位
+      if (raw.kind === '见' && !raw.cause) {
+        var door = held.filter(function (x) { return x.kind === '来见' && (/^(应见|不见)$/.test(str(raw.sub)) || [].concat(raw.to || []).some(function (t) { var c = TM.Acts.person(G, t); return c && str(c.id) === str(x.from.id); })); })[0];
+        if (door) { raw.cause = door.ref; raw.sub = str(raw.sub) === '不见' ? '不见' : '应见'; }
       }
       if (raw.after > 0 && raw.kind !== '批') {
         delete raw.after;
@@ -393,7 +437,8 @@
     else if (d.how === '转呈') {
       boss = above(G, ch);
       r = boss && boss !== from ? act({ kind: '批', on: item.ref, verdict: '转呈', to: [{ id: boss.id, name: boss.name }] }) : TM.CourierLetters.hold(G, l.id, M().today(G) + 10, '没有上官可转，先压着');
-    } else r = act({ kind: '动', sub: d.how === '收' ? '签收' : '拒收', to: from ? [{ id: from.id, name: from.name }] : [], cause: item.ref });
+    } else if (d.how === '不见') r = act({ kind: '见', sub: '不见' });
+    else r = act({ kind: '动', sub: d.how === '收' ? '签收' : '拒收', to: from ? [{ id: from.id, name: from.name }] : [], cause: item.ref });
     // 办不下去的（关着、丁忧、路断）放一放再看，不当没收到
     if ((!r || !r.ok) && l && TM.CourierLetters.canReply(G, l, ch)) TM.CourierLetters.hold(G, l.id, M().today(G) + 10, '眼下办不了');
     return d.how;
@@ -451,6 +496,7 @@
         if (local(G, ch, i)) out.local++;
       });
     });
+    if (model) out.minutes = scribe(G, b, today);
     // 路上的信趁早想：手上没别的事、名额还宽的收信人
     if (model) I.coming(G, today, LIMITS.early).forEach(function (x) {
       var p = M().of(G, x.ch);
@@ -483,7 +529,7 @@
   function usage(G) {
     var b = G && G.actors, day = G ? M().today(G) : 0;
     if (!b) return { on: on(G), quota: LIMITS.quota, used: 0, over: 0, souls: 0, thinking: 0 };
-    return { on: on(G), quota: LIMITS.quota, used: used(b, day), over: spent(b, day).filter(function (q) { return q.over; }).length, souls: spent(b, day).filter(function (q) { return q.soul; }).length, thinking: b.flights.filter(function (f) { return !f.reply; }).length };
+    return { on: on(G), quota: LIMITS.quota, used: used(b, day), over: spent(b, day).filter(function (q) { return q.over; }).length, souls: spent(b, day).filter(function (q) { return q.soul; }).length, minutes: spent(b, day).filter(function (q) { return q.scribe; }).length, thinking: b.flights.filter(function (f) { return !f.reply; }).length };
   }
 
   // 读了档进来，存的时候还在想的接着去问，不等下一次日拍；这时还认不出密钥的，留到日拍再说。排在时钟换局之后
@@ -491,6 +537,6 @@
 
   TM.Actors = {
     version: 1, LIMITS: LIMITS, FLOORS: FLOORS, on: on, day: day, resume: resume, launch: launch, whenIdle: whenIdle, setThinker: function (fn) { _think = typeof fn === 'function' ? fn : null; },
-    ensoul: ensoul, unsoul: unsoul, estimate: estimate, possessed: possessed, taken: taken, usage: usage, floors: floors
+    ensoul: ensoul, unsoul: unsoul, estimate: estimate, possessed: possessed, hand: hand, chargeOf: chargeOf, taken: taken, usage: usage, floors: floors
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -89,7 +89,9 @@ async function _aiWithStreamScope(opts, execute) {
   opts = _aiConfiguredCallOptions(opts);
   var root = typeof window !== 'undefined' ? window : globalThis;
   var gm = typeof GM !== 'undefined' ? GM : null, player = typeof P !== 'undefined' ? P : null, generation = root._tmLoadGen;
-  var identity = gm ? [gm._campaignId, gm._timelineId, gm.turn].join('|') : '';
+  // 日拍里发出去、跨过月结才回来的（演员想事情、整理纪要），回来算不算数由发的人自己核；别的一律只认发出去的那一回合
+  function same() { return [gm._campaignId, gm._timelineId, opts.acrossTurns ? '' : gm.turn].join('|'); }
+  var identity = gm ? same() : '';
   var cfgKey = _aiEndpointStamp(player);
   var ctrl = new AbortController(), deadlineReject, timer, external;
   var deadline = new Promise(function(_resolve, reject) { deadlineReject = reject; }); deadline.catch(function() {});
@@ -98,7 +100,7 @@ async function _aiWithStreamScope(opts, execute) {
   if (timeout <= 0) throw _aiRetryBudgetError();
   function guard() {
     if (ctrl.signal.aborted) throw ctrl.signal.reason || _aiCancelledError(opts.signal);
-    if ((root.GM || null) !== gm || (root.P || null) !== player || root._tmLoadGen !== generation || (gm && identity !== [gm._campaignId, gm._timelineId, gm.turn].join('|')) || cfgKey !== _aiEndpointStamp(player)) {
+    if ((root.GM || null) !== gm || (root.P || null) !== player || root._tmLoadGen !== generation || (gm && identity !== same()) || cfgKey !== _aiEndpointStamp(player)) {
       var e = new Error('流式推演对应的存档或模型配置已改变'); e.code = 'AI_STALE_WORLD'; throw e;
     }
   }

@@ -4,16 +4,16 @@
 // 每一件写明哪天到的、谁给的、哪一种、出自哪一条账（ref）；同一条只收一次，记在 GM.actors.seen。
 // 玩家正扮着的人不收：他的东西玩家自己看。
 //
-// 还没有的来处：风闻和邸报传到某人耳里（要等消息册，消1）；某人登门求见由对方见不见（要等演4）。
+// 还没有的来处：风闻和邸报传到某人耳里（要等消息册，消1）。
 (function (root) {
   'use strict';
   var TM = root.TM = root.TM || {};
   if (TM.ActorInbox) return;
 
   // 〔初值〕同一条账 120 日后不再记着；压力过 80 算心里憋屈；开着演员以前早有的交办不回头补问
-  var KEEP_SEEN = 120, STRAIN = 80, DONE = /^(completed|failed|cancelled|superseded)$/;
+  var KEEP_SEEN = 120, DESK_DAYS = 3, STRAIN = 80, VOW_DAYS = 15, DONE = /^(completed|failed|cancelled|superseded)$/;
   // 先后（5.4）：冲着他来的 1，眼前的大事 2，到期的 3，保底 3.5，例行 4
-  var RANK = { 信: 1, 交办: 1, 详文: 1, 馈赠: 1, 来见: 1, 奉命: 1, 眼前: 2, 场合: 2, 到期: 3, 保底: 3.5, 例行: 4 };
+  var RANK = { 信: 1, 交办: 1, 详文: 1, 馈赠: 1, 来见: 1, 奉命: 1, 拟议: 1, 眼前: 2, 场合: 2, 到期: 3, 保底: 3.5, 例行: 4 };
 
   function str(v) { return v == null ? '' : String(v).trim(); }
   function arr(v) { return Array.isArray(v) ? v : []; }
@@ -53,12 +53,18 @@
   }
   /** 一封信、一件公文，写成收件箱里的一件 */
   function letterItem(G, l, ch, find, day) {
-    var from = find(l.fromId, l.from);
+    var from = find(l.fromId, l.from), ruled = verdictOf(G, l);
+    // 准了的是交办；驳了的没有什么可照办，只是让他知道
+    if (ruled) return { id: 'letter:' + l.id, ref: 'letter:' + l.id, kind: ruled.verdict === '驳' ? '眼前' : '交办', day: day, from: from ? tag(from) : { id: '', name: str(l.from), office: '' }, title: '你上的奏疏批下来了', text: verdictText(ruled), said: str(l.content), thread: 'from:' + (str(l.fromId) || str(l.from)) };
     return {
       id: 'letter:' + l.id + (l._heldUntilDay > 0 ? '@' + l._heldUntilDay : ''), ref: 'letter:' + l.id, kind: kindOf(G, l, ch, from), day: day,
       from: from ? tag(from) : { id: '', name: str(l.from), office: '' }, title: (l._heldUntilDay > 0 ? '先前压下的' : '') + str(l.from) + '来文', text: str(l.content), thread: 'from:' + (str(l.fromId) || str(l.from))
     };
   }
+
+  function verdictText(r) { return (str(r.title) ? '「' + str(r.title) + '」：' : '') + str(r.verdict) + (str(r.text) ? '。批语：「' + str(r.text) + '」' : ''); }
+  /** 朱批回传的那封信，说的是哪道疏、怎么批的 */
+  function verdictOf(G, l) { return l._memorialReply ? arr(G.acts && G.acts.rows).filter(function (r) { return r && r.kind === '批' && r.by === '玩家' && r.on === 'memorial:' + l._memorialId; })[0] || null : null; }
 
   // ─── 各处来源：each(人, 件) ───
   function letters(G, day, find, each) {
@@ -70,11 +76,49 @@
     arr(G.acts && G.acts.rows).forEach(function (r) {
       if (!r || !r.receipt || !r.receipt.ok || day - r.day > 3) return;
       var from = find(r.who.id, r.who.name), give = r.receipt.give;
+      // 他上的奏疏批下来了：在京的当日就知道；在外的等朱批回传，那是一封信（letterItem）
+      if (r.kind === '批' && r.by === '玩家' && /^memorial:/.test(str(r.on))) {
+        arr(r.to).forEach(function (t) { if (arr(r.knowers).some(function (k) { return k.id === str(t.id); })) each(find(t.id, t.name), { id: 'verdict:' + r.id, ref: r.id, kind: '眼前', day: day, from: from ? tag(from) : r.who, title: '你上的奏疏批下来了', text: verdictText(r), thread: 'verdict:' + r.id }); });
+        return;
+      }
       if (give && give.state === '待收') { each(find(give.to), { id: 'gift:' + r.id, ref: r.id, kind: '馈赠', day: day, from: from ? tag(from) : r.who, title: r.who.name + '送来的礼', text: TM.ActKinds.title(r) + (r.text ? '，附言「' + clip(r.text, 80) + '」' : ''), thread: 'from:' + r.who.id }); return; }
-      if (r.kind !== '见' || r.sub === '问对') return;                                   // 问对是玩家和他当面说完了的
-      arr(r.to).forEach(function (t) {
-        var ch = find(t.id, t.name), words = arr(r.said).filter(function (s) { return s.id !== str(t.id); }).map(function (s) { return s.name + '说：' + s.text; }).join('；');
-        each(ch, { id: 'visit:' + r.id, ref: r.id, kind: '来见', day: day, from: from ? tag(from) : r.who, title: r.who.name + (r.secret ? '密来相见' : '来见'), text: words || r.text || r.who.name + '来见过一面', thread: 'from:' + r.who.id });
+      // 登门求见的：见不见他自己定。求见玩家的在「待见」名单里，不归这里
+      arr(r.receipt.meet).forEach(function (m) {
+        if (m.state === '候见') each(find(m.id, m.name), { id: 'visit:' + r.id, ref: r.id, kind: '来见', day: day, from: from ? tag(from) : r.who, title: r.who.name + (r.secret ? '私下来求见' : '来求见'), text: '门上报他来求见，见不见由你。见了面他要说的是：「' + (r.text || '问个好') + '」', thread: 'from:' + r.who.id });
+      });
+    });
+  }
+  // 奏疏到京，先经中枢首席的手，他拟一句怎么批附在上头（8.1）。首席是谁看剧本的官制树：排在最前的那个衙门，头一位有人的。密奏不经他的手，他自己的疏不拟
+  function onDesk(G) { return arr(G.memorials).filter(function (m) { return m && /^(pending|pending_review)$/.test(str(m.status)); }); }
+  function chief(G, find) {
+    var who = null;
+    arr(G.officeTree && G.officeTree[0] && G.officeTree[0].positions).some(function (p) { var ch = p && str(p.holder) ? find('', p.holder) : null; who = ch && free(G, ch) && !ch._travelTo ? ch : null; return !!who; });
+    return who;
+  }
+  // 玩家扮的是一方之主才有人给他上奏疏；扮了官员就没有御前。席位那本账一问要几十毫秒，日拍里只看谁是主
+  function court(G) {
+    var me = TM.Player && TM.Player.getCharacter ? TM.Player.getCharacter(G) : null;
+    return me && arr(G.facs).some(function (f) { return f && (str(f.leaderId || f.leaderCharacterId) ? str(f.leaderId || f.leaderCharacterId) === str(me.id) : str(f.leader) === str(me.name)); }) ? me : null;
+  }
+  function desk(G, day, find, each) {
+    var who, b = TM.ActorMind.book(G), rows = !court(G) ? [] : onDesk(G).filter(function (m) { return !m._fuchenNiyi && str(m.type) !== '密奏' && str(m.content || m.text); });
+    who = rows.length ? chief(G, find) : null;
+    if (!who) return;
+    // 攒三日一并拟，免得一道疏想一回
+    if (!(b.deskDay > day - DESK_DAYS)) b.deskDay = day;
+    rows.forEach(function (m) {
+      if (str(m.from) === who.name) return;
+      each(who, { id: 'desk:' + m.id, ref: 'memorial:' + m.id, kind: '拟议', day: day, rest: b.deskDay + DESK_DAYS, from: { id: str(m.fromId), name: str(m.from) || '臣工', office: '' }, title: '递到御前的奏疏，先经你的手' + (str(m.title) ? '：' + str(m.title) : ''), text: str(m.content || m.text), thread: 'desk:' + m.id });
+    });
+  }
+  // 当面应承过的事到了日子：答应的那位、等着的那位各提一次。办没办，单子上没有，不替他们断
+  function vows(G, day, find, each) {
+    arr(G.acts && G.acts.rows).forEach(function (r) {
+      arr(r && r.vows).forEach(function (v, i) {
+        var id = 'vow:' + r.id + ':' + i, a = find(v.who.id, v.who.name), b = find(v.to.id, v.to.name);
+        if (day < v.due || day - v.due > 3 || !a || !b) return;
+        each(a, { id: id, ref: id, kind: '到期', day: day, from: tag(b), title: '答应人的事到日子了', text: '你当面答应过' + b.name + '：' + v.what + (v.said ? '（你当时说「' + v.said + '」）' : '') + '。说好的日子到了。', thread: id });
+        each(b, { id: id, ref: id, kind: '到期', day: day, from: tag(a), title: '人家答应你的事到日子了', text: a.name + '当面答应过你：' + v.what + '。说好的日子到了。', thread: id });
       });
     });
   }
@@ -99,6 +143,7 @@
   /** 这件差事还没了结：等着问他的时候办完了、撤了，就不必再问 */
   function afoot(G, item) {
     var id = str(item.ref).replace(/^(order|edict):/, ''), row = null;
+    if (/^vow:/.test(item.ref)) return TM.ActorMind.today(G) - item.day < VOW_DAYS;
     if (/^order:/.test(item.ref)) Object.keys(G._npcCommitments || {}).some(function (n) { return (row = arr(G._npcCommitments[n]).filter(function (c) { return c && str(c.id) === id && !c._retiredPersonnel; })[0]); });
     else if (/^edict:/.test(item.ref)) row = arr(G._edictTracker).filter(function (t) { return t && str(t.id) === id; })[0];
     return !!row && !DONE.test(str(row.status));
@@ -137,13 +182,15 @@
     if (first) b.since = day;
     Object.keys(seen).forEach(function (k) { if (day - seen[k] > KEEP_SEEN) delete seen[k]; });
     function each(ch, item, past) {
-      var key = item.id + (/^(visit|gift|due):/.test(item.id) && ch ? '|' + str(ch.id) : '');
+      var key = item.id + (/^(visit|gift|due|vow):/.test(item.id) && ch ? '|' + str(ch.id) : '');
       if (!ch || seen[key] != null || !free(G, ch)) return;
       seen[key] = day;
       if (!past) out.push({ ch: ch, item: item });
     }
     letters(G, day, find, each);
     acts(G, day, find, each);
+    vows(G, day, find, each);
+    desk(G, day, find, each);
     duties(G, day, find, each, first);
     fallout(G, day, find, each, ctx && ctx.timeline);
     occasions(G, day, arr(ctx && ctx.watch).filter(function (c) { return free(G, c); }), each);
@@ -162,5 +209,5 @@
     return out;
   }
 
-  TM.ActorInbox = { RANK: RANK, collect: collect, coming: coming, afoot: afoot, free: free };
+  TM.ActorInbox = { RANK: RANK, collect: collect, coming: coming, onDesk: onDesk, court: court, afoot: afoot, free: free };
 })(typeof window !== 'undefined' ? window : globalThis);

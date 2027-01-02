@@ -92,13 +92,16 @@ async function go(c, n, opts) {
 
 // 真的调模型（演3）：拼请求、多轮调法、解析都是游戏自己的，只有接口那头的回答是夹具。
 // answer(名字, 请求, 第几次) 回一整块「人」的文字；回对象 {text, finish} 能装被截断；抛错当网断。收到的请求都记在回来的数组里
-function model(c, answer) {
+// minutes(请求) 答整理纪要的那一次（演4），请求记在 seen.minutes
+function model(c, answer, minutes) {
   const seen = [];
+  seen.minutes = [];
   Object.assign(c.P.ai, { key: 'smoke', url: 'https://smoke.invalid/v1', model: 'smoke-model' });
   c.fetch = async (url, init) => {
     const body = JSON.parse(init.body), text = body.messages.map((m) => (typeof m.content === 'string' ? m.content : m.content.map((x) => x.text || '').join(''))), all = text.join('\n');
     const hit = /扮([^，\n]+)，交回 <<<人 \1 到 人毕>>>/.exec(all);
     const reply = (o) => new Response(JSON.stringify({ choices: [{ index: 0, finish_reason: o.finish || 'stop', message: { role: 'assistant', content: o.text, reasoning_content: o.think } }], usage: { prompt_tokens: 100, completion_tokens: 50 } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (!hit && /交回 <<<纪要 到 纪要毕>>>/.test(all)) { seen.minutes.push(all); return reply({ text: minutes ? await minutes(all) : '{}' }); }
     if (!hit) return reply({ text: '{}' });                // 月结里别的 AI，不归这里管
     const row = { who: hit[1], day: c.TM.SimTime.now(c.GM), system: text[0], user: text.slice(1).join('\n'), all };
     seen.push(row);

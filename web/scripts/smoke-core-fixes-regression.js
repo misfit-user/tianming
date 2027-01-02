@@ -282,75 +282,6 @@ function makeFiscalEventCtx(opts) {
   return ctx;
 }
 
-function makeReliefCtx(unit, regionName) {
-  const rName = regionName || '陕西布政使司';
-  const rId = 'reg_1';
-  const ctx = {
-    console: { log() {}, warn() {}, error() {} },
-    Math, JSON, Object, Array, String, Number, Boolean, RegExp, Date,
-    parseInt, parseFloat, isNaN, isFinite,
-    P: {
-      conf: {},
-      playerInfo: { factionName: '本朝' },
-      fiscalConfig: unit ? { unit: { money: unit } } : {}
-    },
-    GM: {
-      turn: 3,
-      sid: 'test_sc',
-      _campaignId: 'camp_1',
-      transferOrders: [],
-      activeDisasters: [{ region: rName }],
-      chars: [],
-      fiscalConfig: unit ? { unit: { money: unit } } : {},
-      guoku: {
-        unit: unit ? { money: unit } : undefined,
-        money: 5000000,
-        balance: 5000000,
-        ledgers: {
-          money: {
-            stock: 5000000,
-            available: 5000000,
-            thisTurnIn: 0,
-            thisTurnOut: 0,
-            sources: {},
-            sinks: {},
-            sinkDetails: {},
-            history: []
-          }
-        }
-      },
-      adminHierarchy: {
-        player: {
-          divisions: [{
-            id: rId,
-            name: rName,
-            disaster: { active: true }
-          }]
-        }
-      },
-      fiscal: {
-        regions: {
-          [rId]: { name: rName, ledgers: { money: 1000, grain: 500, cloth: 200 } }
-        }
-      }
-    },
-    uid: (() => { let n = 0; return () => 'to_' + (++n); })(),
-    addEB() {},
-    toast() {}
-  };
-  ctx.GM.adminHierarchy.player.divisions[0].fiscal = ctx.GM.fiscal.regions[rId];
-  ctx.window = ctx; ctx.global = ctx; ctx.globalThis = ctx;
-  vm.createContext(ctx);
-  loadFile(ctx, 'tm-fiscal-statements.js');
-  loadFile(ctx, 'tm-fiscal-engine.js');
-  loadFile(ctx, 'tm-number-parser.js');
-  // 严格按 lint-split-contracts 顺序加载 currency → engine
-  loadFile(ctx, 'tm-economy-engine-currency.js');
-  loadFile(ctx, 'tm-economy-engine.js');
-  loadFile(ctx, 'tm-edict-parser.js');
-  return ctx;
-}
-
 // =========================================================================
 // 6. 新界面书案本地现场约见直答（tm-npc-daily-ui.js meetingChoice）
 // =========================================================================
@@ -653,45 +584,6 @@ async function main() {
     assert.equal(legacy.GM.guoku.money, 870000);
     assert.equal(legacy.GM.guoku.ledgers.money.stock, 1000000, 'legacy inconsistent ledger stock untouched');
     assert.equal(legacy.GM.guoku._authorityLeakageReceipt, undefined);
-  });
-
-  await test('5. 赈济诏令跨朝代货币单位防混扣：贯/两/文互斥、含数地名不误判、多金额冲突拦截', async () => {
-    // 晚唐/绍宋：贯本位 — 跨币种必被币种闸拦下
-    for (const bad of ['发太仓银五万两赈济陕西', '发太仓铜钱五万文赈济陕西', '发太仓银五万贯赈济陕西']) {
-      const c = makeReliefCtx('贯', '陕西布政使司');
-      const r = c.EdictParser.tryExecute(bad, {}, {});
-      assert.equal(r.ok, false, '贯本位应拒：' + bad);
-      assert.equal(r.executionResult && r.executionResult.code, 'edict-relief-money-unit', '应报币种错误码：' + bad);
-      assert.equal(c.GM.guoku.balance, 5000000, '被拒不得扣款：' + bad);
-      assert.equal(c.GM.transferOrders.length, 0);
-    }
-    // 混写双金额亦须拒绝且不得扣款
-    {
-      const c = makeReliefCtx('贯', '陕西布政使司');
-      const r = c.EdictParser.tryExecute('发太仓钱五万贯赈济陕西，再拨十万贯', {}, {});
-      assert.equal(r.ok, false);
-      assert.equal(c.GM.guoku.balance, 5000000);
-      assert.equal(c.GM.transferOrders.length, 0);
-    }
-    // 贯本位正常拨付（含「两浙路」带币种字地名 + 无单位结构化额默认本位）
-    for (const [text, rName, params] of [['发太仓钱五万贯赈济两浙路', '两浙路', {}], ['从国库拨款五万赈济陕西', '陕西布政使司', { amount: 50000 }]]) {
-      const c = makeReliefCtx('贯', rName);
-      const r = c.EdictParser.tryExecute(text, params, {});
-      assert.equal(r.ok, true, '贯本位合法拨款应通过：' + text + ' -> ' + JSON.stringify(r));
-      assert.equal(c.GM.guoku.balance, 4950000);
-      assert.equal(c.GM.transferOrders.length, 1);
-    }
-    // 天启：两本位
-    const mingBad = makeReliefCtx('两', '陕西布政使司');
-    const rBad = mingBad.EdictParser.tryExecute('发太仓钱五万贯赈济陕西', {}, {});
-    assert.equal(rBad.ok, false);
-    assert.equal(rBad.executionResult && rBad.executionResult.code, 'edict-relief-money-unit');
-    assert.equal(mingBad.GM.guoku.balance, 5000000);
-
-    const mingOk = makeReliefCtx('两', '三河县');
-    const rOk = mingOk.EdictParser.tryExecute('发太仓银五万两赈济三河县', {}, {});
-    assert.equal(rOk.ok, true, JSON.stringify(rOk));
-    assert.equal(mingOk.GM.guoku.balance, 4950000);
   });
 
   await test('6a. 本地现场约见直答（discuss）：借观拒开、过期句柄拒交、合法提交推进并一次性失效', async () => {

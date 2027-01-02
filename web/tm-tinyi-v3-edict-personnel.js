@@ -264,7 +264,7 @@ if (typeof escAttr !== 'function') {
 // ═══════════════════════════════════════════════════════════════════════
 //  §10·阶段 3·廷推(人事议题·钦定 / 廷推 / 暂阙) — 波 3
 // ═══════════════════════════════════════════════════════════════════════
-// 人事议题(meta.topicType==='appointment' 或 议题文本含「任命/罢免/起复/廷推」)
+// 人事议题(起议时选的题类是人事，或 meta 写明是人事、弹劾)
 // 在阶段 4 钦定档位之前进入·让玩家选取候选并决定方式
 // 候选生成：各党派从 members + officePositions 中推举 prestige 最高且未殁者
 // 钦定 = 玩家自选(huangquan-1 顺势·-3 违逆 influence 大党)
@@ -274,8 +274,7 @@ if (typeof escAttr !== 'function') {
 function _ty3_phase3_isPersonnelTopic(topic, meta) {
   if (meta && (meta.kind === 'impeachment' || meta.topicType === 'impeachment' || meta.isAccusation)) return true;
   if (meta && (meta.topicType === 'appointment' || meta.isPersonnel)) return true;
-  if (!topic) return false;
-  return /任命|补任|荐贤|廷推|铨选|官职|人事|调任|升迁|罢免|弹劾|结党/.test(String(topic));
+  return CY && CY._ty2 && CY._ty2.topicType === 'appointment'; // 题类是起议时选的，不从题目的字里认
 }
 
 function _ty3_impeachmentAccusedNames(meta) {

@@ -105,14 +105,13 @@ for (const conflict of [false,true]) {
   rows['edict-eco'].value='核对来年账册'; rows['edict-oth'].value=conflict?'废止国策「崇文兴学」。':text;
   const input=c._endTurn_collectInput();
   A.equal(input.edicts.decree,text);A.equal(input.edicts.other,rows['edict-oth'].value);
-  A.deepEqual(plain(g.customPolicies.map(p=>p.name)),conflict?['廉政','边防']:['廉政','崇文兴学','边防']);
-  if(conflict) A.ok(events.some(x=>x[0]==='国策'&&x[1].includes('请明示后再颁')));
-  else {
-    A.equal(g.customPolicies[1]._admission.edictId,e.id);
-    A.equal(g.customPolicies[0]._admission,undefined);
+  // 入册的只有点选的那一条；别的栏里写「定为国策」「废止国策」都不认，由推演读原文来定
+  A.deepEqual(plain(g.customPolicies.map(p=>p.name)),['崇文兴学']);
+  A.equal(g.customPolicies[0]._admission.edictId,e.id);
+  if(!conflict) {
     A.equal(g._edictTracker.filter(t=>t.content===text).length,1);
   }
-  A.equal(events.filter(x=>x[0]==='国策'&&/颁布国策：崇文兴学/.test(x[1])).length,conflict?0:1);
+  A.equal(events.filter(x=>x[0]==='国策'&&/颁布国策：崇文兴学/.test(x[1])).length,1);
 }
 // 裁判开着：点选的立策照样入册、照样留原号；别的栏里怎么写都不认，废不废由裁判读原文
 {

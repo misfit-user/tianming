@@ -877,12 +877,11 @@
         faceText = FaceSystem.getFaceText(p);
       }
     } catch(_) {}
-    if (p && (p._face !== undefined || p.personalGoal || p._goalSatisfaction !== undefined || faceText)) {
+    if (p && (p._face !== undefined || p.personalGoal || faceText)) {
       html += '<section class="renwu-sec"><div class="renwu-sec-title">颜面与志向</div>' + tmfRenwuListRows([
         ['颜面', p._face !== undefined ? p._face : '未记'],
         ['颜面评语', faceText || '未记'],
-        ['个人志向', p.personalGoal || p.goal || '未记'],
-        ['满足度', p._goalSatisfaction !== undefined ? Math.round(p._goalSatisfaction) + '%' : '未记']
+        ['个人志向', p.personalGoal || p.goal || '未记']
       ]) + '</section>';
     }
     return html;

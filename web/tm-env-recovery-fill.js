@@ -137,31 +137,6 @@
   }
 
   // ═══════════════════════════════════════════════════════════════════
-  //  技术推行机制
-  // ═══════════════════════════════════════════════════════════════════
-
-  var TECH_DECREE_PATTERNS = [
-    { re:/兴.*水利|修.*渠|浚.*河/, tech:'irrigation', boost:1 },
-    { re:/推广.*稻|引进.*种|改.*种/, tech:'seedSelection', boost:1 },
-    { re:/改.*犁|铁.*具|农.*具/, tech:'toolImprovement', boost:1 },
-    { re:/堆肥|施.*粪|养.*地/, tech:'fertilizer', boost:1 },
-    { re:/推广.*玉米|推广.*红薯|推广.*马铃薯/, tech:'agriculture', boost:2 }
-  ];
-
-  function parseTechDecree(text) {
-    var E = global.GM.environment;
-    if (!E) return { ok: false };
-    var matched = TECH_DECREE_PATTERNS.find(function(p) { return p.re.test(text); });
-    if (!matched) return { ok: false };
-    // 升级全国技术
-    Object.values(E.byRegion).forEach(function(r) {
-      if (r.techLevel) r.techLevel[matched.tech] = (r.techLevel[matched.tech] || 1) + matched.boost;
-    });
-    if (global.addEB) global.addEB('技术', '技术 ' + matched.tech + ' 提升');
-    return { ok: true, tech: matched.tech };
-  }
-
-  // ═══════════════════════════════════════════════════════════════════
   //  tick + init
   // ═══════════════════════════════════════════════════════════════════
 
@@ -180,10 +155,8 @@
     init: init,
     tick: tick,
     enactRecovery: enactRecovery,
-    parseTechDecree: parseTechDecree,
     applyClimateMultiplier: applyClimateMultiplier,
     RECOVERY_POLICIES: RECOVERY_POLICIES,
-    TECH_DECREE_PATTERNS: TECH_DECREE_PATTERNS,
     VERSION: 1
   };
 

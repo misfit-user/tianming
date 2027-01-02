@@ -35,6 +35,12 @@
     }
   }
   function _toast(m) { if (typeof toast === 'function') toast(m); }
+  /** 裁判开着：只下令，结果等推演（tm-player-orders.js）。照旧时返回 null，走下面原来那条路 */
+  function _order(label, text, facts, set) {
+    var PO = global.TM && global.TM.PlayerOrders;
+    return PO ? PO.take({ act: 'panel.' + label, label: label, category: label, text: text, facts: facts, set: set }) : null;
+  }
+  function _who(kind, name) { return global.TM.PlayerOrders ? global.TM.PlayerOrders[kind](name) : name; }
   function _pushEdict(content, category, receiptStatus) {
     if (!global.GM) return false;
     if (!GM._edictTracker) GM._edictTracker = [];
@@ -236,6 +242,7 @@
   function _tsDeclareWar(fname) {
     var reason = prompt('对 '+fname+' 宣战理由 / 讨伐檄文要旨?', '');
     if (reason === null) return;
+    if (_order('宣战', '以『'+reason+'』为由，兴师讨伐 '+fname+'。', [['对谁', _who('faction', fname)], ['理由', reason]], fname)) return;
     _pushEdict('谕：以『'+reason+'』为由·兴师讨伐 '+fname+'·令兵部整饬军备·户部筹措军饷。', '宣战');
     _toast('已颁·兴师伐 '+fname);
     if (global.GameEventBus && global.GameEventBus.emit) global.GameEventBus.emit('faction:declareWar', {target: fname, reason: reason});
@@ -243,16 +250,19 @@
   function _tsProposePeace(fname) {
     var terms = prompt('向 '+fname+' 提议议和·条件?', '互不侵犯·约为兄弟');
     if (terms === null) return;
+    if (_order('议和', '遣使赴 '+fname+' 议和，条件『'+terms+'』。', [['对谁', _who('faction', fname)], ['条件', terms]], fname)) return;
     _pushEdict('谕：遣使赴 '+fname+' 议和·条件『'+terms+'』。', '议和');
     _toast('已遣使议和');
   }
   function _tsGrantVassal(fname) {
     var type = prompt('册封 '+fname+' 为附庸·类型(朝贡/藩属/羁縻)?', '朝贡');
     if (type === null) return;
+    if (_order('册封', '册封 '+fname+' 为附庸，以『'+type+'』礼相待。', [['对谁', _who('faction', fname)], ['哪一种', type]], fname)) return;
     _pushEdict('谕：册封 '+fname+' 为本朝之附庸·以『'+type+'』礼相待。', '册封');
     _toast('已颁册封诏');
   }
   function _tsTribute(fname) {
+    if (_order('通好', '遣使节赴 '+fname+' 通好，赐绢帛，探其政情。', [['对谁', _who('faction', fname)]], fname)) return;
     _pushEdict('谕：遣礼部使节赴 '+fname+' 通好·赐绢帛·探其政情。', '通好');
     _toast('已遣通好使');
   }
@@ -262,6 +272,7 @@
     if (!target) return;
     var charge = prompt('罪名?', '贪渎·不法');
     if (charge === null) return;
+    if (_order('弹劾', '令言官弹劾 '+target+'（'+partyName+'），罪名『'+charge+'』，着法司会审。', [['劾谁', _who('person', target)], ['哪一党', partyName], ['罪名', charge]], target)) return;
     _pushEdict('谕：令科道言官弹劾 '+target+'('+partyName+')·罪名『'+charge+'』·着三法司会审。', '弹劾');
     if (global.GM && GM.partyState && GM.partyState[partyName]) {
       GM.partyState[partyName].recentImpeachLose = (GM.partyState[partyName].recentImpeachLose||0) + 1;
@@ -277,6 +288,7 @@
   function _tsSummonParty(partyName) {
     var topic = prompt('召集 '+partyName+' 骨干议事·议题?', '时政策议');
     if (topic === null) return;
+    if (_order('召集', '召 '+partyName+' 首脑入内，商议『'+topic+'』。', [['哪一党', partyName], ['议什么', topic]], partyName)) return;
     _pushEdict('谕：召 '+partyName+' 之首脑入内·商议『'+topic+'』。', '召集');
     _toast('已下召集诏');
   }
@@ -284,6 +296,7 @@
     if (!confirm('确认清算 '+partyName+' ? 此举必引大狱·党祸流血·后果难料。')) return;
     var extent = prompt('清洗范围(首脑/骨干/全党)?', '首脑');
     if (extent === null) return;
+    if (_order('党祸', '以结党为罪，清洗 '+partyName+' 之『'+extent+'』，着有司缉拿，法司会鞫。', [['哪一党', partyName], ['到哪一层', extent]], partyName)) return;
     _pushEdict('谕：以『党祸』为罪·清洗 '+partyName+' 之『'+extent+'』·着锦衣卫缉拿·三法司会鞫。', '党祸');
     if (global.GM && GM.partyState && GM.partyState[partyName]) {
       GM.partyState[partyName].recentImpeachLose = (GM.partyState[partyName].recentImpeachLose||0) + 5;
@@ -300,6 +313,7 @@
   function _tsBalanceParty(partyName) {
     var rival = prompt('借势 '+partyName+' 以平衡何党?', '');
     if (rival === null) return;
+    if (_order('制衡', '重用 '+partyName+'，以制衡 '+rival+'。', [['用哪一党', partyName], ['制衡谁', rival]], partyName)) return;
     _pushEdict('谕：重用 '+partyName+' 之清流·以制衡 '+rival+' 之专权。', '制衡');
     if (global.GM && GM.partyState && GM.partyState[partyName]) {
       GM.partyState[partyName].recentPolicyWin = (GM.partyState[partyName].recentPolicyWin||0) + 2;
@@ -314,10 +328,12 @@
     var authority = global.TM && TM.CommandAuthority;
     if (a && a.commandChain && a.commandChain.mode === 'receipt' && !authority) { _toast('军令交接尚待核验'); return; }
     if (a && authority && authority.enabled(a)) {
-      authority.request(a, {destination:dest}, {text:'调' + aname + '赴' + dest});
+      var sent = authority.request(a, {destination:dest}, {text:'调' + aname + '赴' + dest});
+      if (_order('调兵', '调 ' + aname + ' 赴 ' + dest + '，令军中覆报点集与开拔日期。', [['哪一支', _who('army', aname)], ['往哪里', dest], ['军令编号', sent && sent.id]], aname)) return;
       _pushEdict('谕：调 ' + aname + ' 赴 ' + dest + '，令军中覆报点集与开拔日期。', '调兵');
       _toast('军令已发，候军中回报'); return;
     }
+    if (_order('调兵', '调 '+aname+' 即日拔营，赴 '+dest+'，沿途驿路供给。', [['哪一支', _who('army', aname)], ['往哪里', dest]], aname)) return;
     var march = global.TM && TM.ArmyMarch;
     if (a && march && march.usable(global.GM)) {
       // 有地块的剧本逐块行军（11-23 同志定乙）：按路程走，不再掷 15~35 日
@@ -333,6 +349,7 @@
     _toast('已调 '+aname+'→'+dest);
   }
   function _tsBoostMorale(aname) {
+    if (_order('犒军', '犒 '+aname+' 三军，赐酒肉，彰其勋劳。', [['哪一支', _who('army', aname)]], aname)) return;
     _pushEdict('谕：犒 '+aname+' 三军·赐酒肉·彰其勋劳。', '犒军');
     var a = (global.GM && GM.armies || []).find(function(x){return x.name === aname;});
     if (a) { a.morale = Math.min(100, (a.morale||50) + 10); a.loyalty = Math.min(100, (a.loyalty||60) + 5); }
@@ -341,6 +358,7 @@
   function _tsSettleArrears(aname) {
     var a = (global.GM && GM.armies || []).find(function(x){return x.name === aname;});
     var _arrears = a ? Math.max(0, Math.round(Number(a.payArrearsMonths||0))) : 0;
+    if (_order('补饷', '速拨钱粮，补发 '+aname+' 积欠的军饷。', [['哪一支', _who('army', aname)], ['军中报欠几个月', _arrears || '']], aname)) return;
     var _MS = global.MilitarySystems || (global.TM && global.TM.MilitarySystems);
     if (a && _MS && typeof _MS.settleArmyArrears === 'function') {
       var r = _MS.settleArmyArrears(a, {});
@@ -439,11 +457,13 @@
     var authority = global.TM && TM.CommandAuthority;
     if (a.commandChain && a.commandChain.mode === 'receipt' && !authority) { _toast('军令交接尚待核验'); return; }
     if (authority && authority.enabled(a)) {
-      authority.request(a, {commander:name}, {text:'拟以' + name + '领' + aname});
+      var sent = authority.request(a, {commander:name}, {text:'拟以' + name + '领' + aname});
+      if (_order('易将', '以 ' + name + ' 领 ' + aname + '，军中具报交接情形。', [['哪一支', _who('army', aname)], ['新帅', _who('person', name)], ['军令编号', sent && sent.id]], aname)) { try { if (typeof closeGenericModal === 'function') closeGenericModal(); } catch (_) {} return; }
       _pushEdict('谕：以 ' + name + ' 领 ' + aname + '，军中具报交接情形。', '易将');
       try { if (typeof closeGenericModal === 'function') closeGenericModal(); } catch (_) {}
       _toast('任命已发，候交接回报'); return;
     }
+    if (_order('易将', '擢 ' + name + ' 为 ' + aname + ' 新统帅，原统帅另有任用。', [['哪一支', _who('army', aname)], ['新帅', _who('person', name)], ['原统帅', a.commander ? _who('person', a.commander) : '空缺']], aname)) { try { if (typeof closeGenericModal === 'function') closeGenericModal(); } catch (_) {} return; }
     // 直写主字段 + 4 读取别名(与引擎 _armyCurrentCommander 读取集一致)·清死亡卸职标记
     a.commander = name; a.commanderName = name; a.general = name; a.leader = name;
     a.commanderAlive = true; a._commanderLost = false;

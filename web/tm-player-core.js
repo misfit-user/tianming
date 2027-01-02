@@ -134,6 +134,12 @@ function _confirmAbdication(heirId) {
     return false;
   }
   if (!confirm('\u786E\u5B9A\u5C06\u5E1D\u4F4D\u7985\u8BA9\u7ED9' + heir.name + '\uFF1F\u6B64\u4E3E\u4E0D\u53EF\u64A4\u56DE\u3002')) return false;
+  // 裁判开着，只下令：禅让成不成、几时行礼，等推演落账；落了账，玩家接着扮的人才跟着换
+  var _PO = typeof TM !== 'undefined' && TM.PlayerOrders;
+  if (_PO && _PO.take({ act: 'throne.abdicate', label: '禅让', set: '', text: '禅位于' + heir.name + '。', facts: [['让给谁', _PO.ref('char', heir)], ['谁让', _PO.ref('char', pc)]] })) {
+    document.querySelectorAll('.modal-bg').forEach(function(m){ m.remove(); });
+    return true;
+  }
   var succession = (typeof TM !== 'undefined' && TM.Succession && typeof TM.Succession.transferPlayerControl === 'function')
     ? TM.Succession.transferPlayerControl({ from: pc, to: heir, reason: 'abdication' })
     : { ok: false, reason: 'succession-provider-missing' };
@@ -1946,6 +1952,9 @@ function openGaiyuanModal(){
     var ey=parseInt((_$("gy-year")||{}).value)||y;
     var em=parseInt((_$("gy-month")||{}).value)||mo;
     var ed=parseInt((_$("gy-day")||{}).value)||day;
+    // 裁判开着：改元也是一道令，年号表由推演改
+    if (typeof TM !== 'undefined' && TM.PlayerOrders && TM.PlayerOrders.take({ act: 'era.change', label: '改元', category: '政令', set: '', text: '着改元「' + name + '」，自' + ey + '年' + em + '月' + ed + '日起。',
+      facts: [['新年号', name], ['哪年哪月哪日起', ey + '-' + em + '-' + ed], ['现在的年号', cur], ['年号记在哪里', 'eraName 和 eraNames（一条是 name、startYear、startMonth、startDay）']] })) { closeGenericModal(); return; }
     if(!GM.eraNames)GM.eraNames=[];
     GM.eraNames.push({name:name,startYear:ey,startMonth:em,startDay:ed});
     GM.eraName=name;

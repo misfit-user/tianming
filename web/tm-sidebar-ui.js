@@ -61,8 +61,14 @@ function renderGameTech(){
     return "<div class=\"cd\" style=\"border-left:3px solid "+(t.unlocked?"var(--green)":"var(--bdr)")+";\"><div style=\"display:flex;justify-content:space-between;\"><strong>"+escHtml(t.name)+(t.era?' <span style=\"font-size:0.71rem;color:var(--txt-d);\">['+escHtml(t.era)+']</span>':'')+"</strong>"+(t.unlocked?"<span class=\"tg\" style=\"background:rgba(39,174,96,0.2);color:var(--green);\">\u2705</span>":canUnlock?"<button class=\"bt bp bsm\" onclick=\"unlockTech("+i+")\">\u89E3\u9501</button>":"")+"</div><div style=\"font-size:0.78rem;color:var(--txt-s);\">"+escHtml(t.desc||t.description||'')+"</div>"+prereqDesc+(!t.unlocked&&costDesc?"<div style=\"font-size:0.72rem;margin-top:0.2rem;\">\u6D88\u8017: "+costDesc+"</div>":"")+"</div>";
   }).join("")||"<div style=\"color:var(--txt-d);\">\u65E0</div>";
 }
+// 裁判开着，研学、行政策只下令；剧本写的所费、所得附在后头
+function _treeOrder(act,label,t){
+  var PO=typeof TM!=='undefined'&&TM.PlayerOrders;
+  return PO?PO.take({act:act,label:label,set:t.name,text:label+'：'+t.name+'。',facts:[['哪一项',t.name],['剧本写的所费',(t.costs||[]).map(function(c){return c.variable+' '+c.amount;})],['剧本写的所得',Object.keys(t.effect||{}).map(function(k){return k+' '+(t.effect[k]>0?'+':'')+t.effect[k];})]]}):null;
+}
 function unlockTech(i){
   var t=GM.techTree[i];if(!t||t.unlocked)return;
+  if(_treeOrder('tech.unlock','研学',t))return;
   var ok=true;(t.costs||[]).forEach(function(c){if(!GM.vars[c.variable]||GM.vars[c.variable].value<c.amount)ok=false;});
   if(!ok){toast("\u8D44\u6E90\u4E0D\u8DB3");return;}
   (t.costs||[]).forEach(function(c){GM.vars[c.variable].value-=c.amount;});
@@ -92,6 +98,7 @@ function renderGameCivic(){
 }
 function adoptCivic(i){
   var c=GM.civicTree[i];if(!c||c.adopted)return;
+  if(_treeOrder('civic.adopt','推行政策',c))return;
   // 前置依赖检查
   if(c.prereqs&&c.prereqs.length>0){
     var prereqOk=true;

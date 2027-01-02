@@ -318,6 +318,16 @@ function _offPickerConfirm(charName, deptName, posName, oldHolder, mode) {
     if (typeof toast === 'function') toast('原任身份待核，未变更任职');
     return;
   }
+  // 裁判开着，只下令：人上没上任、几时到、旧任怎么想，等推演落账。官制树不先改，也不往诏书草稿里另写一行
+  var _PO = typeof TM !== 'undefined' && TM.PlayerOrders;
+  if (_PO && _PO.take({ act: 'office.appoint', label: mode === 'concurrent' ? '加兼' : '任命', set: _targetPos.id || deptName + posName,
+    text: '命' + charName + (mode === 'concurrent' ? '以' + newChar.officialTitle + '加兼' : '为') + deptName + posName + (oldHolder ? '，原任' + oldHolder + '着免' : '') + '。',
+    facts: [['任谁', _PO.ref('char', newChar)], ['什么职', { type: 'office', id: String(_targetPos.id || ''), name: deptName + posName }], ['原任', oldChar ? _PO.ref('char', oldChar) : '空缺'],
+      ['他原来的差使', newChar.officialTitle ? newChar.officialTitle + (mode === 'concurrent' ? '，留着兼任' : '，卸下') : '没有'], ['他现在哪里', newChar.location]] })) {
+    if (typeof _offClosePicker === 'function') _offClosePicker();
+    if (typeof renderOfficeTree === 'function') { try { renderOfficeTree(); } catch (_) {} }
+    return;
+  }
 
   // 兼任模式·先记录 newChar 原有主职·供 _pendingEdict 快照
   var _newTitles = _offAppointmentTitles(newChar), _oldTitles = _offAppointmentTitles(oldChar);
@@ -616,6 +626,8 @@ function _offRecruitSubmit() {
     if (typeof toast === 'function') toast('\u8BF7\u8F93\u5165\u59D3\u540D\u6216\u5148\u5173\u95ED\u518D\u8BD5\u00B7\u672A\u6765\u652F\u6301 AI \u81EA\u62DF');
     return;
   }
+  var _PO = typeof TM !== 'undefined' && TM.PlayerOrders; // 裁判开着，只下令：有没有这个人、肯不肯来，由推演判
+  if (_PO && _PO.take({ act: 'office.recruit', label: '征召', set: name, text: '征召' + name + '，以备' + deptName + posName + '之选。', facts: [['征谁', _PO.person(name)], ['为哪个缺', deptName + posName]] })) return;
   if (typeof edictRecruitCharacter !== 'function') {
     if (typeof toast === 'function') toast('征召模块未加载');
     return;
@@ -1221,6 +1233,8 @@ function _offMenyin(officialName) {
   if (ch._menyinGranted) { if (typeof toast === 'function') toast(officialName + ' 已荫一子（一官只荫一子）'); return; }
   var lv = (typeof TMPromotion !== 'undefined' && TMPromotion.resolveRankLevel) ? TMPromotion.resolveRankLevel(ch, GM) : (ch.rankLevel || 18);
   if (!(lv > 0 && lv <= 6)) { if (typeof toast === 'function') toast(officialName + ' 品级未达三品·不得荫子'); return; }
+  var _PO = typeof TM !== 'undefined' && TM.PlayerOrders; // 裁判开着，只下令：荫哪个子弟、叫什么，由推演定
+  if (_PO && _PO.take({ act: 'office.menyin', label: '门荫', set: ch.id || ch.name, text: '准' + ch.name + '荫一子入仕。', facts: [['荫谁的子弟', _PO.ref('char', ch)], ['家里登记的子女', ch.children]] })) return;
   function _clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
   var surname = String(ch.name || '').slice(0, 1) || '某';
   var pool = ['荫', '嗣', '绍', '承', '袭', '荣'];
@@ -1262,6 +1276,8 @@ function _offJianbi(officialName) {
   if (ch._jianbiGranted) { if (typeof toast === 'function') toast(officialName + ' 已荐一贤（一官只荐一人）'); return; }
   var lv = (typeof TMPromotion !== 'undefined' && TMPromotion.resolveRankLevel) ? TMPromotion.resolveRankLevel(ch, GM) : (ch.rankLevel || 18);
   if (!(lv > 0 && lv <= 8)) { if (typeof toast === 'function') toast(officialName + ' 品级未达五品·不得荐辟'); return; }
+  var _PO = typeof TM !== 'undefined' && TM.PlayerOrders; // 裁判开着，只下令：荐出什么人来，由推演定
+  if (_PO && _PO.take({ act: 'office.jianbi', label: '荐辟', set: ch.id || ch.name, text: '许' + ch.name + '荐一布衣入仕。', facts: [['谁来荐', _PO.ref('char', ch)]] })) return;
   function _clamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
   var seed = (GM.turn || 0) * 13 + (((GM.chars && GM.chars.length) || 0) * 7);
   var sn = ['李', '王', '张', '陈', '刘', '杨', '黄', '周', '吴', '徐'][seed % 10];

@@ -36,16 +36,11 @@ function session(c) {
   return { R, G, docket, kit, call, edit, ok, no };
 }
 
-// 一部剧本一个进程：开局再读档，三部挤在一处内存吃紧
-if (!process.argv[2]) {
-  const bad = ['天启', '绍宋', '晚唐'].filter((s) => require('child_process').spawnSync(process.execPath, [__filename, s], { stdio: 'inherit' }).status !== 0);
-  if (bad.length) console.error('没过：' + bad.join('、'));
-  process.exit(bad.length ? 1 : 0);
-}
+// 一部剧本一个进程：开局再读档，三部挤在一处内存吃紧、也逼近单支的时限。这一支跑天启，绍宋、晚唐在 smoke-referee-reach-song.js、-tang.js
+const scenario = process.argv[2] || '天启';
 
 (async () => {
   const K = { 天启: { word: '陕西', deep: 'quotaPerExam', at: 'keju.quotaPerExam', tax: 'fiscalConfig.customTaxes' }, 绍宋: { word: '李纲', deep: '经总制钱', at: 'fiscalConfig.taxList.经总制钱' }, 晚唐: { word: '回鹘', deep: '仇士良', at: 'chars.仇士良' } };
-  const scenario = process.argv[2];
   const k = K[scenario], c = await open(scenario), s = session(c), { R, G, call, ok, no } = s;
 
   await test(scenario + '·检索：报一共几处，一页页翻得完、不重不漏；写 path 只在那一处里搜；路径不对说得出', async () => {
@@ -259,6 +254,6 @@ if (!process.argv[2]) {
     const first = R.Casebook.assemble(c.GM, c.P, {}).firstMessage;
     assert.match(first, /【你以前立的册子（inspect_path 看，edit 接着记）】\n· customLedgers\.义军名册（2 条，全局，只有你看得见，第 \d+ 期记到）：各路义军的头领与兵数/);
   });
-  console.log(`\nsmoke-referee-reach ${process.argv[2]}: ${pass} pass, ${fail} fail`);
+  console.log(`\nsmoke-referee-reach ${scenario}: ${pass} pass, ${fail} fail`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

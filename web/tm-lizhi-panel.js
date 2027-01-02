@@ -466,7 +466,7 @@ function _lizhi_confirm(title, desc, costHtml, confirmLabel, fn) {
         if (r && r.success === false) {
           if (typeof toast === 'function') toast('未成：' + (r.reason || '条件不足'));
         } else {
-          if (typeof toast === 'function') toast('已施行：' + title);
+          if (!(r && r.ordered) && typeof toast === 'function') toast('已施行：' + title);
         }
       } catch(e) {
         console.error('[lizhi] action error:', e);
@@ -525,7 +525,7 @@ function _lizhi_launchPurge() {
 function _lizhi_purgeExecute() {
   var r = CorruptionEngine.Actions.launchPurge({ scale: 'departmental' });
   if (r && r.success !== false) {
-    if (typeof toast === 'function') toast('已施行：肃贪运动');
+    if (!r.ordered && typeof toast === 'function') toast('已施行：肃贪运动');
     if (typeof closeGenericModal === 'function') closeGenericModal();
     renderCorruptionPanel();
     if (typeof renderTopBarVars === 'function') renderTopBarVars();
@@ -641,7 +641,7 @@ function _lizhi_secretPolice() {
 function _lizhi_doSetupSP(type) {
   var r = CorruptionEngine.Actions.setupSecretPolice(type);
   if (r.success) {
-    if (typeof toast === 'function') toast('已设立');
+    if (!r.ordered && typeof toast === 'function') toast('已设立');
     if (typeof closeGenericModal === 'function') closeGenericModal();
   } else {
     if (typeof toast === 'function') toast('未成：' + (r.reason || '失败'));
@@ -661,8 +661,7 @@ function _lizhi_toggleJuanna() {
       '停开捐纳之门。清流拍手称快，但帑廪月入即刻减少。',
       '代价：每月减收 ' + Math.round(GM.juanna.monthlyIncome/1000) + ' 千两',
       '罢捐', function() {
-        CorruptionEngine.closeJuanna();
-        return { success: true };
+        return CorruptionEngine.closeJuanna() || { success: true };
       });
     return;
   }
@@ -685,8 +684,8 @@ function _lizhi_toggleJuanna() {
 }
 
 function _lizhi_doOpenJuanna(tier) {
-  CorruptionEngine.openJuanna(tier);
-  if (typeof toast === 'function') toast('已开捐纳（' + tier + '）');
+  var r = CorruptionEngine.openJuanna(tier);
+  if (!(r && r.ordered) && typeof toast === 'function') toast('已开捐纳（' + tier + '）');
   if (typeof closeGenericModal === 'function') closeGenericModal();
   renderCorruptionPanel();
   if (typeof renderTopBarVars === 'function') renderTopBarVars();

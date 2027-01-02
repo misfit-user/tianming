@@ -231,6 +231,8 @@
       proc.status = 'resolved';
       // 执行迁都
       var newCap = proc.rounds[1].resolution;
+      var PO = global.TM && global.TM.PlayerOrders;
+      if (PO && PO.take({ act: 'policy.迁都', label: '迁都', set: '', text: '三轮廷议定：迁都' + newCap + '，限 ' + payload.years + ' 年。', facts: [['迁到哪里', newCap], ['几年', payload.years], ['议定的用度', payload.budget ? payload.budget + ' 万' : ''], ['现在的都城', G._capital || G.capital]] })) return;
       if (typeof global.EdictComplete !== 'undefined' && global.EdictComplete.P1_EDICT_TYPES) {
         global.EdictComplete.P1_EDICT_TYPES.move_capital.aiEntry({ newCapital: newCap, timeline: payload.years });
       }

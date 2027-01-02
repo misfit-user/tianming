@@ -1443,6 +1443,8 @@ function _holdMemorial(idx) {
  */
 function _commitMemorialDecisions() {
   if (!Array.isArray(GM.memorials)) return;
+  // 裁判开着：批答逐道立了案（tm-referee-orders.js），致仕准没准成、上疏的人怎么想都由推演判；这里只记他知道批了什么，发回文
+  var _held = typeof TM !== 'undefined' && !!TM.PlayerOrders && TM.PlayerOrders.mode();
   GM.memorials.forEach(function(m) {
     if (!m || m._commitApplied) return;
     if (_memMarkIllegalPresenter(m, 'commit')) { m._commitApplied = true; return; }
@@ -1457,12 +1459,12 @@ function _commitMemorialDecisions() {
       var _retCh = (typeof findCharByName === 'function') ? findCharByName(m.from) : null;
       if (_retCh && _retCh.alive !== false && !_retCh.isPlayer) {
         if (status === 'approved') {
-          if (!_retCh._retired) { _retCh._retired = true; _retCh.retired = true; _retCh._retireTurn = GM.turn || 0; }
+          if (!_held && !_retCh._retired) { _retCh._retired = true; _retCh.retired = true; _retCh._retireTurn = GM.turn || 0; }
           try { if (typeof NpcMemorySystem !== 'undefined' && NpcMemorySystem.remember) NpcMemorySystem.remember(m.from, '乞休获准·陛下赐宴饯行还乡·君臣有始有终', '喜', 6); } catch(e){}
-          try { if (typeof addEB === 'function') addEB('人物', m.from + ' 乞休获准·致仕还乡'); } catch(e){}
+          try { if (!_held && typeof addEB === 'function') addEB('人物', m.from + ' 乞休获准·致仕还乡'); } catch(e){}
         } else {
           try { if (typeof NpcMemorySystem !== 'undefined' && NpcMemorySystem.remember) NpcMemorySystem.remember(m.from, '乞休不准·陛下温言慰留·命续任如故', '喜', 6); } catch(e){}
-          try { if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(_retCh, 3, '乞休获留·君恩挽留', { source: 'memorial-retire-retain' }); } catch(e){}
+          try { if (!_held && typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(_retCh, 3, '乞休获留·君恩挽留', { source: 'memorial-retire-retain' }); } catch(e){}
         }
       }
       if (typeof TM !== 'undefined' && TM.Player && typeof TM.Player.recordActionMemory === 'function') {
@@ -1518,7 +1520,7 @@ function _commitMemorialDecisions() {
     // 批复差异化后果·施于上奏者（活臣·非君上·经忠诚/面子闸门）——让准/驳/批/转/廷议各有不同后果，而非「批了等于没批」
     try {
       var _fromCh = (m.from && typeof findCharByName === 'function') ? findCharByName(m.from) : null;
-      if (_fromCh && _fromCh.alive !== false && !_fromCh.isPlayer) {
+      if (!_held && _fromCh && _fromCh.alive !== false && !_fromCh.isPlayer) {
         if (fx.loyalty && typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(_fromCh, fx.loyalty, '奏疏' + actionLbl, { source: 'memorial-disposition' });
         if (fx.face && typeof FaceSystem !== 'undefined' && FaceSystem.changeFace) FaceSystem.changeFace(_fromCh, fx.face, '奏疏' + actionLbl);
         if (fx.stress) _fromCh.stress = Math.max(0, Math.min(100, (Number(_fromCh.stress) || 0) + fx.stress));
@@ -1562,9 +1564,13 @@ function _summonRecall(name) {
   var days = (typeof calcLetterDays === 'function') ? calcLetterDays(capital, ch.location, 'urgent') : 5;
   var dpv = (typeof _getDaysPerTurn === 'function') ? _getDaysPerTurn() : 15;
   var travelTurns = Math.max(1, Math.ceil(days * 2 / dpv)); // 来回=信使到+人赶路
+  // 裁判开着：发旨是当场的，信使照日子走；人动不动身、几时到，等旨到了由推演判
+  var _ordered = typeof TM !== 'undefined' && TM.PlayerOrders ? TM.PlayerOrders.take({ act: 'person.recall', label: '召回', set: ch.id || name, text: '着' + name + '即刻回' + capital + '面圣。', facts: [['召谁', TM.PlayerOrders.ref('char', ch)], ['回哪里', capital], ['他现在哪里', ch.location], ['旨意几日可到', Math.ceil(days)]] }) : null;
+  if (!_ordered) {
   ch._travelTo = capital;
   ch._travelFrom = ch.location;
   ch._travelArrival = GM.turn + travelTurns;
+  }
   // 先派信使通知
   var _nowDay2 = (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : (GM.turn-1)*dpv;
   var letter = {
@@ -1584,6 +1590,7 @@ function _summonRecall(name) {
   };
   if (!GM.letters) GM.letters = [];
   GM.letters.push(typeof _ltAddressOutgoing === 'function' ? _ltAddressOutgoing(letter, ch) : letter);
+  if (_ordered) return;
   // 编年·召回启程
   // 编年史走 TM.Chronicle 写口(2026-07-04 收口)·时序 push 归一(原 unshift 混写破序)
   if (typeof TM !== 'undefined' && TM.Chronicle) TM.Chronicle.record({

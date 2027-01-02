@@ -309,7 +309,9 @@ function _ty3_calcConveningPolitics(attendees, proposerParty, topic, scenario) {
 
   // 后果 1·漏召大臣 (prestige 加权·affinity 单值 v2.6 修)
   var missedRequired = _ty3_v15_findMissedRequired(attendees, topic, scenario);
+  var _heldMiss = _ty3_held('');
   missedRequired.forEach(function(ch) {
+    if (_heldMiss) { _ty3_held(ch.name + '该与议而没有被召。', [['谁', _ty3_who(ch.name)]]); return; } // 裁判开着，他怎么想、上不上辞表由推演判
     var mult = ch.prestige >= 80 ? 2.0 : ch.prestige >= 60 ? 1.5 : ch.prestige >= 40 ? 1.0 : 0.5;
     ch.loyalty = Math.max(0, (ch.loyalty || 50) - 3 * mult);
     ch.affinity = Math.max(0, (ch.affinity || 50) - 3 * mult * 0.6);  // number 单值
@@ -1051,9 +1053,20 @@ function _ty3_runCeremony(cerClass, label, durationMs) {
   setTimeout(function() { if (bg.parentNode) bg.parentNode.removeChild(bg); }, actualMs);
 }
 
+// 裁判开着：廷上处置人是一道令，受没受刑、下没下狱、罢没罢官由推演落账；离席、典仪照旧
+function _ty3_actOrder(label, text, ch) {
+  var PO = typeof TM !== 'undefined' && TM.PlayerOrders;
+  return !!PO && PO.mode() && !!PO.issue({ act: 'court.' + label, label: label, category: '廷议', set: ch.id || ch.name, text: text, facts: [['谁', PO.ref('char', ch)], ['怎么处置', label]] });
+}
+function _ty3_leaveHall(ch) {
+  if (typeof CY === 'undefined' || !CY._ty3 || !Array.isArray(CY._ty3.attendees)) return;
+  var i = CY._ty3.attendees.indexOf(ch.name);
+  if (i >= 0) CY._ty3.attendees.splice(i, 1);
+}
 // 6 action·调用方传 ch (target) + opts·后处理 (state apply + pendingEvents 入队 + ceremony)
 function _ty3_actionFlogging(ch, opts) {
   if (!ch) return;
+  if (_ty3_actOrder('廷杖', '着廷杖' + ch.name + '二十。', ch)) { _ty3_runCeremony('ty3-cer-flog', '🔨 廷杖 ' + ch.name + ' 二十', 5000); return; }
   ch.loyalty = Math.max(0, (ch.loyalty || 50) - 10);
   ch.prestige = Math.max(0, (ch.prestige || 50) - 5);
   ch.health = Math.max(0, (ch.health || 100) - 8);
@@ -1070,6 +1083,7 @@ function _ty3_actionFlogging(ch, opts) {
 
 function _ty3_actionStrip(ch, opts) {
   if (!ch) return;
+  if (_ty3_actOrder('削籍', '着将' + ch.name + '削籍为民。', ch)) { _ty3_leaveHall(ch); if (typeof CY !== 'undefined' && CY._ty3) CY._ty3._atmosphereOverride = 'cautious'; _ty3_runCeremony('ty3-cer-strip', '❌ 削籍 ' + ch.name, 4000); return; }
   ch.loyalty = 0;  // 革除·loyalty 归零
   ch.officialTitle = '';
   ch.title = ''; // 同步·否则廷议革除官职后 `officialTitle||title` 回退仍显示原官职
@@ -1090,6 +1104,7 @@ function _ty3_actionStrip(ch, opts) {
 
 function _ty3_actionDismiss(ch, opts) {
   if (!ch) return;
+  if (_ty3_held(ch.name + '在廷议上被赶出殿去。', [['谁', _ty3_who(ch.name)]])) { _ty3_leaveHall(ch); _ty3_runCeremony('ty3-cer-dismiss', '👋 ' + ch.name + ' 退殿', 2000); return; }
   ch.favor = Math.max(-100, (ch.favor || 0) - 3);
   if (typeof CY !== 'undefined' && CY._ty3 && Array.isArray(CY._ty3.attendees)) {
     var idx2 = CY._ty3.attendees.indexOf(ch.name);
@@ -1124,6 +1139,7 @@ function _ty3_actionRevoke(ch, opts) {
   // 革职·永久革除官职——非生理死亡!
   // 原 bug:此处误设 ch.alive=false(当"从与会名单移除"的偷懒手段),致被革职者在人物图志显"已殁"=无缘无故死亡。
   // 正解:清官职(同 _ty3_actionStrip 范式)+ 永不叙用标记 + 真从 attendees 数组移除·绝不动 alive。
+  if (_ty3_actOrder('革职', '着将' + ch.name + '革职，永不叙用。', ch)) { _ty3_leaveHall(ch); _ty3_runCeremony('ty3-cer-revoke', '⚰️ 革职 ' + ch.name, 6000); return; }
   ch.loyalty = 0;
   ch.officialTitle = '';
   ch.title = ''; // 同步·否则 `officialTitle||title` 回退仍显原官职
@@ -1235,6 +1251,7 @@ function _ty3_v15_alreadyAppliedToNPC(npc, seal) {
 function _ty3_v15_appendMinorityRebound(seal, ctx, detail) {
   // 1·minority NPC·affinity 单值 (v2.6 修)·dims helper (Slice 3)
   var minority = _ty3_v15_findMinorityNPCs(seal);
+  if (minority.length && _ty3_held('廷议' + (seal && seal.topic ? '「' + seal.topic + '」' : '') + '定了，' + minority.map(function(n) { return n.name; }).join('、') + '的主张没有被采纳。', [['谁', minority.map(function(n) { return _ty3_who(n.name); })]])) return;
   minority.forEach(function(npc) {
     var baseRebound = _ty3_v15_calcRebound(npc, seal);
     var v3PrestigeDelta = _ty3_v15_alreadyAppliedToNPC(npc, seal);
@@ -1557,7 +1574,7 @@ function _ty3_checkExpiredTopics() {
       }));
     } else if (traits.indexOf('fickle') >= 0 || traits.indexOf('craven') >= 0 || traits.indexOf('deceitful') >= 0) {
       // 善变 / 怯懦·撤回
-      if (proposer) proposer.loyalty = Math.max(0, (proposer.loyalty || 50) - 1);
+      if (proposer && !_ty3_held(proposer.name + '提的议题「' + (t.topic || '') + '」一直没有开议。', [['谁', _ty3_who(proposer.name)]])) proposer.loyalty = Math.max(0, (proposer.loyalty || 50) - 1);
     } else {
       // 默认·留中
       if (Array.isArray(GM.qijuHistory)) {

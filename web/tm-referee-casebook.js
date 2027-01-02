@@ -273,25 +273,30 @@
     arr(game && game._edictTracker).forEach(function(et) {
       if (!et || et.status === 'completed' || et.status === 'revoked' || et.status === 'cancelled') return;
       if (et.turn != null && Number(et.turn) === turn && str(et.content)) {
-        var already = rows.some(function(r) { return arr(r.edicts).indexOf(str(et.id)) >= 0 || r.materials.some(function(m) { return m.indexOf(str(et.content)) >= 0; }); });
+        var already = rows.some(function(r) { return arr(r.edicts).indexOf(str(et.id)) >= 0 || !et.playerOrder && r.materials.some(function(m) { return m.indexOf(str(et.content)) >= 0; }); });
         if (!already) {
           var eKey = 'edict:' + str(et.id || et.title);
-          var eTitle = '颁行诏令：' + clip(et.title || et.content, 28);
+          var pressed = Referee.Orders.pressed(et); // 按钮下的令：要项带着编号（tm-player-orders.js）
+          var eTitle = pressed ? pressed.title : '颁行诏令：' + clip(et.title || et.content, 28);
           push({
             kind: 'order', from: '令', known: true, priority: true, score: 980,
             isOrder: true,
             title: eTitle,
             publicTitle: eTitle,
             publicBasis: { kind: 'order', ref: eKey, label: '玩家令旨' },
-            note: '在册诏令待推演核办。',
+            note: pressed ? pressed.note : '在册诏令待推演核办。',
             keys: [eKey],
             orders: [str(et.content)],
             edicts: [str(et.id)],
-            materials: ['【诏令追踪 ' + str(et.id) + '】' + str(et.content)]
+            materials: ['【诏令追踪 ' + str(et.id) + '】' + str(et.content)].concat(pressed ? pressed.materials : [])
           });
         }
       }
     });
+
+    // 平日里的事（当面的赏罚、纳谏、拦人）：归成一件
+    var daily = Referee.Orders.notes(game);
+    if (daily) push(daily);
 
     // 显式外部附加条目（如自定义冲突测试、奏疏批复、问对承诺）
     arr(opts.extraItems).forEach(function(ex, idx) {
@@ -335,7 +340,7 @@
           var zh = c.origin && c.origin.source === 'act' ? str : Referee.Orders.zh, cTitle = zh(c.title) || '引擎事项', old = c.origin && c.origin.source === 'edictTracker' ? Referee.Orders.oldOrder(game, c) : null;
           if (old) cTitle = '旧令未了：' + clip(old.text, 34);
           var mats = ['【引擎事项】' + cTitle + (str(c.summary) ? '：' + zh(c.summary) : '')];
-          if (old) mats = ['【第 ' + old.since + ' 回合下的令，还没办完】' + old.text + (old.items.length ? '\n上回各项：\n' + old.items.join('\n') : old.said ? '。上回说：' + old.said : '')];
+          if (old) mats = ['【第 ' + old.since + ' 回合下的令，还没办完】' + old.text + (old.items.length ? '\n上回各项：\n' + old.items.join('\n') : old.said ? '。上回说：' + old.said : '')].concat(old.pressed ? old.pressed.materials : []);
           arr(c.materials).slice(0, 6).forEach(function(m) {
             var txt = typeof m === 'string' ? m : str((m && (m.text || m.summary || m.title)) || '');
             if (txt) mats.push(zh(txt));

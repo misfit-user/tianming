@@ -304,7 +304,7 @@
       });
     }
     // 问对里的赏罚：系统已当场结算（tm-endturn-prompt.js:850 起），这里每回合合成一件，让推演记得写人物的次生反应
-    var rp = arr(gm._wdRewardPunish).filter(function (r) { return r && r.turn === turn && str(r.target).trim(); });
+    var rp = arr(gm._wdRewardPunish).filter(function (r) { return r && r.turn === turn && str(r.target).trim() && !r.orderId; }); // 带 orderId 的是裁判开着时记下的令，诏令簿那边已立
     if (rp.length) {
       var words = { gold: '赐金', robe: '赐衣', feast: '赐宴', promote: '许以加官', fine: '罚俸', demote: '降职', imprison: '下狱', cane: '杖责' };
       var lines = rp.map(function (r) { return str(r.target) + '：' + (r.type === 'reward' ? '赏' : '罚') + '·' + (words[r.detail] || str(r.detail)); });

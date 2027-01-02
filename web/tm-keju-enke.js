@@ -974,12 +974,13 @@
         reason: td.reason || ''
       });
     }
-    if (typeof GM.prestige === 'number') GM.prestige -= 5;
+    var _heldRej = (typeof _kejuHeld === 'function' && _kejuHeld(''));
+    if (!_heldRej && typeof GM.prestige === 'number') GM.prestige -= 5;
     if (td.subtype === 'birthday' && td.detail && td.detail.age >= 60) {
       GM._kejuParadigm = GM._kejuParadigm || {};
       GM._kejuParadigm._enkeRejectedBirthday60 = curYear;
     }
-    if (td.subtype === 'reign-change') {
+    if (td.subtype === 'reign-change' && !_heldRej) {
       var _AEk1 = (typeof window !== 'undefined' && window.AuthorityEngines) || (typeof global !== 'undefined' && global.AuthorityEngines) || null;
       if (_AEk1 && _AEk1.adjustMinxin) _AEk1.adjustMinxin('socialMobility', -3, '改元恩科·士林失望', { persist: true });
       else if (typeof TM !== 'undefined' && TM.MinxinLedger && TM.MinxinLedger.recordAndApply) TM.MinxinLedger.recordAndApply(GM, { sourceSystem: 'keju-enke', kind: 'socialMobility', delta: -3, reason: '改元恩科未开·士林失望' }); // 收口·直写死路(聚合冲掉)·兜底也走闸
@@ -992,6 +993,7 @@
     if (typeof GM === 'undefined' || !GM) return;
     if (typeof window === 'undefined' || !window.EDICT_TYPES || !window.EDICT_TYPES.enke) return;
     var ec = window.EDICT_TYPES.enke;
+    if (typeof _kejuHeld === 'function' && _kejuHeld('开恩科的花费和士林的反应，由推演判。')) return;
     // affectedClasses·apply 简化·士林 → +minxin·官僚 → -lizhi 反向·国库 → -guoku
     var ac = ec.affectedClasses || {};
     // 国库代价（修：原 typeof GM.guoku === 'number' 恒假——guoku 是 {money,grain,cloth} 对象，扣费从未发生·死火）。

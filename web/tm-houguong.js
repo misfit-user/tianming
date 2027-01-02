@@ -242,6 +242,11 @@
     return true;
   }
 
+  function _rankOrder(label, c, nx) {
+    var PO = window.TM && TM.PlayerOrders;
+    return PO ? PO.take({ act: 'harem.rank', label: label, set: c.name, text: label + '：' + c.name + '由' + c.rank + '改为' + nx.name + '。', facts: [['谁', PO.person(c.name)], ['现在', c.rank], ['改为', nx.name]] }) : null;
+  }
+
   function promote(name) {
     var c = findConsort(name);
     if (!c) return false;
@@ -250,6 +255,7 @@
     if (nx.maxSlots !== Infinity && countByRank(nx.name) >= nx.maxSlots) {
       toastSafe(nx.name + ' 已满员 (' + nx.maxSlots + ')'); return false;
     }
+    if (_rankOrder('册晋', c, nx)) return true;
     var old = c.rank;
     c.rank = nx.name;
     c.favor = Math.min(100, (c.favor || 0) + 8);
@@ -263,6 +269,7 @@
     if (!c) return false;
     var nx = rankBelow(c.rank);
     if (!nx) { toastSafe(c.name + ' 已无可降'); return false; }
+    if (_rankOrder('降位', c, nx)) return true;
     var old = c.rank;
     c.rank = nx.name;
     c.favor = Math.max(0, (c.favor || 0) - 12);
@@ -545,6 +552,8 @@
   }
 
   function selectNewPick() {
+    var PO = window.TM && TM.PlayerOrders;
+    if (PO && PO.take({ act: 'harem.select', label: '选秀', set: '', text: '着选良家女子入宫。' })) return;
     var c = selectNew();
     if (c) {
       toastSafe('选秀：' + c.name + '·' + c.rank);
@@ -566,6 +575,8 @@
     if (GM.harem.crownPrince === name) { toastSafe(name + '已正位东宫'); return false; }
     if (typeof confirm === 'function' && !confirm('册立 ' + name + ' 为皇太子？国本一定，中外瞩目。')) return false;
     if (!heirChar.id || !String(heirChar.id).trim()) { toastSafe('皇子缺少稳定身份，无法册立'); return false; }
+    var PO = window.TM && TM.PlayerOrders;
+    if (PO && PO.take({ act: 'harem.crownPrince', label: '立储', set: '', text: '册立' + name + '为太子，告庙颁诏。', facts: [['立谁', PO.ref('char', heirChar)]] })) return true;
     GM.harem.crownPrince = name; // arch-ok 后宫写主保留姓名显示兼容
     GM.harem.crownPrinceId = heirChar.id; // arch-ok 册立太子稳定身份写口
     pc.designatedHeirId = heirChar.id;

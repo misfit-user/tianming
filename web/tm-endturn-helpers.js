@@ -2053,15 +2053,15 @@ async function _chooseIssueOption(issueId, choiceIdx) {
   issue._resolving = true;
   // 命门(v0.2·事件并入御案时政):开关开 → AI 据当前国势裁即时硬核连锁后果(applyAITurnChanges);固定 effect 降兜底。
   //   edictTracker 长期追踪不变(见下)。开关关 = 原固定 effect 查表(零回归)。
-  var _adj = false;
-  if (typeof _eventAdjudicationOn === 'function' && _eventAdjudicationOn()
+  var _adj = false, _held = typeof TM !== 'undefined' && !!TM.PlayerOrders && TM.PlayerOrders.on(); // 裁判开着：只记陛下怎么决的，后果等推演
+  if (!_held && typeof _eventAdjudicationOn === 'function' && _eventAdjudicationOn()
       && typeof callAIWithTools === 'function' && typeof applyAITurnChanges === 'function') {
     try { _adj = await _adjudicateIssueOutcomeViaAI(issue, ch); }
     catch (e) { try { console.warn('[要务·裁定] AI 失败·回落固定 effect:', (e && e.message) || e); } catch(_){} }
   }
   // 应用 effect（兜底:AI 未裁定时·原固定查表）
   if (GM!==choiceWorld||P!==choiceProject||GM.turn!==choiceTurn||(typeof window!=='undefined'?(window._tmLoadGen||0):0)!==choiceLoadGen) { delete issue._resolving; return {ok:false,code:'issue-world-changed'}; }
-  if (!_adj && ch.effect && typeof ch.effect === 'object') {
+  if (!_held && !_adj && ch.effect && typeof ch.effect === 'object') {
     Object.keys(ch.effect).forEach(function(k) {
       var v = ch.effect[k];
       if (typeof v !== 'number') return;

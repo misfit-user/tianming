@@ -56,11 +56,18 @@
     _showModal(body, '军屯', 500);
   }
 
+  // 裁判开着，这几个按钮只下令（tm-player-orders.js）；照旧时返回 null
+  function _order(label, text, facts, set) {
+    var PO = global.TM && global.TM.PlayerOrders;
+    return PO ? PO.take({ act: 'policy.' + label, label: label, text: text, facts: facts, set: set }) : null;
+  }
+
   function _submitMilitaryFarm() {
     var name = document.getElementById('mf-name').value || '新屯';
     var region = document.getElementById('mf-region').value || '某地';
     var acres = Number(document.getElementById('mf-acres').value) || 200000;
     var garrison = Number(document.getElementById('mf-garrison').value) || 10000;
+    if (_order('军屯', '着于' + region + '立军屯「' + name + '」，田 ' + acres + ' 亩，戍卒 ' + garrison + ' 人。', [['屯名', name], ['哪里', region], ['田几亩', acres], ['戍卒几人', garrison]], name)) { _closeAllF5Modals(); return; }
     if (typeof global.PhaseB !== 'undefined') {
       global.PhaseB.registerMilitaryFarm({ name: name, region: region, acres: acres, garrison: garrison });
     }
@@ -88,6 +95,8 @@
   }
 
   function _submitGaitu(tusiId) {
+    var held = ((global.GM.population && global.GM.population.jimiHoldings) || []).find(function(t){return t.id===tusiId;});
+    if (held && _order('改土归流', '着将' + held.name + '改土归流。', [['哪一处', held.name + '〔population.jimiHoldings:' + held.id + '〕'], ['有几口', held.mouths]], tusiId)) { _closeAllF5Modals(); return; }
     if (typeof global.EdictComplete !== 'undefined') {
       var G = global.GM;
       var tusi = (G.population && G.population.jimiHoldings || []).find(function(t){return t.id===tusiId;});
@@ -114,6 +123,7 @@
     var newCap = document.getElementById('mc-new').value;
     if (!newCap) { if (global.toast) global.toast('未输入新都'); return; }
     var timeline = Number(document.getElementById('mc-timeline').value) || 5;
+    if (_order('迁都', '着议迁都' + newCap + '，限 ' + timeline + ' 年。', [['迁到哪里', newCap], ['几年', timeline], ['现在的都城', global.GM._capital || global.GM.capital]], '')) { _closeAllF5Modals(); return; }
     if (typeof global.EdictComplete !== 'undefined' && global.EdictComplete.P1_EDICT_TYPES) {
       global.EdictComplete.P1_EDICT_TYPES.move_capital.aiEntry({ newCapital: newCap, timeline: timeline });
     }
@@ -137,6 +147,8 @@
   function _submitFrontier() {
     var region = document.getElementById('fr-region').value || '边疆';
     var type = document.getElementById('fr-type').value || 'tuntian';
+    var how = { tuntian: '屯田', garrison: '戍军', migration: '移民实边' }[type] || type;
+    if (_order('边疆开发', '着于' + region + how + '，以实边备。', [['哪里', region], ['哪一种', how]], region + '|' + type)) { _closeAllF5Modals(); return; }
     if (typeof global.EdictComplete !== 'undefined' && global.EdictComplete.P1_EDICT_TYPES) {
       global.EdictComplete.P1_EDICT_TYPES.frontier_dev.aiEntry({ frontierRegion: region, devType: type });
     }

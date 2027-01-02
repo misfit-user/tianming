@@ -155,7 +155,7 @@ async function checkWitnessTies() {
   var block = memSrc.slice(s, e).trimEnd();
   var ctx = { Math: Math, String: String };
   vm.createContext(ctx);
-  vm.runInContext('function commitRetire(m,status,env){var GM=env.GM,findCharByName=env.findCharByName,NpcMemorySystem=env.NpcMemorySystem,adjustCharacterLoyalty=env.adjustCharacterLoyalty,addEB=env.addEB,_memorialSendReply=env._memorialSendReply;\n' + block + '\nreturn "fell-through";\n}', ctx, { filename: 'commitRetire.js' });
+  vm.runInContext('function commitRetire(m,status,env){var _held=false,GM=env.GM,findCharByName=env.findCharByName,NpcMemorySystem=env.NpcMemorySystem,adjustCharacterLoyalty=env.adjustCharacterLoyalty,addEB=env.addEB,_memorialSendReply=env._memorialSendReply;\n' + block + '\nreturn "fell-through";\n}', ctx, { filename: 'commitRetire.js' });
   ok(typeof ctx.commitRetire === 'function', 'commitRetire(真切片) 装载');
   function mkEnv(ch) {
     var mem = [], reps = [];

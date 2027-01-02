@@ -452,6 +452,12 @@
   }
 
   // ─── 抄家动作 ───
+  // 裁判开着，下面两个按钮只下令（tm-player-orders.js）；照旧时返回 null
+  function _confiscateOrder(ch, o) {
+    var PO = typeof TM !== 'undefined' && TM.PlayerOrders, deep = o.intensity >= 0.8 ? '穷究' : o.intensity <= 0.4 ? '略查' : '照例';
+    return PO ? PO.take({ act: 'char.confiscate', label: '抄没', set: ch.id || ch.name, text: '着抄没' + ch.name + '家产' + (o.includeClan ? '，株连亲族' : '') + '，入' + (o.destination === 'neitang' ? '内帑' : '帑廪') + '。',
+      facts: [['抄谁', PO.ref('char', ch)], ['查到多深', deep + '（' + o.intensity + '）'], ['株连亲族', o.includeClan ? '是' : '否'], ['入哪一库', o.destination === 'neitang' ? '内帑' : '帑廪']] }) : null;
+  }
   function _charConfiscate(charName) {
     if (typeof CharEconEngine === 'undefined') return;
     var ch = (GM.chars || []).find(function(c) { return c.name === charName; });
@@ -462,8 +468,9 @@
       var summary = declared.summarize(ch);
       var body = '<div style="padding:1rem;line-height:1.8;">点验私存钱粮：' + _escHtml(resourceText(summary.stock, unit)) + '。<br>田宅、铺产另行登记，未变卖不折作现钱；经手公库不在本人家产之内。<br><label>查验程度 <select id="confIntensity"><option value="0.3">据现存簿契</option><option value="0.6" selected>勘合保人证言</option><option value="1">逐项深入查验</option></select></label></div>';
       if (typeof openGenericModal === 'function') openGenericModal('籍没 · ' + ch.name, body, function() {
-        var result = CharEconEngine.confiscate(ch, {intensity:Number((document.getElementById('confIntensity')||{}).value)||0.6,destination:'guoku'});
-        if (typeof toast === 'function') toast(result.success ? '已入官：' + resourceText(result.recovered,unit) + '；田宅另附簿册' : result.reason);
+        var opts = {intensity:Number((document.getElementById('confIntensity')||{}).value)||0.6,destination:'guoku'};
+        var result = _confiscateOrder(ch, opts) || CharEconEngine.confiscate(ch, opts);
+        if (!result.ordered && typeof toast === 'function') toast(result.success ? '已入官：' + resourceText(result.recovered,unit) + '；田宅另附簿册' : result.reason);
         if (typeof closeGenericModal === 'function') closeGenericModal();
       });
       return;
@@ -499,8 +506,10 @@
         var intensity = Number((document.getElementById('confIntensity')||{}).value) || 0.6;
         var includeClan = !!(document.getElementById('confClan')||{}).checked;
         var dest = (document.getElementById('confDest')||{}).value || 'neitang';
-        var r = CharEconEngine.confiscate(ch, { intensity: intensity, includeClan: includeClan, destination: dest });
-        if (r.success) {
+        var opts = { intensity: intensity, includeClan: includeClan, destination: dest };
+        var r = _confiscateOrder(ch, opts) || CharEconEngine.confiscate(ch, opts);
+        if (r.ordered) { /* 裁判开着：令已下，抄出多少等推演 */ }
+        else if (r.success) {
           if (typeof toast === 'function') toast('抄没 ' + Math.round(r.total/10000) + ' 万两');
         } else {
           if (typeof toast === 'function') toast('未成：' + r.reason);
@@ -517,6 +526,8 @@
   }
 
   function _charInspect(charName) {
+    var PO = typeof TM !== 'undefined' && TM.PlayerOrders;
+    if (PO && PO.take({ act: 'char.inspect', label: '查案', set: charName, text: '着派员查' + charName + '有无贪赃不法。', facts: [['查谁', PO.person(charName)]] })) return;
     if (!GM._charInvestigations) GM._charInvestigations = [];
     // 同一案主已有查案之员在途则不重派（结案由 CharEconEngine.tickInvestigations 到期回报）
     var _pending = GM._charInvestigations.some(function (v) { return v && v.target === charName && (!v.status || v.status === 'pending'); });

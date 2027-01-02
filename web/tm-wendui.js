@@ -809,13 +809,14 @@ function _wdAdoptCounsel() {
   var _adv = '';
   var _hist = (GM.wenduiHistory && GM.wenduiHistory[name]) || [];
   for (var i = _hist.length - 1; i >= 0; i--) { if (_hist[i] && _hist[i].role === 'npc' && _hist[i].content) { _adv = String(_hist[i].content).slice(0, 60); break; } }
+  var _ordered = _wdDeed('counsel', '纳谏', '当面嘉纳' + name + '之谏' + (_adv ? '：' + _adv : '') + '。', [['谁的谏', _wdWho(ch)], ['说的是', _adv]], { set: name });
   // 皇威:明君纳谏(走表内 benevolence 源·cap10·防 farm)
-  if (typeof AuthorityEngines !== 'undefined' && AuthorityEngines.adjustHuangwei) {
+  if (!_ordered && typeof AuthorityEngines !== 'undefined' && AuthorityEngines.adjustHuangwei) {
     try { AuthorityEngines.adjustHuangwei('benevolence', 1, '嘉纳' + name + '之谏·明君纳言'); } catch (_) {}
   }
   // 进言者知遇之感
-  if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(ch, 2, '所谏蒙嘉纳·知遇之感', { source: 'wendui-counsel-adopted' });
-  ch._rapport = (ch._rapport || 0) + 3;
+  if (!_ordered && typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(ch, 2, '所谏蒙嘉纳·知遇之感', { source: 'wendui-counsel-adopted' });
+  if (!_ordered) ch._rapport = (ch._rapport || 0) + 3;
   ch._counselAdoptedTurn = GM.turn;  // 防 close 的 ④纳谏 affirmation 重复加
   if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(name, '所进之言蒙陛下当面嘉纳·君臣相得', '敬', 7, '天子');
   // 待办留档:采纳之谏入起居注(供回顾/演绎后续推进)
@@ -826,7 +827,7 @@ function _wdAdoptCounsel() {
   if (typeof addEB === 'function') addEB('问对·纳谏', '嘉纳' + name + '之谏');
   var chatEl = _$('wd-modal-chat');
   if (chatEl) { var d = document.createElement('div'); d.style.cssText = 'text-align:center;font-size:0.72rem;color:var(--gold-400);padding:4px;'; d.textContent = '（嘉纳其言·' + name + '感君知遇）'; chatEl.appendChild(d); chatEl.scrollTop = chatEl.scrollHeight; }
-  if (typeof toast === 'function') toast('已嘉纳' + name + '之谏·皇威+');
+  if (typeof toast === 'function') toast('已嘉纳' + name + '之谏' + (_ordered ? '' : '·皇威+'));
 }
 // ⑨ 使节准奏/驳回/羁縻:确定性接外交子系统(setFactionRelation)+皇威(纳贡/屈辱)+留痕·完整条款细节仍由对话演绎
 // ⑨ 外交效果表：受使决断(kind × interactionType) → {rel:关系增量, hwSource/hwDelta:皇威源/量, tribute:我方纳岁币(扣国库), desc:文案}
@@ -848,6 +849,22 @@ var _WD_ENVOY_EFFECTS = {
   },
   temporize: { _default: { rel: -4, desc: '羁縻敷衍·未即定夺' } }
 };
+// 裁判开着：答复来使也是一道令，和约、岁币、邦交都等推演落账；谈到哪一步、条件怎么写的，连编号一起交给它
+function _wdEnvoyOrder(kind, label, ch, fac, itype) {
+  var PO = typeof TM !== 'undefined' && TM.PlayerOrders;
+  if (!PO || !PO.on()) return false;
+  var N = TM.Negotiation, ng = N && ch._negotiationId != null ? N.get(ch._negotiationId) : null, cur = ng && N.currentOffer(ng), offer = ng && N.settleableOffer(ng);
+  if (kind === 'accept' && cur && cur.by === 'player') { if (typeof toast === 'function') toast('已递回价·俟其回音'); return true; }
+  var ask = String(ch.envoyMission || '').replace(/^【[^】]*】/, '').trim();
+  var terms = offer ? [offer.terms, offer.silver ? '银 ' + offer.silver : '', offer.office ? '官职 ' + offer.office : ''].filter(Boolean).join('；') : '';
+  PO.issue({ act: 'envoy.reply', label: '答复来使', category: '外交', set: ch.id || ch.name, text: label + fac + '使节之请' + (ask ? '：' + ask : '') + '。',
+    facts: [['怎么答', label], ['使节', _wdWho(ch)], ['哪一家', PO.faction(ch._fromFactionId || fac)], ['来意', itype], ['他们最后开的条件', terms], ['提议编号', ch._factionProposalId]] });
+  if (ng && kind !== 'temporize') { try { N.resolve(ng.id, kind === 'accept' ? 'accepted' : 'rejected'); } catch (_) {} }
+  ch._pendingEnvoyDisposition = kind;
+  var world = GM, session = _wdSessionEpoch, name = GM.wenduiTarget;
+  if (typeof closeWenduiModal === 'function') setTimeout(function(){ if (GM === world && _wdSessionEpoch === session && GM.wenduiTarget === name) closeWenduiModal(); }, 600);
+  return true;
+}
 function _wdEnvoyDecision(kind) {
   var name = GM.wenduiTarget; if (!name) return;
   var ch = (typeof findCharByName === 'function') ? findCharByName(name) : null;
@@ -856,6 +873,7 @@ function _wdEnvoyDecision(kind) {
   var itype = ch.interactionType || '';
   var playerFac = (typeof P !== 'undefined' && (P.playerFactionName || (P.playerInfo && P.playerInfo.factionName))) || GM.playerFactionName || GM.playerFaction || '本朝';
   var L = ({ accept: '准奏', reject: '驳回', temporize: '羁縻' })[kind] || kind;
+  if (_wdEnvoyOrder(kind, L, ch, fac, itype)) return;
   // 批己·谈判会话专线：议和(peace)据当前台面 offer 走边患子系统结算·不走下方通用邦交效果表（民变招抚会话 11-21 随旧演绎层删）
   if(ch._factionProposalId) {
     var dip=window.TM&&TM.FactionDiplomacy;
@@ -1532,10 +1550,10 @@ function _wdDenyAudience(name) {
   }
   if (ch) {
     ch._lastAudienceDeniedTurn = GM.turn || 1; // 仅抑制本回合已拒的动态请见；不冒充已接见。
-    var _loyHit = _urgent ? -2 : -1;
+    var _loyHit = _urgent ? -2 : -1, _held = typeof TM !== 'undefined' && !!TM.PlayerOrders && TM.PlayerOrders.on(); // 裁判开着，寒不寒心由推演判
     if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(ch, _loyHit, '求见被拒于殿外', { source: 'wendui-audience-denied' });
     else ch.loyalty = Math.max(0, Math.min(100, ((typeof ch.loyalty === 'number') ? ch.loyalty : 50) + _loyHit));
-    ch.stress = Math.max(0, Math.min(100, (ch.stress || 0) + (_urgent ? 8 : 4)));
+    if (!_held) ch.stress = Math.max(0, Math.min(100, (ch.stress || 0) + (_urgent ? 8 : 4)));
   }
   if (typeof NpcMemorySystem !== 'undefined') {
     NpcMemorySystem.remember(name, _urgent ? '有紧要事求见，竟被拒于殿外——心寒' : '求见皇帝被拒于殿外', _urgent ? '怨' : '忧', _urgent ? 6 : 4, '天子');
@@ -1679,11 +1697,12 @@ function _wdAcceptOvernight() {
   // ⑧ 闭合冷落计数:留宿即帝幸·重置 _lastEmperorVisitTurn(否则 _generateConsortAudiences 永远算"久未蒙幸"·后妃恒幽怨)
   ch._lastEmperorVisitTurn = GM.turn;
   // 妃子关系加深（忠诚 + 压力 -）
-  if (typeof ch.loyalty === 'number') {
+  var _ordered = _wdDeed('overnight', '留宿', '今夜宿于' + name + '处。', [['谁', _wdWho(ch)]], { set: name });
+  if (!_ordered && typeof ch.loyalty === 'number') {
     if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(ch, 3, '\u51C6\u7559\u5BBF\u00B7\u6069\u7737\u52A0\u6DF1', { source:'wendui-overnight-accepted' });
     else ch.loyalty = Math.min(100, ch.loyalty + 3);
   }
-  if (typeof ch.stress === 'number') ch.stress = Math.max(0, ch.stress - 10);
+  if (!_ordered && typeof ch.stress === 'number') ch.stress = Math.max(0, ch.stress - 10);
   if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(name, '请得陛下留宿·恩眷殷深', '喜', 8, (P.playerInfo && P.playerInfo.characterName) || '陛下');
   if (typeof addEB === 'function') addEB('\u540E\u5BAB', '\u5E1D\u5C06\u5BBF\u4E8E' + name + '\u5BAB');
   delete GM._pendingOvernightReq;
@@ -1696,11 +1715,12 @@ function _wdDeclineOvernight() {
   var name = req.name;
   var ch = findCharByName(name);
   if (ch) {
-    if (typeof ch.loyalty === 'number') {
+    var _ordered = _wdDeed('overnight', '留宿', '回了' + name + '留宿的请，说改日。', [['谁', _wdWho(ch)]], { set: name });
+    if (!_ordered && typeof ch.loyalty === 'number') {
       if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(ch, -1, '\u8BF7\u7559\u5BBF\u672A\u51C6', { source:'wendui-overnight-denied' });
       else ch.loyalty = Math.max(0, ch.loyalty - 1);
     }
-    if (typeof ch.stress === 'number') ch.stress = Math.min(100, ch.stress + 5);
+    if (!_ordered && typeof ch.stress === 'number') ch.stress = Math.min(100, ch.stress + 5);
     if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(name, '请留宿而未准·心中黯然', '忧', 5, (P.playerInfo && P.playerInfo.characterName) || '陛下');
   }
   delete GM._pendingOvernightReq;
@@ -1781,6 +1801,12 @@ function _registerImperialPromise(npcName, kind, detail) {
     _snapRank: (ch && typeof ch.rankLevel === 'number') ? ch.rankLevel : null   // ★codex-fix W5:快照品级(1=正一品最高·数值越小越高)·detector 据此判「真升迁」而非任意 title 变化
   });
 }
+// 裁判开着，当面的赏罚、纳谏、应答只记成做过的事，人怎么受由推演判（tm-player-orders.js）；照旧时返回 null
+function _wdDeed(act, label, text, facts, opts) {
+  var PO = typeof TM !== 'undefined' && TM.PlayerOrders;
+  return PO ? PO.take(Object.assign({ act: 'audience.' + act, label: label, text: text, facts: facts, category: '问对', deed: true }, opts || {})) : null;
+}
+function _wdWho(ch) { return { type: 'char', id: String(ch.id || ''), name: ch.name }; }
 function _wdDoReward(type) {
   var name = GM.wenduiTarget; var ch = findCharByName(name); if (!ch) return;
   var chatEl = _$('wd-modal-chat');
@@ -1792,6 +1818,8 @@ function _wdDoReward(type) {
     _registerImperialPromise(name, 'promote', '加官');   // ★W5·许加官=对该臣的承诺·登记入册·逾期不兑现将掉其忠诚+损皇威
     msg = '（许以加官。已录入诏书建议库。）';
   }
+  var _ordered = type === 'promote' ? null : _wdDeed('reward.' + type, _typeLabels[type] || '赏赐', '当面' + (_typeLabels[type] || '赏赐') + name + '。', [['赏谁', _wdWho(ch)], ['赏什么', _typeLabels[type] || type], ['出自', type === 'gold' ? '内帑' : '']]);
+  if (_ordered || type === 'promote') { /* 加官只拟诏；裁判开着，别的等推演 */ }
   // A·确定性落账：标多少落多少（dedup·prompt 已告知 AI 勿在 char_updates 重复给 loyalty/stress）
   else if (type === 'gold') {
     if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(ch, 5, '面圣获赐金', { source:'wendui-reward' });
@@ -1825,7 +1853,7 @@ function _wdDoReward(type) {
   }
   if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(name, '面圣时获' + (_typeLabels[type]||'赏赐'), '喜', 5, '天子');
   if (!GM._wdRewardPunish) GM._wdRewardPunish = [];
-  GM._wdRewardPunish.push({ target: name, type: 'reward', detail: type, turn: GM.turn });
+  GM._wdRewardPunish.push({ target: name, type: 'reward', detail: type, turn: GM.turn, orderId: _ordered ? _ordered.id : undefined });
   // 注入当前对话上下文（影响后续AI回复）
   if (!GM.wenduiHistory[name]) GM.wenduiHistory[name] = [];
   GM.wenduiHistory[name].push({ role: 'system', content: '【赏赐】皇帝当场' + (_typeLabels[type]||'赏赐') + name + '。' });
@@ -1863,6 +1891,8 @@ function _wdDoPunish(type) {
     GM._edictSuggestions.push({ source: '问对', from: '处罚', content: '降职' + name, turn: GM.turn, used: false });
     msg = '（令降职。已录入诏书建议库。）';
   }
+  var _ordered = type === 'demote' ? null : _wdDeed('punish.' + type, _typeLabels[type] || '处罚', (type === 'imprison' ? '着将' + name + '下狱。' : type === 'cane' ? '当面杖责' + name + '二十。' : '着罚' + name + '的俸。'), [['罚谁', _wdWho(ch)], ['怎么罚', _typeLabels[type] || type]], { deed: type !== 'imprison' });
+  if (_ordered || type === 'demote') { /* 降职只拟诏；裁判开着，别的等推演 */ }
   // A·确定性落账：标多少落多少（dedup·prompt 已告知 AI 勿重复给 loyalty/stress）
   else if (type === 'fine') {
     if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(ch, -3, '面圣罚俸', { source:'wendui-punish' });
@@ -1885,7 +1915,7 @@ function _wdDoPunish(type) {
   }
   if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(name, '面圣时受' + (_typeLabels[type]||'处罚'), '怨', 8, '天子');
   if (!GM._wdRewardPunish) GM._wdRewardPunish = [];
-  GM._wdRewardPunish.push({ target: name, type: 'punish', detail: type, turn: GM.turn });
+  GM._wdRewardPunish.push({ target: name, type: 'punish', detail: type, turn: GM.turn, orderId: _ordered ? _ordered.id : undefined });
   // 注入对话上下文
   if (!GM.wenduiHistory[name]) GM.wenduiHistory[name] = [];
   GM.wenduiHistory[name].push({ role: 'system', content: '【处罚】皇帝当场' + (_typeLabels[type]||'处罚') + name + '。' });
@@ -1927,7 +1957,9 @@ function closeWenduiModal() {
     targetName: _targetName
   };
   // L4·f1·对质后果——御前对质给在场者之间记 confront 关系账（行为有代价：affinity−10/积怨+1）
-  if (Array.isArray(_wdConfronters) && _wdConfronters.length && _targetName && typeof applyNpcInteraction === 'function') {
+  var _held = typeof TM !== 'undefined' && !!TM.PlayerOrders && TM.PlayerOrders.on(); // 裁判开着，见完一面心里怎样由推演判
+  if (_held && _targetName && Array.isArray(_wdConfronters)) _wdConfronters.forEach(function(n) { if (n && n !== _targetName) TM.PlayerOrders.note(_targetName + '和' + n + '御前对质。', [['谁', TM.PlayerOrders.person(_targetName)], ['和谁', TM.PlayerOrders.person(n)]]); });
+  if (!_held && Array.isArray(_wdConfronters) && _wdConfronters.length && _targetName && typeof applyNpcInteraction === 'function') {
     _wdConfronters.forEach(function(_cfName) {
       if (!_cfName || _cfName === _targetName) return;
       try {
@@ -1981,13 +2013,13 @@ function closeWenduiModal() {
         if (typeof addEB === 'function') addEB('外交·受使', _envFac + '使节面圣·议' + _envMission);
       }
       // 接见后压降压力/野心（见完心里踏实）
-      if ((_ch.stress||0) > 0) _ch.stress = Math.max(0, (_ch.stress||0) - 10);
+      if (!_held && (_ch.stress||0) > 0) _ch.stress = Math.max(0, (_ch.stress||0) - 10);
       // ④ 纳谏:忠臣犯颜进谏而获面陈(被听取)→忠诚得申·亲信微增(与拒忠言 #7 对称·_lastMetTurn 天然限一回合一次)
       try {
         var _clAg = (typeof _wdDeriveAudienceAgenda === 'function') ? _wdDeriveAudienceAgenda(_ch) : null;
         if (_clAg && _clAg.tag === 'warn' && _ch._counselAdoptedTurn !== GM.turn) {
           if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(_ch, 1, '犯颜进谏获君主当面听取', { source: 'wendui-warn-heard' });
-          _ch._rapport = (_ch._rapport || 0) + 2;
+          if (!_held) _ch._rapport = (_ch._rapport || 0) + 2;
           if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(_targetName, '犯颜进言·陛下肯当面听取——颇感欣慰', '敬', 5, '天子');
         }
       } catch (_) {}
@@ -2621,7 +2653,8 @@ async function sendWendui(paperTicket){
           if (loyEl) { loyEl.textContent = '忠' + (typeof _fmtNum1==='function'?_fmtNum1(ch.loyalty):ch.loyalty); loyEl.style.color = ch.loyalty > 70 ? 'var(--green)' : ch.loyalty < 30 ? 'var(--red)' : 'var(--txt-s)'; }
         }
         // 压力(2026-06-26·owner需求)：问对也影响对象压力·标记驱动·受逼问/惊惧→升·被宽慰/赏赐→降
-        if (_stressDelta !== 0 && ch && !_wdTargetDead) {   // ★刀③·死者不收压力增量
+        var _held = typeof TM !== 'undefined' && !!TM.PlayerOrders && TM.PlayerOrders.on(); // 裁判开着，说话说得人心里怎样由推演判，这里只记说了什么
+        if (!_held && _stressDelta !== 0 && ch && !_wdTargetDead) {   // ★刀③·死者不收压力增量
           var _oldStress = (typeof ch.stress === 'number' && isFinite(ch.stress)) ? ch.stress : 0;
           ch.stress = clamp(_oldStress + _stressDelta, 0, 100);
         }
@@ -2686,7 +2719,7 @@ async function sendWendui(paperTicket){
         // 性能·2026-06-10·写入端封顶:单人 400 条(AI 上下文只用 slice(-10)·UI 只渲最近 60·起居注/纪事另有完整留痕)·防长局单人史无界膨胀存档
         if (GM.wenduiHistory[name].length > 400) GM.wenduiHistory[name] = GM.wenduiHistory[name].slice(-400);
         // #4·君臣私交长弧：每次问对累积亲信度（私下更快·负面交流不涨·封顶100）
-        if (ch && !_wdTargetDead) { var _rapGain = (loyaltyDelta < 0) ? 0 : ((_wenduiMode === 'private') ? 2 : 1); ch._rapport = Math.max(0, Math.min(100, ((typeof ch._rapport === 'number') ? ch._rapport : 50) + _rapGain)); }   // ★刀③·死者不增亲信度
+        if (!_held && ch && !_wdTargetDead) { var _rapGain = (loyaltyDelta < 0) ? 0 : ((_wenduiMode === 'private') ? 2 : 1); ch._rapport = Math.max(0, Math.min(100, ((typeof ch._rapport === 'number') ? ch._rapport : 50) + _rapGain)); }   // ★刀③·死者不增亲信度
         // NPC记忆——D3 优先使用 AI 返回的 memoryImpact，否则回退默认
         if (typeof NpcMemorySystem !== 'undefined') {
           var _wdSelfCh = (typeof TM !== 'undefined' && TM.Player && typeof TM.Player.getCharacter === 'function') ? TM.Player.getCharacter(GM) : null;

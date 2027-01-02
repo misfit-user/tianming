@@ -1051,6 +1051,8 @@
     } catch(_){}
     // cost·仅 willAccept 时应用·clamp <= 0
     if (!res.willAccept) return applied;
+    // 裁判开着：许了什么、要花多少只记下来，付不付由推演判
+    if (typeof _kejuHeld === 'function' && _kejuHeld('召对里' + npc.name + '应了，要的代价：' + JSON.stringify(res.cost || {}), [['谁', TM.PlayerOrders.person(npc.name)]])) return true;
     try {
       var cost = res.cost || {};
       var prestige = parseInt(cost.prestige, 10);
@@ -2013,7 +2015,7 @@
         var npcA = (typeof findCharByName === 'function') ? findCharByName(currentAdvisor) : null;
         var npcB = (typeof findCharByName === 'function') ? findCharByName(advisorB) : null;
         if (npcA && npcB && npcA.party && npcB.party && npcA.party !== npcB.party) {
-          if (typeof GM !== 'undefined' && GM) {
+          if (typeof GM !== 'undefined' && GM && !(typeof _kejuHeld === 'function' && _kejuHeld(''))) {
             GM._factionTension = Math.min(100, (parseInt(GM._factionTension, 10) || 0) + 1);
             // 一次性 prestige bonus·"看似公允"
             if (!GM._kjpFairnessBonusGranted) {

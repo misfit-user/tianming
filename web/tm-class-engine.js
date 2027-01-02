@@ -636,6 +636,8 @@
   }
 
   function applyPartyOutcomeToClasses(root, outcome, options) {
+    // 裁判开着：朝会议定了什么，各阶层满意不满意由推演判，不照准驳和档位折算
+    if (typeof TM !== 'undefined' && TM.PlayerOrders && TM.PlayerOrders.held('')) return { ok: false, held: true, applied: [], totalDelta: 0 };
     var source = ensureRootContainers(root);
     options = options || {};
     var classes = getClasses(source);

@@ -658,6 +658,9 @@ function sendDiplomaticMission() {
   var bottom = (document.getElementById('diplo-bottom')||{}).value;
   if (!target || !envoyName || !terms) { toast('\u8BF7\u586B\u5199\u5B8C\u6574\u4FE1\u606F'); return; }
 
+  // 裁判开着：遣使是一道令，路上怎样、谈成什么由推演判
+  if (typeof TM !== 'undefined' && TM.PlayerOrders && TM.PlayerOrders.take({ act: 'envoy.send', label: '遣使', category: '外交', set: target, text: '着' + envoyName + '奉国书出使' + target + '：' + terms,
+    facts: [['谁去', TM.PlayerOrders.person(envoyName)], ['去哪一方', TM.PlayerOrders.faction(target)], ['国书上写的', terms], ['底线，只交代给使臣', bottom || '']] })) { closeTurnResult(); return; }
   // 存入GM待处理外交任务
   if (!GM._diplomaticMissions) GM._diplomaticMissions = [];
   GM._diplomaticMissions.push({

@@ -460,6 +460,10 @@ function _endTurn_collectInput(ctx) {
   }
   function finish() {
     if (!input.tyrantActivities) collectPicked();
+    // 裁判开着：玩家点选的消遣记成他当面做的事，花多少、落什么名声由裁判判；写定的数附在后头，不照着扣加
+    if (referee && TM.PlayerOrders) (input.tyrantActivities || []).forEach(function(act) {
+      TM.PlayerOrders.issue({ act: 'activity.' + act.id, label: '消遣', deed: true, quiet: true, set: act.id, text: '这一回' + act.name + (act.desc ? '：' + act.desc : '') + '。', facts: [['什么', act.name], ['剧本写的花费', act.cost], ['剧本写的所得', act.gain]] });
+    });
     if (window.TM && TM.BuildingOrders) input.buildingOrders = TM.BuildingOrders.collect(GM, P, edicts);
     else if (Object.keys(edicts).some(function(k) { return String(edicts[k] || '').indexOf('〔营造案 build-') >= 0; }) || (GM.edicts || []).some(function(e) { return e && e.turn === GM.turn && e.status === 'promulgated' && e.buildingOrderRefs && e.buildingOrderRefs.length; })) throw new Error('营造案核办模块未加载，已停止提交，请重新加载游戏');
     if (window.TM && TM.ImperialOrders) TM.ImperialOrders.tick(GM);

@@ -1393,7 +1393,7 @@ async function generateHuishiResults(examOverride, opts) {
     }
 
     // 会试录取者分配到地方→影响吏治（轻量机制）
-    if (GM.eraState) {
+    if (GM.eraState && !_kejuHeld('会试取 ' + passedCount + ' 人，' + (data.quality || '') + '。')) {
       var _qualBonus = data.quality === '\u4F18\u79C0' ? 0.03 : data.quality === '\u826F\u597D' ? 0.02 : data.quality === '\u4E00\u822C' ? 0.01 : 0;
       GM.eraState.bureaucracyStrength = Math.min(1, (GM.eraState.bureaucracyStrength || 0.5) + _qualBonus);
       if (_qualBonus > 0) {

@@ -12,7 +12,7 @@ async function test(name, fn) {
   try { await fn(); pass++; console.log('PASS ' + name); }
   catch (e) { fail++; console.error('FAIL ' + name + ': ' + (e && e.stack || e)); }
 }
-/** 玩家那一方里管着一处仓的人。天启开局各地能动用的存粮都是 0（老毛病），夹具给这一处九千石 */
+/** 玩家那一方里管着一处仓的人：仓里照剧本立的账，够支一千石就行 */
 function keeper(c) {
   const G = c.GM, B = c.TM.FactionBooks, me = c.TM.Player.getCharacter(G);
   for (const s of c.TM.Seat.all(G)) {
@@ -20,8 +20,7 @@ function keeper(c) {
     for (const d of c.TM.ActKinds.storesOf(G, s)) {
       const v = B.account(G, { id: s.faction.id }, 'province:' + d.id), stock = () => Number(B.statement(c.GM, { id: v.faction }, v.target, 'grain').stock) || 0;
       if (!v.ok || !d.publicTreasury || !d.publicTreasury.grain) continue;
-      d.publicTreasury.grain.stock = 9000;
-      if (stock() === 9000) return { ch: G.chars.find((x) => x.id === s.character.id), store: String(d.id), stock };
+      if (stock() >= 5000) return { ch: G.chars.find((x) => x.id === s.character.id), store: String(d.id), stock };
     }
   }
   throw new Error('没有管着粮仓的人');
@@ -33,7 +32,7 @@ function keeper(c) {
     const run = await T.turn((n, api) => {
       const m = api.of('开仓'), pay = ['treasury', { kind: '支出', account: k.store, resource: '粮', amount: 1000, name: '开仓赈济', reason: '照单子上写的', matter: m }];
       if (n <= 2) return [pay];                                      // 头一回写前先看，第二回照现值落
-      return n === 3 ? [['closeMatter', { matter: m, account: '仓粮一千石已发，饥户稍安；经手的书吏私匿了账页。', result: '已办' }]] : null;
+      return n === 3 ? [['closeMatter', { matter: m, account: '仓粮一千石已发，饥户稍安；经手的书吏私匿了账页。', told: '仓粮一千石发下去了，饥户都领到了。', result: '已办' }]] : null;
     }, { order: '着诸道各安其民。', before(c) {
       k = keeper(c); was = k.stock();
       const r = c.TM.Acts.submit(c.GM, { who: k.ch, kind: '动', sub: '开仓', amounts: { grain: 1000 }, args: { store: k.store }, to: { type: 'region', id: 'x', name: '本州' }, text: '先赈饥户' }, { call: 'cang', line: 0 });
@@ -41,11 +40,12 @@ function keeper(c) {
     } });
     const c = run.c, G = run.G, row = G.acts.rows.find((x) => x.id === id), out = c.TM.FactionBooks.statement(G, { id: k.ch.factionId }, 'province:' + k.store, 'grain');
     assert.match(run.first, new RegExp('开仓1000石粮赈本州，办成怎样')); assert.equal(T.results(run, 'treasury').filter((t) => /已落/.test(t)).length, 1);
-// 回合末省一级的库照例被下头府州的合计盖掉（tm-integration-bridge.js 的 _reconcileParentToChildren，老毛病），所以数出账，不数余数
-    assert.equal(out.thisTurnOut, 1000, JSON.stringify(out)); assert.match(T.results(run, 'treasury').join('\n'), new RegExp(was + ' → ' + (was - 1000) + ' 石'));
+    // 开卷以前先结算这一段的收支，仓里的数已经动过，所以数出账、对回执，不拿当天的数比
+    assert.equal(out.thisTurnOut, 1000, JSON.stringify(out)); const moved = /([\d.]+) → ([\d.]+) 石/.exec(T.results(run, 'treasury').join('\n'));
+    assert.ok(moved && Math.abs(moved[1] - moved[2] - 1000) < 0.01, T.results(run, 'treasury').join('\n'));
     assert.equal(row.receipt.suspense[0].state, '判了'); assert.equal(c.TM.Acts.pending(G).filter((p) => p.act.id === id).length, 0);
     assert.equal(c.TM.Matters.inspect(G, {}).candidates.filter((x) => x.key.includes(id)).length, 0, '判过一回，不再立');
-    const own = c.TM.OwnRecord.text(G, k.ch, {}); assert.match(own, /开仓1000石粮赈本州.*结果：已办/); assert.ok(!own.includes('私匿'), '经过里的暗事他不知道');
+    const own = c.TM.OwnRecord.text(G, k.ch, {}); assert.match(own, /开仓1000石粮赈本州.*结果：仓粮一千石发下去了，饥户都领到了/); assert.ok(!own.includes('私匿'), '经过里的暗事他不知道');
   });
   console.log('\n[smoke-actor-acts-landing] ' + pass + ' 过，' + fail + ' 败');
   process.exit(fail ? 1 : 0);

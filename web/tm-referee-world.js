@@ -184,10 +184,25 @@
     var list = waiting(g).sort(function(a, b) { return (b.importance === '关键' ? 1 : 0) - (a.importance === '关键' ? 1 : 0); });
     return list.slice(0, EVENTS).map(function(e) { return '· ' + e.name + (e.importance === '关键' ? '（要紧）' : '') + '：' + clip(when(e), 60); }).concat(list.length > EVENTS ? '（另有 ' + (list.length - EVENTS) + ' 件）' : []);
   }
-  function lately(g) {
+  function lately(g, each) {
     var past = arr(g.shijiHistory).slice(-2).map(function(h) { return h && str(h.turnSummary || h.szjSummary) ? '· 第 ' + h.turn + ' 期：' + clip(h.turnSummary || h.szjSummary, 120) : ''; });
-    var news = arr(g.evtLog).slice(-6).map(function(e) { return e && str(e.text) ? '· ' + clip((e.type ? e.type + '，' : '') + e.text, 60) : ''; });
-    return past.concat(news).filter(Boolean);
+    return past.concat(logged(g, each || 2)).filter(Boolean);
+  }
+  // 事件簿上这一段新记的：照簿上写明的分类排，程序不挑哪条要紧，也不照字眼定轻重。够分量的，裁判自己用 addMatter 立件
+  var LOG_SKIP = /^(?:系统|哨兵|成就|里程碑|策名|技术|朝代|时代演化|诏令|⚠)/; // 游戏自己的提示；照令动账时自己记的话，令上头已经写了
+  function logged(g, each) {
+    var turn = Number(g.turn) || 1, secret = Referee.Casebook && Referee.Casebook.isSecretEvtEntry, types = [], by = Object.create(null);
+    arr(g.evtLog).forEach(function(e) {
+      if (!e || !(Number(e.turn) >= turn - 1) || LOG_SKIP.test(str(e.type)) || /^referee-evt:/.test(str(e.ref))) return; // 裁判自己发的公告不拿回来问他
+      var text = typeof e.text === 'string' ? str(e.text) : e.text ? JSON.stringify(e.text) : '', key = (str(e.type) || '事件') + (secret && secret(e) ? '（暗里的，玩家不知道）' : '');
+      if (!text) return;
+      if (!by[key]) { by[key] = []; types.push(key); }
+      by[key].push(text);
+    });
+    return types.map(function(k) {
+      var rows = by[k], some = rows.slice(-each);
+      return '· 簿上记的·' + k + (rows.length > 1 ? ' ' + rows.length + ' 条' : '') + '：' + some.map(function(t) { return clip(t, 60); }).join('；') + (rows.length > some.length ? '；另有 ' + (rows.length - some.length) + ' 条' + (each > 2 ? '，全的查 evtLog' : '') : '');
+    });
   }
   function today(g) { try { return typeof global.getTSText === 'function' ? str(global.getTSText(g.turn)) : ''; } catch (_e) { return ''; } }
 
@@ -206,7 +221,7 @@
     'facet-military': function(g) { return [['战和', wars(g)], ['各方兵马', arr(g.facs).filter(standing).map(function(f) { var own = armiesOf(g, f); return own.length ? '· ' + f.name + '：' + own.length + ' 支，兵 ' + wan(men(own)) : ''; }).filter(Boolean)], ['不安稳的军伍和在路上的军队', troops(g, 40)], ['民变', risings(g)]]; },
     'facet-fiscal': function(g) { return [['钱粮户口', purse(g)], ['各方的库', arr(g.facs).filter(standing).map(function(f) { var t = f.treasury || {}; return f.isPlayer || num(t.money) == null && num(t.grain) == null ? '' : '· ' + f.name + '：' + [num(t.money) == null ? '' : '钱 ' + wan(t.money), num(t.grain) == null ? '' : '粮 ' + wan(t.grain)].filter(Boolean).join(' '); }).filter(Boolean)], ['剧本记的数', gauges(g)]]; },
     'facet-local': function(g) { return [['民心最差的地方', places(g, 24)], ['民变', risings(g)], ['阶层', classes(g)]]; },
-    'facet-court': function(g) { return [['玩家这一方的朝局', court(g)], ['党派', parties(g)], ['官缺', vacant(g, 30)], ['剧本伏着的事', hanging(g)], ['近来', lately(g)]]; }
+    'facet-court': function(g) { return [['玩家这一方的朝局', court(g)], ['党派', parties(g)], ['官缺', vacant(g, 30)], ['剧本伏着的事', hanging(g)], ['近来', lately(g, 6)]]; }
   };
   function facet(game, id) { return FACET[id] && game ? join(FACET[id](game)) : ''; }
 

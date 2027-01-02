@@ -34,7 +34,7 @@ const reread = (c) => c._offSyncHoldersFromChars({ importSeats: true }); // 读�
     no(c, d, { kind: '任命', who: '韩爌', post: '内阁首辅' }, /满员.*replace/);
     no(c, d, { kind: '任命', who: '韩爌', post: '内阁首辅', replace: '温体仁' }, /没有「温体仁」/);
     const kept = seats(c, '黄立极').filter((s) => !s.includes('首辅'));
-    assert.match(ok(d.call('office', { kind: '任命', who: '韩爌', post: '内阁首辅', replace: '黄立极' })), /顶下黄立极.*启程赴顺天府/);
+    assert.match(ok(d.call('office', { kind: '任命', who: '韩爌', post: '内阁首辅', replace: '黄立极', at: '顺天府' })), /顶下黄立极.*启程赴顺天府/);
     assert.deepEqual(seats(c, '韩爌'), ['内阁·首辅·建极殿大学士']);
     assert.deepEqual(seats(c, '黄立极'), kept);
     const han = who(c, '韩爌');
@@ -97,22 +97,14 @@ const reread = (c) => c._offSyncHoldersFromChars({ importSeats: true }); // 读�
     assert.equal(d.rows().length, rows, '没落的记进了账');
   });
 
-  await test('结案核：经过里写了任免而官册上没有的退回；还在议的、没办的不算写了', async () => {
-    const back = desk(c).close('起用袁崇焕为兵部尚书，温体仁下狱。', '已办');
-    assert.equal(back.ok, false);
-    assert.match(back.said, /袁崇焕任兵部尚书/);
-    assert.match(back.said, /温体仁下狱/);
-    assert.equal(desk(c).close('廷臣议起用袁崇焕为兵部尚书，未行。', '已办').status, 'closed');
-    assert.equal(desk(c).close('韩爌出任蓟辽督师，魏忠贤罢去。', '已办').status, 'closed');
-  });
-
-  await test('令核：令里要的任免早已如此（官制面板上当场办了）的，不用再落；没办成照实写的标未成', async () => {
-    const done = desk(c, ['罢魏忠贤。']).close('厂臣已去，中外称快。', '已办');
-    assert.deepEqual([done.status, done.outcome], ['closed', '']);
-    const gave = desk(c, ['着袁崇焕为兵部尚书。']).close('廷议以边才难得，留中不发。', '未办成');
-    assert.deepEqual([gave.ok, gave.status, gave.by, [...gave.unmet]], [true, 'failed', 'model', ['袁崇焕任兵部尚书']]);
-    const paper = desk(c, ['着各部院据实回奏钱粮积弊。']).close('各部院陆续回奏，积弊在挪移与虚报。', '已办');
-    assert.deepEqual([paper.status, paper.outcome], ['closed', 'paper']);
+  await test('任所：写明才启程；没写的回执提一句，照同一官职补写 at 就动身，官册不再授一次', async () => {
+    const e = desk(c), bi = c.GM.chars.find((x) => x && x.alive !== false && !x._travelTo && x.location && !c._isSameLocation(x.location, '陕西') && c.TM.Referee.Office.seatsOf(c.GM, x).length === 0 && x.name && c.GM.chars.filter((y) => y && y.name === x.name).length === 1 && x.faction === who(c, '韩爌').faction && !x.isPlayer);
+    const first = ok(e.call('office', { kind: '任命', who: bi.name, post: '陕西督粮道', offRoll: true }));
+    assert.match(first, /没写任所（at）就没有动身/); assert(!bi._travelTo, '官名里有陕西就自己动身了');
+    const seat = ok(e.call('office', { kind: '任命', who: bi.name, post: '礼部右侍郎', replace: '李标' }));
+    assert.match(seat, /礼部·右侍郎/); const n = bi.careerHistory.length;
+    assert.match(ok(e.call('office', { kind: '任命', who: bi.name, post: '礼部右侍郎', at: '南京' })), /仍任 礼部·右侍郎；自.*启程赴南京/);
+    assert.equal(bi.careerHistory.length, n); assert.equal(bi._travelTo, '南京');
   });
 
   const t = await open('晚唐'), e = desk(t);

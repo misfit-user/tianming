@@ -4,6 +4,7 @@
 // 路径：一节一节用点隔开，「fiscalConfig.taxList.辽饷加派.rate」。数组里的一条写它的编号、名字或第几条；名字里带点的写进方括号。
 //   方括号里加不加引号都认：vars["某量"].value 就是 vars.某量.value。
 //   一批：「*」是每一条，「[faction=某某]」是合条件的每一条：「armies.[faction=某某].morale」。
+//   编号本身是个数、又分不清是编号还是第几条的：[id=1] 是编号为 1 的，#1 是第二条（从 #0 数起）。
 //   地方：「place.某府」直接到那一处，不用写它在哪棵树的第几层。
 // 名字重了的不猜，回候选；路径断了的说断在哪一节、那一层有些什么。
 // 账在哪儿（ATLAS）：英文键名搜不出中文的「俸禄」，这张表给搜的人指路。
@@ -50,7 +51,7 @@
     [/^provinceStats(?:\.|$)|^fiscal\.(?:effectiveRevenue|hujiHardEffects)/, '这是各地的统计镜像；改 place.地名']
   ];
   // 不往里翻的：副本、几何、内部索引
-  var SKIP = /^(?:legacyTaxConfig|taxesEnabled|prefectures|mapData|map|provinceStats|allCharacters|members|matrix|byLeafRegion|regionMap|renli|npcContext|terrainTypes|families|affinityMap|culturalWorks)$/;
+  var SKIP = /^(?:legacyTaxConfig|taxesEnabled|prefectures|mapData|map|provinceStats|allCharacters|members|matrix|byLeafRegion|regionMap|renli|npcContext|terrainTypes|families|affinityMap)$/;
 
   function str(v) { return v == null ? '' : String(v).trim(); }
   function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
@@ -64,7 +65,8 @@
     while ((m = re.exec(s))) {
       var t = str(m[1] != null ? m[1].replace(/^\s*(["'])(.*)\1\s*$/, '$2') : m[2]), eq = m[1] != null ? /^([\w.\u3400-\u9fff]+)\s*=\s*(.+)$/.exec(t) : null;
       if (!t) return { error: '路径里有一节是空的：' + s };
-      out.push(eq ? { where: [eq[1], str(eq[2])] } : t === '*' ? { all: true } : { k: t });
+      if (eq) eq[2] = str(eq[2]).replace(/^(["'])(.*)\1$/, '$2');
+      out.push(eq ? eq[1] === 'id' ? { k: 'id=' + eq[2], id: eq[2] } : { where: [eq[1], eq[2]] } : t === '*' ? { all: true } : /^#\d+$/.test(t) ? { k: t, nth: Number(t.slice(1)) } : { k: t });
     }
     var root = out[0] && out[0].k, alias = { factions: 'facs', 国库: 'guoku', 内帑: 'neitang', 地方: 'place', 民心: 'minxin', 皇威: 'huangwei', 皇权: 'huangquan', 吏治: 'corruption' }[root];
     if (alias) out[0] = { k: alias };
@@ -86,23 +88,27 @@
     if (Array.isArray(box)) return box.map(function(v, i) { return { box: box, key: i, value: v }; });
     return Object.keys(box).filter(function(k) { return k.charAt(0) !== '_'; }).map(function(k) { return { box: box, key: k, value: box[k] }; });
   }
-  // 数组里的一条在路径上叫什么：名字不重就写名字，重了写编号，都没有写第几条
+  // 数组里的一条在路径上叫什么：名字、编号里头一个只指得到它的；都不行（没名没号，或和别条的编号撞了）写第几条：#0 是头一条
   function tagOf(list, i) {
-    var x = list[i], n = nameOf(x);
-    if (n && !list.some(function(y, j) { return j !== i && nameOf(y) === n; })) return n;
-    return isBox(x) && str(x.id) ? str(x.id) : String(i);
+    var x = list[i], c = isBox(x) ? [nameOf(x), str(x.id), str(x.id) && 'id=' + str(x.id)] : [];
+    for (var j = 0; j < c.length; j++) if (c[j] && !/^#\d+$/.test(c[j])) { var hit = pick(list, c[j].indexOf('id=') === 0 && j === 2 ? { k: c[j], id: str(x.id) } : { k: c[j] }); if (hit.length === 1 && hit[0].key === i) return c[j]; }
+    return list.some(function(y) { return isBox(y) && str(y.id) === String(i); }) ? '#' + i : String(i);
   }
   function sample(list) { return list.slice(0, 12).join('、') + (list.length > 12 ? '……共 ' + list.length : ''); }
-  function pick(box, key) {
+  function pick(box, step) {
+    var key = step.k;
     if (!Array.isArray(box)) {
       if (own(box, key)) return [{ box: box, key: key, value: box[key] }];
-      var byName = childrenOf(box).filter(function(c) { return isBox(c.value) && (nameOf(c.value) === key || str(c.value.id) === key); });
-      return byName.length ? byName : [];
+      return childrenOf(box).filter(function(c) { return isBox(c.value) && (step.id != null ? str(c.value.id) === step.id : nameOf(c.value) === key || str(c.value.id) === key); });
     }
-    var all = childrenOf(box), hit = all.filter(function(c) { return isBox(c.value) && str(c.value.id) === key; });
+    if (step.nth != null) return step.nth < box.length ? [{ box: box, key: step.nth, value: box[step.nth] }] : [];
+    var all = childrenOf(box), hit = all.filter(function(c) { return isBox(c.value) && str(c.value.id) === (step.id != null ? step.id : key); });
+    if (step.id != null) return hit;
+    var nth = /^\d+$/.test(key) && Number(key) < box.length ? all[Number(key)] : null;
     if (!hit.length) hit = all.filter(function(c) { return nameOf(c.value) === key || (!isBox(c.value) && str(c.value) === key); });
-    if (!hit.length && /^\d+$/.test(key) && Number(key) < box.length) hit = [all[Number(key)]];
-    return hit;
+    // 编号就是个数、又和第几条对不上：两样都说得通，不猜
+    if (nth && hit.length && isBox(nth.value) && !hit.some(function(c) { return c.key === nth.key; })) return Object.assign(hit.concat([nth]), { torn: true });
+    return hit.length || !nth ? hit : [nth];
   }
   /**
    * 照路径找。hits 每条 { box, key, value, at, trail }：box[key] 就是那个值，at 是它的正路径，trail 是一路经过的格子（末一格就是它自己）
@@ -115,9 +121,9 @@
     if (keys[0].k === 'place') {
       if (keys.length < 2) return { error: 'place 后面写地名：place.某府' };
       var all = places(g), t = keys[1], hit = t.all ? all.filter(function(p) { return !(p.node.children && p.node.children.length); })
-        : t.where ? all.filter(function(p) { return holds(p.node, t.where); }) : all.filter(function(p) { return str(p.node.id) === t.k; });
-      if (!hit.length && t.k) hit = all.filter(function(p) { return str(p.node.name) === t.k; });
-      if (!hit.length && t.k) hit = all.filter(function(p) { return t.k.length > 1 && str(p.node.name).indexOf(t.k) === 0; });
+        : t.where ? all.filter(function(p) { return holds(p.node, t.where); }) : all.filter(function(p) { return str(p.node.id) === (t.id || t.k); });
+      if (!hit.length && t.k && !t.id) hit = all.filter(function(p) { return str(p.node.name) === t.k; });
+      if (!hit.length && t.k && !t.id) hit = all.filter(function(p) { return t.k.length > 1 && str(p.node.name).indexOf(t.k) === 0; });
       if (!hit.length) return { error: '没有「' + (t.k || t.where && t.where.join('=')) + '」这处地方' };
       many = !!(t.all || t.where);
       if (hit.length > 1 && !many) return { error: '「' + t.k + '」有 ' + hit.length + ' 处：' + sample(hit.map(function(h) { return str(h.node.name) + '〔' + h.node.id + '〕' + (h.up ? '（' + h.up.name + '）' : ''); })) + '。写编号' };
@@ -131,8 +137,9 @@
       var key = keys[i], last = i === keys.length - 1, next = [], bad = '';
       now.forEach(function(n) {
         if (!isBox(n.value)) { bad = bad || (n.at || '局面') + (n.value === undefined ? '还没有' : '是一个值，底下没有别的'); return; }
-        var got = key.all ? childrenOf(n.value) : key.where ? childrenOf(n.value).filter(function(c) { return isBox(c.value) && holds(c.value, key.where); }) : pick(n.value, key.k);
+        var got = key.all ? childrenOf(n.value) : key.where ? childrenOf(n.value).filter(function(c) { return isBox(c.value) && holds(c.value, key.where); }) : pick(n.value, key);
         if (!key.k) many = true;
+        if (got.torn) { bad = bad || (n.at || '局面') + ' 里「' + key.k + '」说不清是哪一条：编号是 ' + key.k + ' 的写 [id=' + key.k + ']（' + nameOf(got[0].value) + '），第 ' + (Number(key.k) + 1) + ' 条写 #' + key.k + '（' + nameOf(got[got.length - 1].value) + '）'; return; }
         if (key.k && got.length > 1) { bad = bad || (n.at || '局面') + ' 里「' + key.k + '」有 ' + got.length + ' 条：' + sample(got.map(function(c) { return nameOf(c.value) + '〔' + str(c.value.id || c.key) + '〕'; })) + '。写编号'; return; }
         if (!got.length && key.k) {
           if (last && !(Array.isArray(n.value))) got = [{ box: n.value, key: key.k, value: undefined, missing: true }];
@@ -165,7 +172,7 @@
       list.forEach(function(x) {
         if (x === c.value) return;
         for (var j = 0; j < rest.length && x !== undefined; j++) {
-          var r = rest[j], hitIn = isBox(x) ? (Array.isArray(x) ? pick(x, nameOf(r.value) || String(r.key)) : own(x, r.key) ? [{ value: x[r.key] }] : []) : [];
+          var r = rest[j], hitIn = isBox(x) ? (Array.isArray(x) ? pick(x, { k: nameOf(r.value) || String(r.key) }) : own(x, r.key) ? [{ value: x[r.key] }] : []) : [];
           x = hitIn.length ? hitIn[0].value : undefined;
         }
         if (x !== undefined && x !== null) out.push(x);

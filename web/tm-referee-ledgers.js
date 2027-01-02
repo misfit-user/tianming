@@ -125,12 +125,36 @@
     return [name, plain(rest)].filter(Boolean).join('：');
   }
   function rows(e) { return Array.isArray(e.data) ? e.data.map(function(v) { return rowText('', v); }) : Object.keys(e.data || {}).map(function(k) { return rowText(k, e.data[k]); }); }
-  /** 册里一段段的字（名字不算）：查心得有没有把没公开的写出去用 */
+  /** 册里一段段的字：查心得有没有把没公开的写出去用 */
   function words(v, out) {
     out = out || [];
     if (typeof v === 'string') out.push(v);
     else if (isBox(v)) Object.keys(v).forEach(function(k) { if (k !== 'name' && k !== 'title' && k !== 'id') words(v[k], out); });
     return out;
+  }
+  /** 册里的名目，一样也不能写出去：条目的名字（两个字起）、一组里各条的名目（三个字起）、栏目名（四个字起，短的多是「经手」「兵数」这类寻常栏目）。回 [{text, min}] */
+  function names(v, out) {
+    out = out || [];
+    if (!isBox(v)) return out;
+    Object.keys(v).forEach(function(k) {
+      var x = v[k], list = Array.isArray(v);
+      if (!list && /^(?:name|title|id)$/.test(k)) { if (typeof x === 'string') out.push({ text: x, min: k === 'id' ? 4 : 2 }); return; }
+      if (!list) out.push({ text: k, min: isBox(x) ? 3 : 4 });
+      names(x, out);
+    });
+    return out;
+  }
+  // 没公开的册子里改掉、删掉的，和收回公开以前就没公开过的：账上没有了，往后各回合照样不许写出去。只留近的 PAST 条
+  var PAST = 400;
+  function past(g) { return Array.isArray(g && g._refereeLedgerPast) ? g._refereeLedgerPast : []; }
+  function bury(g, v) {
+    var had = Object.create(null), rows = past(g).slice();
+    rows.forEach(function(r) { had[r.min + ':' + r.text] = true; });
+    words(typeof v === 'string' ? [v] : v).map(function(t) { return { text: t.slice(0, 400), min: 0 }; }).concat(names(v)).forEach(function(r) {
+      if (!str(r.text) || had[r.min + ':' + r.text]) return;
+      had[r.min + ':' + r.text] = true; rows.push(r);
+    });
+    g._refereeLedgerPast = rows.slice(-PAST); // arch-ok 册子的旧密只由本模块记
   }
   /** 玩家看得见的册子，条目已写成一行行的字 */
   function listPublic(g) {
@@ -147,5 +171,5 @@
     });
   }
 
-  Referee.Ledgers = { ROOT: ROOT, CAP: CAP, box: box, get: get, all: all, is: is, isPublic: isPublic, setVisibility: setVisibility, rule: rule, create: create, settle: settle, rows: rows, words: words, listPublic: listPublic, brief: brief };
+  Referee.Ledgers = { ROOT: ROOT, CAP: CAP, box: box, get: get, all: all, is: is, isPublic: isPublic, setVisibility: setVisibility, rule: rule, create: create, settle: settle, rows: rows, words: words, names: names, past: past, bury: bury, listPublic: listPublic, brief: brief };
 })(typeof window !== 'undefined' ? window : globalThis);

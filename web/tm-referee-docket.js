@@ -1,7 +1,8 @@
 // tm-referee-docket.js — 案单（推演两分·推1b）
 //
 // 裁判的任务表（tuiyan-liangfen.md 3.5、3.7、3.12）。每件五种状态：未办、在办、已结、未成、留案；
-// 后三种是这次推演的终局。代码立案、模型可增补、代码核：结案、留案、增补由工具调这里的方法，
+// 后三种是这次推演的终局。代码立案、模型可增补：结案、留案、增补由工具调这里的方法，
+// 结论是裁判说的（rule），再结一次就照后一次的记，不算「动」；ret、fail 只有隔离试验那套核法还用。
 // 收工闸、无进展、拒答这些停法也落在这里的计数上。
 //
 // 「动」（moves）只算会让推演往前走的几样：结、未成、留案、增补、退回、收工闸拦、拒答。
@@ -12,7 +13,7 @@
 //
 // 件上记着玩家本来知不知道这件（known，调用方立案时给；增补的一律不算）：进度只露这些件的标题（推1e，3.15）。
 //
-// 立案（令、引擎的事、回案、留案、面；并案、撞车）是推3 的事；推1b 只有案单本身，件由调用方给。
+// 立案（令、引擎的事、回案、留案、面；并案）是推3 的事；推1b 只有案单本身，件由调用方给。
 (function(global) {
   'use strict';
   global.TM = global.TM || {};
@@ -20,7 +21,7 @@
   var Referee = TM.Referee = TM.Referee || {};
 
   var STATUS = { open: '未办', active: '在办', closed: '已结', failed: '未成', deferred: '留案' };
-  // 〔初值〕退回 2 次（第 3 次不符标未成）、收工闸拦 3 次、拒答 2 次就留案、增补至多 20 件
+  // 〔初值〕退回 2 次（第 3 次不符标未成，只隔离试验用）、收工闸拦 3 次、拒答 2 次就留案、增补至多 20 件
   var LIMITS = { returns: 2, blocks: 3, refusals: 2, added: 20 };
 
   function str(v) { return v == null ? '' : String(v); }
@@ -31,7 +32,7 @@
   /**
    * @param {Array<{id?:string,title:string,kind?:string,optional?:boolean,keys?:string[],note?:string,known?:boolean,from?:string}>} items
    *   known：玩家本来就知道这件（他下的令、明面上的事）；没给就当不知道
-   *   from：来处（令、引擎、回案、留案、面，悬念的众人、天运、撞车、暗事、自由；立案时给，推3）
+   *   from：来处（令、引擎、回案、留案、面，悬念的众人、天运、暗事、自由；立案时给，推3）
    * @param {{limits?:object}} [opts]
    */
   function create(items, opts) {
@@ -58,7 +59,9 @@
         keys: Array.isArray(raw.keys) ? raw.keys.map(str) : [],
         publicKeys: !added && raw.known && Array.isArray(raw.publicKeys) ? raw.publicKeys.map(str).filter(Boolean) : [],
         note: str(raw.note),
-        orders: !added && Array.isArray(raw.orders) ? raw.orders.map(str).filter(Boolean) : [], // 玩家诏令的原文：结案时令核照它对
+        orders: !added && Array.isArray(raw.orders) ? raw.orders.map(str).filter(Boolean) : [], // 玩家诏令的原文，结案时摆给裁判再看一眼
+        doers: !added && Array.isArray(raw.doers) ? copy(raw.doers) : [], // 自己办这件事的人 [{ id, name }]：结案的 told 是给他们看的
+        edicts: !added && Array.isArray(raw.edicts) ? raw.edicts.map(str).filter(Boolean) : [], // 出自诏令簿上哪几条：发旨给外地的人时照它立信
         from: added ? '增补' : str(raw.from), // 来处：写前闸按它开关写口（推2-4，3.7）；增补的一律是「增补」，工具怎么说都不算
         known: !added && !!raw.known, // 增补的是推演当中才冒出来的，玩家本来不知道，工具怎么说都不算
         hasHiddenSource: added ? true : !!raw.hasHiddenSource,
@@ -66,7 +69,9 @@
         publicBases: !added && raw.known && Array.isArray(raw.publicBases) ? copy(raw.publicBases) : [],
         status: 'open', returns: 0, blocks: 0, refusals: 0,
         result: null, account: '', reason: '', by: '', publicNotice: '', publicRef: '',
-        outcome: '', unmet: []                    // 玩家的令：部分办成（partial）、结了而没动实账（paper），没落的是哪几样（令核给的，照玩家自己的诏令说，可给他看）
+        outcome: '', unmet: [],                   // 部分办成记 partial，没办成的是哪几样：都照裁判交代的，可给玩家看
+        told: '',                                 // 当事人自己能知道的结果，一句话
+        terms: [], lasting: '', until: '', ends: [] // 玩家的令：裁判逐项交代的，往后作不作数，废了哪几道旧令
       };
       list.push(item); byId[id] = item;
       return item;
@@ -130,10 +135,20 @@
         return { ok: true, item: copy(item) };
       },
       close: function(id, done) { done = done || {}; return settle(find(id), 'closed', { result: done.result == null ? null : copy(done.result), account: str(done.account), outcome: str(done.outcome), unmet: words(done.unmet), report: str(done.report) }, 'close'); },
-      // more：by 是谁标的（缺省结案核；裁判自己报未办成的是 model），unmet 是没落的哪几样
+      // more：by 是谁标的，unmet 是没落的哪几样
       fail: function(id, reason, more) { more = more || {}; return settle(find(id), 'failed', { reason: str(reason), by: str(more.by || 'check'), unmet: words(more.unmet), report: str(more.report) }, 'fail'); },
+      // 裁判结一件。结过、留过的再来一次，是改口：照后一次的记，不算往前走（算的话，翻来覆去改口就停不下）
+      rule: function(id, done) {
+        var item = find(id), first = unfinished(item), status = done.result === '未办成' && item.kind !== 'facet' ? 'failed' : 'closed';
+        var fields = { result: str(done.result), account: str(done.account), report: str(done.report), told: str(done.told), outcome: str(done.outcome), unmet: words(done.unmet), terms: copy(done.terms || []),
+          lasting: str(done.lasting), until: str(done.until), ends: words(done.ends), reason: status === 'failed' ? '未办成：' + str(done.account) : '', by: 'model' };
+        if (first) return settle(item, status, fields, status === 'failed' ? 'fail' : 'close');
+        item.status = status;
+        Object.keys(fields).forEach(function(k) { item[k] = fields[k]; });
+        return { ok: true, again: true, item: copy(item) };
+      },
       defer: defer,
-      // 结案核退回一次；退回到上限还不符，再来一次就标未成（3.7）
+      // 隔离试验的结案核：退回一次；退回到上限还不符，再来一次就标未成（3.7）
       ret: function(id, reason, unmet) {
         var item = find(id);
         if (!unfinished(item)) return { ok: false, reason: item.id + ' ' + STATUS[item.status], item: copy(item) };
@@ -249,7 +264,7 @@
         if (r.ok) currentId = str(id);
         return r;
       },
-      close: mutate('close'), fail: mutate('fail'), defer: mutate('defer'), ret: mutate('ret'), block: mutate('block'), refuse: mutate('refuse'),
+      rule: mutate('rule'), close: mutate('close'), fail: mutate('fail'), defer: mutate('defer'), ret: mutate('ret'), block: mutate('block'), refuse: mutate('refuse'),
       add: function(raw) {
         var r = track(function() { return main.add(Object.assign({}, raw || {}, { id: name + '-' + (addedSeq + 1) })); });
         if (r.ok) { addedSeq++; mine[r.item.id] = true; order.push(r.item.id); }

@@ -1168,7 +1168,11 @@
     return commitment.lastCourtFeedback;
   }
 
+  // 裁判开着：不从玩家的话里认户籍的差事，也不替它逐回合见效；清丈、招抚、募兵由裁判定、由裁判落账
+  function refereeDecides() { return !!(TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()); }
+
   function applyCourtFeedbacks(root, options) {
+    if (refereeDecides()) return { scanned: 0, applied: 0 };
     root = pickRoot(root);
     options = options || {};
     var rows = collectCourtRows(root);
@@ -1245,6 +1249,7 @@
   }
 
   function ingestPlayerSignals(root, options) {
+    if (refereeDecides()) return { scanned: 0, created: 0, duplicate: 0 };
     root = pickRoot(root);
     options = options || {};
     var store = ensureStore(root);
@@ -1297,6 +1302,7 @@
   }
 
   function tick(root, options) {
+    if (refereeDecides()) return { skipped: true, reason: 'referee-decides' };
     root = pickRoot(root);
     options = options || {};
     var store = ensureStore(root);

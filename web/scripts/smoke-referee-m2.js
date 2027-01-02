@@ -232,9 +232,10 @@ function setup() {
     // 规矩包与子裁判预展开
     assert.equal(PAPI.RULE_PACKS.length, 6);
     assert.ok(PAPI.getRulePack(c.GM, 'military').body.includes('补给'));
-    const subRules = PAPI.rulesForItems([{ title: '核查边军调防与粮饷赤字', keys: ['army:a-1'] }]);
+    const subRules = PAPI.rulesByName(['military', 'fiscal', '没有这套']);
     assert.match(subRules, /军事与边防/);
     assert.match(subRules, /财计与国用/);
+    assert.equal(PAPI.rulesByName([]), '', '没点名就不附，不照件名的字猜');
 
     // 心得：防重名、防代码注入、强制出处、上限控制（P.conf.refereeInsightCap=3）、降上限不删既有
     assert.equal(PAPI.addInsight(c.GM, c.P, { name: 'military', when: '战时', body: '覆盖官方', sources: ['T5 r1'] }).ok, false);
@@ -306,8 +307,8 @@ function setup() {
     assert.match(first.keep[0].text, /严守边城/);
   });
 
-  // 3. 通用立案、并查集并案撞车、时间线回案、上次留案与五必审面守卫
-  await test('通用案单：五路立案、同键并案标撞车、五必审面禁留案与禁裸无事', async () => {
+  // 3. 通用立案、并查集并案、时间线回案、上次留案与五必审面守卫
+  await test('通用案单：五路立案、同键并案、五必审面', async () => {
     const c = setup();
     // 造一条待复核时间线回案
     c.TM.Timeline.ensure(c.GM);
@@ -328,18 +329,17 @@ function setup() {
     });
 
     const items = built.docket.items();
-    // 首条必须是同键撞车合并后的条，且包含两条材料
-    assert.match(items[0].title, /^【撞车】/);
-    assert.equal(items[0].from, '撞车');
-    assert.ok(items[0].keys.includes('char:c-gen'));
+    // 同键的两道令并成一件，顶不顶由裁判看，代码不标
+    const both = items.find((x) => x.keys.includes('char:c-gen'));
+    assert.match(both.title, /（并 2 件）$/); assert.equal(both.from, '令'); assert.ok(!items.some((x) => /撞车/.test(x.title + x.from)));
     // 应含时间线回案、上次留案与全部 5 个必审面
     assert.ok(items.some((x) => x.from === '回案' && x.keys.includes('timeline:tl-rev-1')));
     assert.ok(items.some((x) => x.from === '留案' && /乙国商使求市/.test(x.title)));
     assert.equal(items.filter((x) => x.kind === 'facet').length, 5);
   });
 
-  // 4. 完整多轮裁判循环 + 子裁判分办 + 结案核退回改过 + 调卷自动先看后写
-  await test('完整会话装配（Casebook.assemble → createRun）：调卷先看后写、写口落账、结案核退回补正、子裁判分办、五面结案', async () => {
+  // 4. 完整多轮裁判循环 + 子裁判分办 + 改口再结 + 调卷自动先看后写
+  await test('完整会话装配（Casebook.assemble → createRun）：调卷先看后写、写口落账、改口再结、子裁判分办、五面结案', async () => {
     const c = setup();
     const asm = c.TM.Referee.Casebook.assemble(c.GM, c.P, {
       edicts: { military: '查办边城战事与李甲失职案' },
@@ -377,7 +377,7 @@ function setup() {
               text: '子裁判核查两面并结案。',
               toolCalls: [
                 { id: 'sc1', name: 'closeMatter', input: { matter: facets[0].id, account: '本期无事，因甲乙两方未有使节往来且无新条约。', result: '本期无事' } },
-                { id: 'sc2', name: 'closeMatter', input: { matter: facets[1].id, account: '本期边防军情已归主案单核办，余镇按兵未动。', result: '已归并核办' } }
+                { id: 'sc2', name: 'closeMatter', input: { matter: facets[1].id, account: '本期边防军情已归主案单核办，余镇按兵未动。', result: '已办' } }
               ]
             }
           };
@@ -406,7 +406,7 @@ function setup() {
         };
       }
       if (mainTurn === 2) {
-        // 第 2 轮：借调卷先看后写，一次落账 death(李甲)、登记新量、排未来、发暗事风声、报缺口；并测试留案被拒（已落账）与必审面裸「无事」被拒
+        // 第 2 轮：借调卷先看后写，一次落账 death(李甲)、登记新量、排未来、发暗事风声、报缺口；必审面留不得案；结论不写四样之一的不收
         return {
           ok: true, stop: 'tool_use', usage: { input: 500, output: 180 },
           assistant: {
@@ -417,40 +417,40 @@ function setup() {
               { id: 'mc6', name: 'registerMeasure', input: { name: '边城冬炭', unit: '件', min: 0, max: 2000, value: 800, description: '边城过冬炭薪', owner: '甲朝', reason: '边城防寒无专账', matter: targetMatter.id } },
               { id: 'mc7', name: 'timeline', input: { action: 'schedule', afterDays: 10, kind: 'due', title: '核验边城换防', matter: targetMatter.id } },
               { id: 'mc8', name: 'message', input: { layer: 'rumor', text: '军中暗传边镇将领不满粮饷迟发', seeds: ['周丙'], evidence: '主簿周丙查账听闻', matter: targetMatter.id } },
-              { id: 'mc9', name: 'deferMatter', input: { matter: targetMatter.id, reason: '测试已落账件不可留案' } },
-              { id: 'mc10', name: 'closeMatter', input: { matter: facets[2].id, account: '本期无事' } }
+              { id: 'mc9', name: 'deferMatter', input: { matter: facets[2].id, reason: '测试必审面不可留案' } },
+              { id: 'mc10', name: 'closeMatter', input: { matter: facets[2].id, account: '本期无事', result: '无事' } }
             ]
           }
         };
       }
       if (mainTurn === 3) {
-        // 第 3 轮：故意在结案经过里写未落账的「王乙被斩」，触发结案核第 1 次退回！
+        // 第 3 轮：经过里写了没落账的「王乙被斩」：程序不看字，照记，只把名下落了哪几笔列给它
         return {
           ok: true, stop: 'tool_use', usage: { input: 550, output: 100 },
           assistant: {
             role: 'assistant',
-            text: '尝试提交含未落账死讯的结案经过。',
+            text: '先结主案。',
             toolCalls: [
-              { id: 'mc11', name: 'closeMatter', input: { matter: targetMatter.id, account: '李甲失守正法，王乙被斩于阵前。' } }
+              { id: 'mc11', name: 'closeMatter', input: { matter: targetMatter.id, account: '李甲失守正法，王乙被斩于阵前。', result: '已办' } }
             ]
           }
         };
       }
       if (mainTurn === 4) {
-        // 第 4 轮：按结案核退回改写经过，结主案单；其余非面案单留案；分办前两必审面给子裁判；结余下三面
+        // 第 4 轮：看了账单改口，再结一次主案单；其余非面案单留案；分办前两必审面给子裁判；结余下三面
         const calls = [
           { id: 'mc12', name: 'closeMatter', input: { matter: targetMatter.id, account: '李甲因失守边城伏法，并已登记冬炭储备与排定十日后换防核验。', result: '已办' } },
-          { id: 'mc13', name: 'delegate', input: { items: [facets[0].id, facets[1].id], brief: '请核办外交与边防两面，依据军事与外交规矩包结案。' } },
+          { id: 'mc13', name: 'delegate', input: { items: [facets[0].id, facets[1].id], brief: '请核办外交与边防两面，依据军事与外交规矩包结案。', rules: ['military', 'diplomacy'] } },
           { id: 'mc14', name: 'closeMatter', input: { matter: facets[2].id, account: '本期无事，因国库与内帑均无大宗新支，收支平缓。', result: '本期无事' } },
           { id: 'mc15', name: 'closeMatter', input: { matter: facets[3].id, account: '本期无事，因边城及各州县民情平稳，未现灾异。', result: '本期无事' } },
-          { id: 'mc16', name: 'closeMatter', input: { matter: facets[4].id, account: '本期朝局已于主案单核办李甲伏法，军中风声已入风闻队列。', result: '已核' } }
+          { id: 'mc16', name: 'closeMatter', input: { matter: facets[4].id, account: '本期朝局已于主案单核办李甲伏法，军中风声已入风闻队列。', result: '已办' } }
         ];
         otherNonFacets.forEach((it, idx) => {
           calls.push({ id: 'md' + idx, name: 'deferMatter', input: { matter: it.id, reason: '待下期进一步核实原据' } });
         });
         return {
           ok: true, stop: 'tool_use', usage: { input: 600, output: 200 },
-          assistant: { role: 'assistant', text: '依退回意见补正经过并完成分办与五面结案。', toolCalls: calls }
+          assistant: { role: 'assistant', text: '改过经过，完成分办与五面结案。', toolCalls: calls }
         };
       }
       return {
@@ -471,16 +471,16 @@ function setup() {
     assert.equal(c.GM._gossipQueue.length, 1, '暗事风声应进风闻队列');
     assert.ok(!c.GM.evtLog.some((e) => /不满粮饷迟发/.test(e.text || '')), '暗事风声绝不泄入公开事件簿');
 
-    // 校验案单守卫与结案核退回均真实触发
+    // 结论照后一次的记，没有退回
     const tmItem = asm.docket.get(targetMatter.id);
     assert.equal(tmItem.status, 'closed');
-    assert.equal(tmItem.returns, 1, '第 3 轮未落账死讯应触发结案核退回 1 次');
+    assert.equal(tmItem.returns, 0); assert.match(tmItem.account, /排定十日后换防核验/);
 
     const receipts = typeof run.receipts === 'function' ? run.receipts() : (got.receipts || []);
     const deferBad = receipts.find((r) => r.call && r.call.id === 'mc9');
-    assert.equal(deferBad.ok, false, '已落账条目应拒绝留案');
+    assert.equal(deferBad.ok, false, '必审面不能留案');
     const bareFacet = receipts.find((r) => r.call && r.call.id === 'mc10');
-    assert.equal(bareFacet.ok, false, '必审面裸写本期无事应被拒绝');
+    assert.equal(bareFacet.ok, false, '结论只收四样');
 
     // 校验增补未结自动留案、子裁判确实运行且缺口单记下 registerMeasure
     assert.ok(subTurn >= 2, '子裁判应真实执行');

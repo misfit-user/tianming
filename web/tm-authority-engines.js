@@ -1040,7 +1040,7 @@
     var _playerOrderedRelief = false;
     try {
       var _pasItems = G._playerActionSignals && Array.isArray(G._playerActionSignals.items) ? G._playerActionSignals.items : [];
-      _playerOrderedRelief = _pasItems.some(function(s) {
+      _playerOrderedRelief = !(global.TM && TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()) && _pasItems.some(function(s) { // 裁判开着不照诏里的字猜是不是奉旨
         return s && s.turn === G.turn && Array.isArray(s.policyTags) && s.policyTags.indexOf('relief') >= 0;
       });
     } catch (_e2) {}
@@ -1538,6 +1538,7 @@
     var G = global.GM;
     var hw = _ensureHuangwei();
     if (!hw || !G) return;
+    if (global.TM && TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()) return; // 裁判开着：下没下罪己诏、天下信不信，裁判读原文落账
     var SELFBLAME_COOLDOWN = 6, SELFBLAME_HW = -8, SELFBLAME_MX = 5, SELFBLAME_MINISTER = 4;
     var turn = ctx.turn || G.turn || 0;
     var last = (typeof hw._selfBlameLastTurn === 'number') ? hw._selfBlameLastTurn : -999;

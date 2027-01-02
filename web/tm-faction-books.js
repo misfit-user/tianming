@@ -76,16 +76,22 @@
     return owners[0];
   }
 
+  // 下一级的区划。剧本里同一批府县有时另抄一份名录（有了 children，还有只写名字的 prefectures）：名录只在没有正册时才当区划
+  function below(n) {
+    const at = keys => [...new Set(keys.flatMap(k => rows(n[k])).filter(ch => ch && typeof ch === 'object'))];
+    const main = at(['divisions','children','subs','subRegions']);
+    return main.length ? main : at(['prefectures','counties','districts']);
+  }
+  function leaves(n) { const kids = below(n); return kids.length ? kids.flatMap(leaves) : [n]; }
   // 实控地图格优先于旧属地目录。分区地图一格可含多本地方账；只认账的编号或全名，不能把整格当一本。
+  // 库在最底下那一层；道、省一级没有自己的库，它的数是下属归本方的各处加起来（parts），要动就动到各处。
   function local(g, ref, id, anchor) {
     const roots = g.adminHierarchy || {}, matches = [], seen = new Set();
     function visit(n, root) {
       if (!n || seen.has(n)) return;
       seen.add(n);
       if (text(n.id) === ref || n.name === ref) matches.push({ n, root });
-      for (const k of ['divisions','children','subs','subRegions','prefectures','counties','districts']) {
-        rows(n[k]).forEach(ch => visit(ch, root));
-      }
+      below(n).forEach(ch => visit(ch, root));
     }
     if (!ref) return fail('unknown-region', '未指定地方库');
     if (Array.isArray(roots)) roots.forEach(n => visit(n, null));
@@ -103,7 +109,22 @@
     if (found.length !== 1) return fail('ambiguous-region', '地名或编号不唯一：' + ref);
     const { n, root } = found[0], regionId = text(n.id);
     if (!regionId) return fail('missing-region-id', '地方库缺少稳定编号：' + ref);
-    const map = g.mapData || g.map || {};
+    if (!below(n).length) return store(g, n, root, id);
+    const parts = leaves(n).filter(ch => text(ch.id)).map(ch => store(g, ch, root, id)).filter(p => p.ok);
+    if (!parts.length) return fail('wrong-region-owner', '地方库不归该势力：' + ref);
+    const raw = {};
+    for (const k of resources) {
+      const boxes = parts.map(p => p.raw && (p.source === 'region.fiscal' ? p.raw.ledgers : p.raw)[k]).filter(b => b && Number.isFinite(b.stock));
+      if (!boxes.length) continue;
+      raw[k] = {};
+      for (const key of ['stock','thisTurnIn','thisTurnOut','deficit','available']) {
+        if (boxes.some(b => Number.isFinite(b[key]))) raw[k][key] = boxes.reduce((sum, b) => sum + (Number.isFinite(b[key]) ? b[key] : 0), 0);
+      }
+    }
+    return { ok:true, raw, regionId, label:n.name || regionId, source:'region.sum', parts:parts.map(p => ({ target:'province:' + p.regionId, label:p.label })) };
+  }
+  function store(g, n, root, id) {
+    const regionId = text(n.id), ref = n.name || regionId, map = g.mapData || g.map || {};
     const cells = rows(map.regions).filter(r => {
       if (!r) return false;
       const binding = r.adminBinding && typeof r.adminBinding === 'object'
@@ -129,7 +150,7 @@
 
   // 将库存、实收实付与预算分开。无流水记 null；NPC 旧月账是应收应支，不充当实付。
   function project(raw, source, configured) {
-    const localBox = source === 'region.publicTreasury';
+    const localBox = source === 'region.publicTreasury' || source === 'region.sum';
     const ledgers = localBox ? raw : raw.ledgers;
     const book = {}, period = raw.accounting || raw.period;
     if (period) book.period = { turn:finite(period.turn), turnKey:text(period.turnKey), days:finite(period.days) };
@@ -159,11 +180,11 @@
     if (!r.ok) return r;
     const side = rows(g.facs).find(f => f && text(f.id) === r.faction);
     const anchor = storageOwner(g, cfg), target = text(code);
-    let raw, source, configured, regionId, label;
+    let raw, source, configured, regionId, label, parts;
     if (target.startsWith('province:')) {
       const region = local(g, target.slice(9).trim(), r.faction, anchor);
       if (!region.ok) return region;
-      ({ raw, source, regionId, label } = region);
+      ({ raw, source, regionId, label, parts } = region);
     } else if (target === 'guoku' || target === 'neitang') {
       const inner = target === 'neitang';
       label = inner ? '私库' : '公库';
@@ -201,12 +222,13 @@
     const view = { ok:true, faction:r.faction, isPlayer:playerFactionId(g, cfg) === r.faction,
       label:r.name + '·' + label, target:regionId ? 'province:' + regionId : target, source, book };
     if (regionId) view.regionId = regionId;
+    if (parts) view.parts = parts;
     if (!resources.some(k => balance(view, k) !== null)) return fail('unknown-balance', view.label + '无可核对的库存');
     return view;
   }
   function boxOf(view, k) {
     const book = view.book;
-    return view.source === 'region.publicTreasury' ? book[k] : book.ledgers && book.ledgers[k];
+    return view.source === 'region.publicTreasury' || view.source === 'region.sum' ? book[k] : book.ledgers && book.ledgers[k];
   }
   function balance(view, k) {
     const box = boxOf(view, k);

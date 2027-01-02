@@ -2,7 +2,7 @@
 // scripts/smoke-referee-history.js — 裁判的成史（推演两分·推5）
 //
 // 天启真开局，令真落账，看史官拿到什么、写出来的进没进史记册。史官是桩：断言的是给他的素材（只有传到玩家这里的）、交回来怎么收、
-// 写了账上没有的事怎么退、调不通怎么照账直书、路远的事到了那天才进史、不是君主的人只看得见他知道的。末了真过一回合看史记册。
+// 调不通怎么照账直书、路远的事到了那天才进史、不是君主的人只看得见他知道的。末了真过一回合看史记册。
 'use strict';
 const assert = require('assert/strict');
 const { open, who } = require('./lib-referee-opening');
@@ -64,26 +64,19 @@ const obey = (k) => {
     assert(out.result.personnelChanges.some((p) => p.name === '韩爌' && /首辅/.test(p.change)));
   });
 
-  await test('写了账上没有的事：退回去点明哪几处，改好的收；屡改不掉的照收，标「史笔待核」', async () => {
-    const lie = { 时政记: SCROLL.时政记 + '【吏治】崔呈秀伏诛，发太仓银五十万两犒赏三军。' };
-    const k = court(c, [Object.assign({}, ORDER, { orders: ['发内帑银一万两赈济陕西'] })]);
-    k.on('m1')('treasury', { kind: '支出', account: '内帑', resource: '银', amount: 100000, name: '再赈陕西' });
-    k.close('m1', '内帑银已发。');
-    const honest = { 时政记: '陛下本回合颁诏一道，发内帑赈陕西。【民生】内帑银十万两发往陕西，户部奏称已出京，途中驿马艰难，尚无回文。', 实录: '发内帑银十万两赈陕西。', 史臣曰: '' };
-    const good = await k.history((n) => scroll(n === 1 ? Object.assign({}, honest, { 时政记: honest.时政记 + '发太仓银五十万两犒赏三军。' }) : honest));
-    assert.equal(good.asked.length, 2);
-    assert.match(good.asked[1].messages[2].text, /账上没有，不能写成发生过：.*500000 两/);
-    assert.deepEqual([...good.out.historyDoubts], []); assert.doesNotMatch(good.out.result.shizhengji, /五十万/);
-    const bad = await k.history(() => scroll(Object.assign({}, honest, { 时政记: honest.时政记 + lie.时政记.slice(-30) })));
-    assert.equal(bad.asked.length, 2);
-    assert(bad.out.historyDoubts.length >= 1);
-    assert.match(c.TM.Referee.Harness.formatOutcomeBadge({ docketSummary: { total: 1, closed: 1 }, historyDoubts: bad.out.historyDoubts }), /史笔待核 \d 处/);
+  await test('一道令几样事，各样办得怎样分开给史官：照裁判逐项交代的，原文以外的话不给；史官写的字程序不扫、不退', async () => {
+    const k = court(c, [Object.assign({}, ORDER, { orders: ['发内帑银一万两赈济陕西；命各边修墩台'] })]);
+    k.on('m1')('treasury', { kind: '支出', account: '内帑', resource: '银', amount: 10000, name: '又赈陕西' });
+    k.close('m1', '银已发，墩台待修。', { result: '部分落实', terms: [{ order: '发内帑银一万两赈济陕西', result: '已办', receipts: ['r2'], report: '户部奏称已出京' }, { order: '命各边修墩台', result: '还在办' }, { order: '裁判自己添的', result: '未办成' }] });
+    const { seen, asked, out } = await k.history(() => scroll({ 时政记: SCROLL.时政记 + '崔呈秀伏诛。' }));
+    assert.equal(asked.length, 1); assert(!('historyDoubts' in out)); assert(out.result.shizhengji.includes('只办成一部分，还在办的：命各边修墩台。'));
+    assert.match(seen, /只办成一部分\n\s*逐项：「发内帑银一万两赈济陕西」已办（奏称：户部奏称已出京）；「命各边修墩台」还在办/); assert.doesNotMatch(seen, /裁判自己添的/);
   });
 
   await test('没办成的令，史官不写也写在篇末；断在半截的接着写完；调不通、交不出来的照账直书', async () => {
-    const make = () => { const k = court(c, [Object.assign({}, ORDER, { orders: ['发内帑银九万两赈济山西'] })]); k.close('m1', '内廷把持，未能奉行。', { result: '未办成', report: '司礼监奏称内库空虚' }); return k; };
+    const make = () => { const k = court(c, [Object.assign({}, ORDER, { orders: ['发内帑银九万两赈济山西'] })]); k.close('m1', '内廷把持，未能奉行。', { result: '未办成', report: '司礼监奏称内库空虚', terms: [{ order: '发内帑银九万两', result: '未办成' }] }); return k; };
     const a = await make().history(() => scroll({ 时政记: '陛下本回合颁诏发帑赈晋。司礼监奏称内库空虚，诏书留于内廷，至月终未见一两出库，晋省守臣日日望赈。', 实录: '', 史臣曰: '' }));
-    assert.match(a.seen, /未办成；没有落实的：拨银 90000 两/); assert.match(a.out.result.shizhengji, /诏令「发内帑银九万两赈济山西」未办成，没有落实的：拨银 90000 两/);
+    assert.match(a.seen, /未办成\n\s*逐项：「发内帑银九万两」未办成/); assert.match(a.out.result.shizhengji, /诏令「发内帑银九万两赈济山西」未办成，没有落实的：发内帑银九万两。/);
     const b = await make().history((n) => (n === 1 ? { ok: true, stop: 'max_tokens', text: '<<<标题>>>\n甲乙\n<<<时政记>>>\n陛下本回合颁诏发帑赈晋，司礼监奏称内库空虚，诏书留于内廷，至月终未见一两出库，' } : { ok: true, stop: 'end_turn', text: '晋省守臣日日望赈。\n<<<实录>>>\n诏赈山西，未行。' }));
     assert.match(b.out.result.shizhengji, /未见一两出库，\s*晋省守臣日日望赈。/); assert.equal(b.out.result.shiluText, '诏赈山西，未行。');
     for (const broken of [() => { throw Error('断网'); }, () => ({ ok: true, text: '不成卷' }), () => ({ ok: false })]) {
@@ -128,7 +121,6 @@ const obey = (k) => {
     assert.deepEqual([h.szjTitle, h.szjSummary, h.shilu, h.zhengwen, h.playerStatus], [SCROLL.标题, SCROLL.总结, SCROLL.实录, SCROLL.史臣曰, SCROLL.近况]);
     assert(h.shizhengji.startsWith(SCROLL.时政记) && h.html.includes('韩爌入阁为首辅'));
     assert(JSON.stringify(h.personnel).includes('韩爌'));
-    assert.doesNotMatch(r.badge, /待核/);
   });
 
   console.log('\nsmoke-referee-history: ' + pass + ' passed, ' + fail + ' failed');

@@ -255,12 +255,12 @@ const events = (list, requests) => list.map((e) => e.type === 'delegate' ? '开'
   await test('并着办时子裁判没开成（规矩包出错）：交回停在半路，也等轮到它才交回；别位照办', async () => {
     const m = model();
     const scripts = {
-      main: [m.use([['delegate', { items: ['m1'] }], ['delegate', { items: ['m2'] }], ['delegate', { items: ['m3'] }]]), m.use([['close', { id: 'm2', account: '自己办了' }]]), m.say('收工。')],
+      main: [m.use([['delegate', { items: ['m1'] }], ['delegate', { items: ['m2'], rules: ['fiscal'] }], ['delegate', { items: ['m3'] }]]), m.use([['close', { id: 'm2', account: '自己办了' }]]), m.say('收工。')],
       s1: sub(m, 'm1', -1, -10), s3: sub(m, 'm3', -3, -30)
     };
     const r = routed(scripts, { s1: 5, s3: 5 });
     const seen = [];
-    const rules = (items) => { if (items[0].id === 'm2') throw new Error('规矩包坏了'); return ''; };
+    const rules = (names) => { if (names[0] === 'fiscal') throw new Error('规矩包坏了'); return ''; };
     const t = await session([], { delegate: { rules }, items: three, onEvent: (e) => seen.push(e) }, { route: r.route });
     const out = await t.run.go();
     need(out.stop.reason === 'done', JSON.stringify(out.stop));

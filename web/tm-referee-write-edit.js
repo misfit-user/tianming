@@ -94,8 +94,37 @@
     if (need.length && n > 1) return '还缺「' + need.slice(0, 16).join('、') + '」，同类条条都有；照一条现成的写：' + Paths.short(peers[0], 500);
     return '';
   }
+  function called(x) { return isBox(x) ? str(x.id) || str(x.name) : ''; }
+  // 整块换上去：原有的不许丢，里头碰到不归这里改的一样拦。引擎自己的下划线账看不见，替它带过去
+  function swap(at, old, next, depth) {
+    if (!isBox(old) || !isBox(next) || Array.isArray(old) !== Array.isArray(next) || depth > 8) return '';
+    var list = Array.isArray(old), gone = list ? old.filter(function(x) { return called(x) && !next.some(function(y) { return called(y) === called(x); }); }).map(function(x) { return str(x.name) || str(x.id); })
+      : Object.keys(old).filter(function(k) { return k.charAt(0) !== '_' && old[k] != null && next[k] === undefined; });
+    if (gone.length) return '整块换会丢了「' + gone.slice(0, 8).join('、') + (gone.length > 8 ? '」等 ' + gone.length + ' 样' : '」') + '：往里写到要改的那一项；真要去掉的，一条条 remove';
+    var keys = Object.keys(next);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i], x = next[k], was = list ? old.filter(function(y) { return called(x) && called(y) === called(x); })[0] : old[k], here = at + '.' + (list ? str(isBox(x) && x.name) || k : k);
+      if (list && was === undefined) continue;
+      if (same(was, x)) continue;
+      var no = barred(here) || swap(here, was, x, depth + 1);
+      if (no) return no;
+    }
+    if (!list) Object.keys(old).forEach(function(k) { if (k.charAt(0) === '_' && next[k] === undefined) next[k] = old[k]; });
+    return '';
+  }
+  // 同一个人、一方、一军，别处也挂着他的（旧名册、某处的引用）：认的是他本人，只许从他自己那本改
+  function alias(g, h) {
+    var root = String(h.trail[0].key);
+    if (/^(?:chars|facs|armies)$/.test(root)) return '';
+    for (var i = 0; i < h.trail.length; i++) {
+      var v = h.trail[i].value, book = isBox(v) && !Array.isArray(v) && ['chars', 'facs', 'armies'].filter(function(k) { return (g[k] || []).indexOf(v) >= 0; })[0];
+      if (book) return '这就是 ' + book + '.' + (str(v.name) || str(v.id)) + ' 本身，写那条路径';
+    }
+    return '';
+  }
   function judge(g, h, next) {
     var old = h.value, kin = Paths.kin(h), last = h.trail[h.trail.length - 1];
+    if (isBox(old) && isBox(next) && h.trail.length === 1) return '这是整本账，不整本换；往里写到要改的那一项，或 push、remove 一条条改';
     if (typeof next === 'string' && CODE.test(next) || isBox(next) && CODE.test(JSON.stringify(next))) return '不收会运行的代码';
     if (isBox(next) && isBox(old) && JSON.stringify(old).length > JSON_MAX) return '这一处东西多，不整本换；往里写到要改的那一项，或 push、remove 一条条改';
     if (isBox(next) && JSON.stringify(next).length > JSON_MAX) return '一处最多写 ' + JSON_MAX + ' 字，分开写';
@@ -106,7 +135,7 @@
     } else if (typeOf(next) !== typeOf(old) && !kin.some(function(x) { return typeOf(x) === typeOf(next); })) {
       return '原来是' + typeOf(old) + '（' + Paths.short(old, 60) + '），同类也没有写成' + typeOf(next) + '的';
     }
-    var bad = bounds(h, old, next, kin) || (isBox(next) ? shape(next, isBox(old) && typeOf(old) === typeOf(next) ? [old] : kin) : '');
+    var bad = bounds(h, old, next, kin) || (isBox(next) ? shape(next, isBox(old) && typeOf(old) === typeOf(next) ? [old] : kin) || swap(h.at, old, next, 0) : '');
     return bad;
   }
 
@@ -120,13 +149,16 @@
     { re: /^customLedgers\./, go: function(e, h, kit, post, how) {
       var g = kit.world(), name = String(h.trail[1].key), whole = h.trail.length === 2;
       if (whole && e.op === 'set') { h.next = copy(Ledgers.create(g, name, e.value, { reason: e.reason, matterId: how.matter })); return ''; }
+      if (h.value !== undefined && e.op !== 'push' && !Ledgers.isPublic((Ledgers.get(g, name) || {}).entry)) { // 原先记的没公开过：改了删了，也还是不能写出去的
+        if (whole) Ledgers.bury(g, [name, h.value.description, h.value.reason, h.value.data]); else { var gone = {}; gone[h.key] = copy(h.value); Ledgers.bury(g, gone); }
+      }
       return put(kit, e, h) || (whole ? '' : Ledgers.settle(g, name));
     } },
     // 国库、内帑、地方库的现存：折成一笔收支，收支簿、账簿、事件都有它
     { re: /^(guoku|neitang)(?:\.ledgers)?\.(money|grain|cloth|balance)(?:\.stock)?$|^place\..+\.publicTreasury\.(money|grain|cloth)\.stock$/, go: function(e, h, kit, post, how) {
       var m = this.re.exec(h.at), k = m[2] === 'balance' ? 'money' : m[2] || m[3], n = Math.round(deltaOf(e, h) * 100) / 100, node = m[3] ? h.trail[0].value : null;
       if (!RES[k]) return '认不出是银是粮';
-      if (m[3] && !h.trail[0].leaf) return '这一处的库由下属各处加总，写到最底下那一层：' + (h.trail[0].value.children || []).slice(0, 8).map(function(c) { return 'place.' + c.name; }).join('、');
+      if (m[3] && !h.trail[0].leaf) return '这一处的库由下属各处加总：整省出入用 treasury，要指定哪一处就写到最底下那一层：' + (h.trail[0].value.children || []).slice(0, 8).map(function(c) { return 'place.' + c.name; }).join('、');
       if (Number(h.value) + n < 0) return '现存 ' + h.value + '，不够减 ' + (-n);
       if (!n) return '';
       var r = post('fiscal_adjustments', row(e, { id: how.id + ':' + e.n, target: node ? 'province:' + str(node.id) : m[1], kind: n < 0 ? 'expense' : 'income', resource: k, amount: Math.abs(n), name: str(e.reason).slice(0, 24), category: '调整', recurring: false }));
@@ -340,8 +372,8 @@
     if (f.hits.length > HIT_MAX) return { error: where + '命中 ' + f.hits.length + ' 处，太多了，加条件' };
     e.at = f.at; e.many = f.many; e.hits = f.hits;
     for (var i = 0; i < f.hits.length; i++) {
-      var h = f.hits[i], at = h.at, mine = Ledgers.is(at), no = mine ? (LOCKED[0][0].test(at) ? LOCKED[0][1] : '') : barred(at), route = routeOf(e.op, at), next;
-      if (no) return { error: where + no };
+      var h = f.hits[i], at = h.at, mine = Ledgers.is(at), no = mine ? (LOCKED[0][0].test(at) ? LOCKED[0][1] : '') : barred(at) || alias(g, h), route = routeOf(e.op, at), next;
+      if (no) return { error: where + (no.charAt(0) === '「' ? '' : '「' + at + '」') + no };
       if (e.op === 'add') {
         if (typeof e.value !== 'number' || !isFinite(e.value)) return { error: where + '：add 的 value 是增减多少，写数' };
         if (typeof h.value !== 'number') return { error: where + '「' + at + '」现在不是数（' + Paths.short(h.value, 60) + '），不能加减' };
@@ -477,15 +509,6 @@
     return out;
   }
 
-  // ─── 令核：加派、减免、募兵、铸钱、设官、岁给这类令，不动账就没有办 ───
-  var ROOTS = { tax: /^fiscalConfig|^place\..*(?:economyBase|fiscal|taxLevel)/, army: /^armies/, pay: /^fiscalConfig|^armies|^officeTree/, coin: /^currency/, office: /^officeTree/, yearly: /^(?:guoku|neitang)\.extra|^fiscalConfig\.fixedExpense|^facs\./ };
-  function demand(order, rows, kit) {
-    if (!Referee.Claims || !Referee.Claims.changes) return [];
-    return Referee.Claims.changes(kit.world(), order).map(function(c) {
-      return { text: c.raw, met: rows.some(function(r) { return (r.edits || []).some(function(x) { return ROOTS[c.kind].test(x.at); }); }) || (!!Referee.Orders && Referee.Orders.did(kit.world(), c.kind, order)) };
-    });
-  }
-
   Referee.Writes.define({
     name: 'edit',
     field: 'anyPathChanges',
@@ -507,8 +530,7 @@
       additionalProperties: false
     },
     look: look,
-    run: run,
-    demand: demand
+    run: run
   });
   Referee.Edit = { barred: barred, forecast: forecast };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -259,8 +259,8 @@
         s.state = '判了';
         s.day = today(G);
         s.how = str(it.status === 'failed' ? it.reason : it.account).slice(0, 300);
-        // 给本人看的那一句：裁判写给人看的奏报、告示；没写的只说成没成。经过里有他不知道的暗事，不给他
-        s.told = (str(it.report) || str(it.publicNotice) || (it.status === 'failed' ? '没办成' : str(typeof it.result === 'string' ? it.result : '') || '有了着落')).slice(0, 160);
+        // 给本人看的那一句：裁判结案时专门写给他的（told）；没写才用写给人看的奏报、告示；都没写的只说成没成。经过里有他不知道的暗事，不给他
+        s.told = (str(it.told) || str(it.report) || str(it.publicNotice) || (it.status === 'failed' ? '没办成' : str(typeof it.result === 'string' ? it.result : '') || '有了着落')).slice(0, 160);
         if (row.receipt.give && /^(待收|愿收|不收)$/.test(row.receipt.give.state)) row.receipt.give.state = '判了';
         n++;
       });

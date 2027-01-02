@@ -219,25 +219,6 @@
       progressPercent:t.progressPercent,nextStep:'',note:'',clauses:copy(list(v.clauses)),effects:[],coverage:'reported',source:'referee'});
     return true;
   }
-  // 过回合开头，游戏自己照诏令动过的账：发钞、清丈、编户、立国策、按成数加派……推演的人要知道，免得同一件再办一遍。
-  // 开头记下事件簿写到哪儿，收的时候取新添的；只是记下来、问话、待核、没成的不算办了
-  var NOT_DONE={'诏令意图':1,'诏令待核实':1,'官制未施行':1,'诏令传书':1,'外交文书':1};
-  var NOT_DONE_TEXT=/已直断施行|侍臣问疑|下回合具奏|已入拟制|未敢|（未成|尚未施行|未施行|暂缓|请明示/;
-  function watchEngine(G) {
-    var seen=new Set(list(G.evtLog)),acts=new Set(list(G._edictPolicyActions)),sent=new Set(list(G.transferOrders));
-    return function(){
-      var lines=[],kinds=[],paid=list(G.transferOrders).filter(function(o){return o&&!sent.has(o);}).map(function(o){return {from:/^neitang/.test(o.fromAccount)?'内帑':'国库',amount:Number(o.amount)||0,to:str(o.regionName||o.toRegion)};});
-      list(G.evtLog).forEach(function(e){
-        if(!e||seen.has(e)||NOT_DONE[e.type]||!str(e.text)||NOT_DONE_TEXT.test(e.text))return;
-        lines.push({type:str(e.type),text:str(e.text)});
-      });
-      list(G._edictPolicyActions).forEach(function(a){if(a&&!acts.has(a)&&a.ok&&kinds.indexOf(a.kind)<0)kinds.push(a.kind);});
-      paid.forEach(function(p){lines.push({type:'调拨',text:p.from+'已支银 '+p.amount+' 两，解往'+p.to+'，在路上'});});
-      G._edictEngineDone={turn:Number(G.turn)||0,lines:lines,kinds:kinds,paid:paid}; // arch-ok TM.EdictOutcomes 本回合游戏已照令落账的几笔
-      return G._edictEngineDone;
-    };
-  }
-  function engineDone(G) { var d=G&&G._edictEngineDone; return d&&d.turn===Number(G.turn)?d:{turn:0,lines:[],kinds:[],paid:[]}; }
   function forTurn(G,turn) {
     var out=[];list(G&&G._edictTracker).forEach(function(t){list(t&&t.outcomes).forEach(function(r){if(r.turn===turn)out.push(copy(r));});});return out;
   }
@@ -349,5 +330,5 @@
     }
     return true;
   }
-  TM.EdictOutcomes={courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport,recordVerdict:recordVerdict,watchEngine:watchEngine,engineDone:engineDone};
+  TM.EdictOutcomes={courtRecipients:courtRecipients,restoreCourtDelivery:restoreCourtDelivery,recordAppointment:recordAppointment,collect:collect,rows:rows,match:match,coverage:coverage,inputPrompt:inputPrompt,mergeSupplement:mergeSupplement,receive:receive,forTurn:forTurn,finalizeTurn:finalizeTurn,narrativeFacts:narrativeFacts,narrativeReports:narrativeReports,feedbackHtml:feedbackHtml,auditLease:auditLease,leaseCurrent:leaseCurrent,publishAudit:publishAudit,toolStart:toolStart,toolFinish:toolFinish,agentReport:agentReport,recordVerdict:recordVerdict};
 })(typeof window!=='undefined'?window:globalThis);

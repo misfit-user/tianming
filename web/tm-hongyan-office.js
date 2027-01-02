@@ -1941,6 +1941,8 @@ function _ltApplyFormalPolicyOnDelivery(letter) {
   var text = String(letter.content || '').trim();
   if (!text) return null;
   letter._policyApplyAttempted = true;
+  // 裁判开着：旨到了就是到了，里头的事办没办、怎么办由裁判判，不照字面落账
+  if (typeof TM !== 'undefined' && TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()) { _ltUpdateEdictTrackerForLetter(letter, 'delivered', null); return null; }
   // 自动传递的是原诏副本。仅剔除该诏已足额实拨的原款；手写书信和其余条款照常办理。
   if (letter._autoFromEdict && letter._edictId && Array.isArray(GM._edictTracker)) {
     var owner = GM._edictTracker.find(function(t) { return t && t.id === letter._edictId; });

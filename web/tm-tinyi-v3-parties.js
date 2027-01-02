@@ -1308,7 +1308,8 @@ function _ty3_phase15_scanAndSpawnTopics() {
   if (GM.currentIssues && !Array.isArray(GM.currentIssues) && typeof GM.currentIssues === 'object') {
     Object.keys(GM.currentIssues).forEach(function(k) { issueList.push(GM.currentIssues[k]); });
   }
-  var issue = issueList.map(function(x) { return _ty3_topicText(x, 32); }).find(function(txt) {
+  var _refOn = !!(typeof TM !== 'undefined' && TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()); // 裁判开着：时政、日志里哪条该议，不照字眼挑
+  var issue = _refOn ? null : issueList.map(function(x) { return _ty3_topicText(x, 32); }).find(function(txt) {
     return /\u707E|\u8FB9|\u9977|\u76D0|\u6F15|\u7586|\u6C34|\u65F1|\u4E71|war|border|disaster|flood|drought|tax|grain|treasury|reform|uprising|bandit/i.test(txt);
   });
   if (issue) {
@@ -1317,7 +1318,7 @@ function _ty3_phase15_scanAndSpawnTopics() {
     _ty3_attachProposer(t8, prop8, '\u65F6\u653F\u538B\u529B\u5DF2\u4E0A\u8FBE');
     _ty3_pushPendingTinyiTopic(t8, issue, spawned);
   }
-  var evt = (GM.evtLog || []).map(function(x) { return _ty3_topicText(x, 30); }).find(function(txt) {
+  var evt = _refOn ? null : (GM.evtLog || []).map(function(x) { return _ty3_topicText(x, 30); }).find(function(txt) {
     return /\u707E|\u8FB9|\u9965|\u75AB|\u4E71|\u8B66|flood|drought|plague|border|bandit|riot|disaster/i.test(txt);
   });
   if (evt) {

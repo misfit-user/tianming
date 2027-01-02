@@ -444,7 +444,7 @@ function makeStubCaller(opts) {
     assert.equal(trial.turnData.aiResults.refereeReceipts.length, 0);
   });
 
-  await test('收工闸自动留案不冒充五面已核：按未成记账，已落的部分成功不回滚也不进重办队列', async () => {
+  await test('收工闸自动留案不冒充五面已核：面按未成记；已落了账的件不回滚，留到下回接着办，落过的账随件带去', async () => {
     for (const landed of [false, true]) {
       const c = setup();
       const ctx = { input: landed ? { edicts: { military: '核验待办' } } : {}, results: {}, meta: { aiMode: 'referee' } };
@@ -456,11 +456,15 @@ function makeStubCaller(opts) {
       await c.TM.Referee.Harness.run(ctx, { call, skipHistorianModel: true });
       const out = ctx.results.refereeCloseout;
       assert.equal(out.docketSummary.closed, 0);
-      assert.equal(out.docketSummary.deferred, 0);
-      assert.equal(out.docketSummary.failed, landed ? 6 : 5);
+      assert.equal(out.docketSummary.deferred, landed ? 1 : 0);
+      assert.equal(out.docketSummary.failed, 5);
       assert.equal(out.unverifiedFacets.length, 5);
-      assert.equal(out.landedUnclosedCount, landed ? 1 : 0);
-      assert.equal(c.GM._refereeDeferred.length, 0);
+      assert.equal(c.GM._refereeDeferred.length, landed ? 1 : 0);
+      if (landed) {
+        assert.match(c.GM._refereeDeferred[0].landed[0], /冬防薪炭/);
+        const next = c.TM.Referee.Casebook.buildDocket(c.GM, c.P, { includeFacets: false }), id = next.docket.items().find((x) => x.from === '留案').id;
+        assert.match(next.dossiers[id].materials.join('\n'), /上回已经落了的账，别再落一遍[\s\S]*冬防薪炭/);
+      }
       assert.match(out.badge, /已核结 0\/\d+ 件/);
       assert.match(ctx.results.aiResult.shizhengji, /5 个必审面未获核验/);
       assert.equal(c.TM.Endturn.Validity.validateBeforeCommit(ctx).ok, true, '未核验如实提示，不撤已验证的结果');

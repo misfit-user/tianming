@@ -235,6 +235,21 @@
     return _isRefereeTrial(ctx) || !!(TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isHarnessCtx(ctx));
   }
 
+  // 这一期的账（征税、发俸饷、军籍和区划归总）是走时间那一半的事，照账本算，不问谁来推演（规划稿 0.1）。
+  // 即时时钟下月结已经算过；传统回合原来夹在旧推演里头，裁判回合走不到，晚唐这类两本账的剧本一期税饷就漏了。
+  // 开卷以前算，裁判看见的就是这一期实有的库；中止回滚连它一起回滚，重推再算一回
+  function _settlePeriodBooks(ctx) {
+    if ((ctx.meta && ctx.meta.clockDriven) || ctx.meta._periodSettled) return;
+    ctx.meta._periodSettled = true;
+    [['CascadeTax.collect', function() { if (typeof CascadeTax !== 'undefined' && CascadeTax.collect) CascadeTax.collect(); }],
+      ['FixedExpense.collect', function() { if (typeof FixedExpense !== 'undefined' && FixedExpense.collect) FixedExpense.collect(); }],
+      ['syncMilitarySources', function() { if (typeof syncMilitarySources === 'function') syncMilitarySources(GM); }],
+      ['aggregate', function() { if (typeof IntegrationBridge !== 'undefined' && IntegrationBridge.aggregateRegionsToVariables) IntegrationBridge.aggregateRegionsToVariables(); }]
+    ].forEach(function(step) {
+      try { step[1](); } catch (e) { if (window.TM && TM.errors && TM.errors.capture) TM.errors.capture(e, 'endTurn] 裁判回合·' + step[0]); else console.warn('[endTurn] 裁判回合·' + step[0], e); }
+    });
+  }
+
   /** @type {PipelineStep[]} */
   var list = [
     {
@@ -408,6 +423,7 @@
           if (_isRefereeTrial(ctx)) {
             await TM.Referee.Turn.run(ctx);
           } else if (TM.Referee && TM.Referee.Harness && typeof TM.Referee.Harness.run === 'function') {
+            _settlePeriodBooks(ctx);
             await TM.Referee.Harness.run(ctx);
           } else {
             throw new Error('裁判推演模块未加载（TM.Referee.Harness）');

@@ -152,6 +152,7 @@ function _tmVitalNegatedAfter(sent, deathEndAbs) {
  *  claimType: 'death_of_living'（称在世者已死） | 'alive_of_dead'（称已故者仍在）。gm 缺省取全局 GM。 */
 function _tmDetectVitalConflict(text, gm, deathSubject) {
   try {
+    if (typeof TM !== 'undefined' && TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()) return null; // 裁判开着：记的话对不对得上生死，不由程序照字眼拦
     if (!text || typeof text !== "string") return null;
     var full = text.length > _TM_VITAL_SCAN_CAP ? text.slice(0, _TM_VITAL_SCAN_CAP) : text;
     if (!_TM_VITAL_ANY_RE.test(full)) return null;          // 无任何生死词→放行（绝大多数记忆走这条）
@@ -428,18 +429,8 @@ var NpcMemorySystem = {
       }
     }
 
-    // 4.4: 结构化记忆类型推断
+    // 是恩是怨由写的人说（meta.type），没说就是一般的事：不照句子里的字猜（规划稿第〇章）
     var memType = (meta && meta.type) || 'general';
-    if (memType === 'general') {
-      if (/背叛|叛|反|谋|阴谋/.test(event)) memType = 'betrayal';
-      else if (/恩|救|助|赏|赐|提拔|擢升/.test(event)) memType = 'kindness';
-      else if (/辱|羞|贬|斥|罢/.test(event)) memType = 'humiliation';
-      else if (/升|任|封|授|入仕|及第/.test(event)) memType = 'promotion';
-      else if (/亡|死|丧|失|败/.test(event)) memType = 'loss';
-      else if (/婚|嫁|娶|联姻/.test(event)) memType = 'marriage';
-      else if (/战|征|伐|胜|败/.test(event)) memType = 'military';
-      else if (/问对|谈|说|议/.test(event)) memType = 'dialogue';
-    }
 
     GM._personalMemorySequence = (Number(GM._personalMemorySequence) || 0) + 1; // arch-ok: owning personal-memory writer allocates its persistent record IDs here
     var memEntry = {

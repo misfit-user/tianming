@@ -9,9 +9,8 @@
 //   座位：官位编号、「内阁首辅」这样的叫法都认；几座都对得上的列候选不猜；满员的要写明顶替谁；
 //     官册里没有的差遣、加衔，写 offRoll 只记在官衔上。
 //   人：照编号认，别方的人要先改投；在押的起用即出狱，流放、致仕的起用即召回；被俘的先俘还；一方之主不在任免之列。
-//   赴任：人不在任所的启程（到了只报到，不再授一次职）。兵权、心里怎么想、天下知不知道，各用各的写口。
+//   赴任：任所由裁判写明（at），人不在那里的启程（到了只报到，不再授一次职）；没写的不替他猜，回执提一句，照同一官职补写 at 就动身。兵权、心里怎么想、天下知不知道，各用各的写口。
 // 先看后写：「seat:…」这座现在谁在任、缺几员，「post:编号」这人现在什么官。
-// 结案核：令里要任免的人、经过里写了任免的人，照官册核；下狱、流放、致仕照人物现状核。
 (function(global) {
   'use strict';
   var TM = global.TM = global.TM || {};
@@ -192,8 +191,11 @@
       return stop((rows.length ? (L.fac ? str(L.fac.name) : '这一方') + '的官册里没有「' + post + '」' + (near.length ? '；相近的：' + near.map(function(r) { return seatText(g, r); }).join('；') : '')
         : (L.fac ? str(L.fac.name) : '这一方') + '没有官册') + '。确是官册以外的差遣、加衔，写 offRoll 只记官衔');
     }
-    if (hits.some(function(r) { return holdersOf(g, r).chars.indexOf(ch) >= 0; })) {
-      return same(kit.label(ch) + '已在任「' + seatName(hits.filter(function(r) { return holdersOf(g, r).chars.indexOf(ch) >= 0; })[0]) + '」，没有改动。要卸他别的兼职，用罢免写明哪一职。');
+    var held = hits.filter(function(r) { return holdersOf(g, r).chars.indexOf(ch) >= 0; })[0];
+    if (held) {
+      // 官已经授了，这回只是补写任所：叫他动身
+      if (L.at && str(ch.location) && typeof global._isSameLocation === 'function' && !global._isSameLocation(ch.location, L.at) && !(ch._travelTo && global._isSameLocation(ch._travelTo, L.at))) { L.seat = held; L.go = true; return L; }
+      return same(kit.label(ch) + '已在任「' + seatName(held) + '」' + (ch._travelTo ? '，正赴' + str(ch._travelTo) : '') + '，没有改动。要卸他别的兼职，用罢免写明哪一职。');
     }
     if (str(input.replace)) {
       hits = hits.filter(function(r) {
@@ -268,16 +270,10 @@
     var mem = global.NpcMemorySystem;
     if (mem && typeof mem.remember === 'function') mem.remember(ch.name, text, '平', 6, '', { characterId: ch.id });
   }
-  // 任所：写明的照写；没写的照官名里的地名，没有地名的在本方都城
-  function postingPlace(g, L, name) {
-    if (L.at) return L.at;
-    var m = (name + '\n' + str(L.seat && L.seat.node.name)).match(/([\u4e00-\u9fa5]{2,4})(?:巡抚|总兵|总督|提督|布政使|按察使|经略|节度|观察|防御|镇守|宣抚|安抚|知府|知州|知县|太守|刺史)/);
-    if (m) return m[1];
-    return L.seat && L.seat.court ? str(g._capital) : str(L.fac && (L.fac.capital || L.fac.capitalName));
-  }
   function depart(g, ch, L, name) {
-    var to = postingPlace(g, L, name), from = str(ch.location);
-    if (!to || !from || typeof global._isSameLocation !== 'function' || global._isSameLocation(from, to)) return '';
+    var to = L.at, from = str(ch.location);
+    if (!to) return from ? '；人在' + from + '，没写任所（at）就没有动身，要他去别处上任，照同一官职再写一笔带上 at' : '';
+    if (!from || typeof global._isSameLocation !== 'function' || global._isSameLocation(from, to)) return '';
     if (ch._localTravelRef && ch._localTravelRef.planId) return '；他正在赴约途中，行程没动';
     var days = typeof global.calcLetterDays === 'function' ? global.calcLetterDays(from, to, 'normal') || 20 : 20;
     var per = typeof global._getDaysPerTurn === 'function' ? global._getDaysPerTurn() : 15;
@@ -303,7 +299,14 @@
     if ((L.seat ? L.seat.court : L.court) && typeof global.addEB === 'function') global.addEB('人事', text, { credibility: 'high' });
   }
 
+  function runGo(kit, L) {
+    var name = seatName(L.seat), said = '', row = { name: str(L.ch.name), characterId: L.ch.id, action: 'appoint', concurrent: false, reason: L.reason, post: str(L.seat.pos.name), dept: str(L.seat.node.name) };
+    var done = kit.land([{ field: 'office_assignments', row: row }], function() { said = depart(kit.world(), kit.find('char', L.ch.id).it, L, name); return said ? '' : '没有动身'; });
+    if (!done.ok) return { ok: false, reason: '没有动身：' + done.reason };
+    return { ok: true, changed: true, text: kit.label(kit.find('char', L.ch.id).it, true) + '：仍任 ' + name + said + '。', entry: { kind: L.kind, who: { id: L.ch.id, name: str(L.ch.name) }, faction: L.facId, court: !!L.seat.court, post: name, off: [], after: '', replaced: null, offRoll: false } };
+  }
   function run(input, kit, how) {
+    if (how.look.go) return runGo(kit, how.look);
     var L = how.look, id = L.ch.id, said = { tail: '' }, dismiss = L.kind === '罢免';
     var name = L.offRoll || (L.seat ? seatName(L.seat) : ''), wasText = L.was.map(seatName), swap = L.swap ? { id: L.swap.id, name: str(L.swap.name) } : null;
     var row = { name: str(L.ch.name), characterId: id, action: dismiss ? 'dismiss' : 'appoint', concurrent: !!L.concurrent, reason: L.reason,
@@ -370,48 +373,18 @@
       post: name || row.post, off: dismiss ? L.drop.map(seatName).concat(L.titles) : (L.concurrent ? [] : wasText), after: L.after || '', replaced: swap, offRoll: !!L.offRoll } };
   }
 
-  // ─── 结案核 ───
-  function holdsPost(g, ch, post, dept) {
+  // ─── 官册上他是不是真坐着这一座（成史公开登载前核一下） ───
+  function holdsPost(g, ch, post) {
     if (kitDead(ch)) return false;
-    var turned = /^(督师|总督|巡抚|经略|提督|总制|宣抚|安抚|镇守)(.{2,})$/.exec(str(post)); // 令里说「督师蓟辽」，官册上叫「蓟辽督师」
-    if (turned && holdsPost(g, ch, turned[2] + turned[1], dept)) return true;
-    var rows = seatsOf(g, ch);
-    if (rows.some(function(r) { return likeness(r, post) || (dept && likeness(r, dept + post)); })) return true;
+    if (seatsOf(g, ch).some(function(r) { return likeness(r, post); })) return true;
     var want = squish(post);
     return activeTitles(ch).some(function(t) { var s = squish(t); return s.indexOf(want) >= 0 || (s.length > 1 && want.indexOf(s) >= 0); });
   }
   function kitDead(ch) { return ch.alive === false || ch.dead === true; }
-  function isOut(g, ch, all) {
-    if (kitDead(ch) || (!seatsOf(g, ch).length && !activeTitles(ch).length)) return true;
-    return all.some(function(r) {
-      return r.tool === 'office' && ((r.who && str(r.who.id) === str(ch.id) && arr(r.off).length) || (r.replaced && str(r.replaced.id) === str(ch.id)));
-    });
-  }
-  function arr(v) { return Array.isArray(v) ? v : []; }
-  var STATE = { imprison: ['下狱', '_imprisoned'], exile: ['流放', '_exiled'], retire: ['致仕', '_retired'] };
-  // 文字里要（写了）的任免和处置，各配一句「办成了没有」
-  function wants(text, use, all, kit) {
-    var g = kit.world(), out = [], C = Referee.Claims;
-    if (!C) throw new Error('任免的扫法没装上（TM.Referee.Claims）');
-    C.personnel(g, text, use).forEach(function(c) {
-      out.push(c.kind === '任' ? { text: str(c.ch.name) + '任' + c.post, met: holdsPost(g, c.ch, c.post, c.dept) } : { text: str(c.ch.name) + '去职', met: isOut(g, c.ch, all) });
-    });
-    kit.personnelMentions(C.keep(text, use)).forEach(function(m) {
-      var st = STATE[m.action], ch = m.character;
-      if (st && ch) out.push({ text: str(ch.name) + st[0], met: kitDead(ch) || ch[st[1]] === true || (st[1] === '_retired' && ch.retired === true) });
-    });
-    return out;
-  }
-  function check(account, rows, kit, all) {
-    return wants(account, 'account', all || rows, kit).filter(function(w) { return !w.met; })
-      .map(function(w) { return { text: '经过写了「' + w.text + '」，官册和人物现状上没有' }; });
-  }
-  function demand(order, rows, kit, all) { return wants(order, 'order', all || rows, kit); }
-
   Referee.Writes.define({
     name: 'office',
     field: 'office_assignments',
-    description: '一个人的官职，各方的官册都认。kind：任命（卸了原职就新职，起复、升调、贬谪外任都用它）、兼任（原职照留）、罢免。post 写官名或官位编号，「内阁首辅」这样的叫法也认，对得上几处的回执列候选。满员的写 replace 顶替谁，被顶下的人去哪里另写。官册里没有的差遣、加衔写 offRoll。在押、流放、致仕的人起用即出狱、召回；被俘的先俘还，别方的人先改投。人不在任所的自动启程。这里只动官册和官衔：兵权用 army，心里怎么想用 person，要天下知道用 message。',
+    description: '一个人的官职，各方的官册都认。kind：任命（卸了原职就新职，起复、升调、贬谪外任都用它）、兼任（原职照留）、罢免。post 写官名或官位编号，「内阁首辅」这样的叫法也认，对得上几处的回执列候选。满员的写 replace 顶替谁，被顶下的人去哪里另写。官册里没有的差遣、加衔写 offRoll。在押、流放、致仕的人起用即出狱、召回；被俘的先俘还，别方的人先改投。人不在任所的，at 写明任所才启程。这里只动官册和官衔：兵权用 army，心里怎么想用 person，要天下知道用 message。',
     parameters: {
       type: 'object',
       properties: {
@@ -423,7 +396,7 @@
         replace: { type: 'string', description: '顶替谁' },
         after: { type: 'string', enum: Object.keys(AFTER), description: '罢免以后怎么处置，只是免职不写' },
         offRoll: { type: 'boolean', description: '官册里没有座位，只记官衔' },
-        at: { type: 'string', description: '任所，不写照官名里的地名或本方都城' },
+        at: { type: 'string', description: '任所在哪里（京官写都城，外任写驻地）。人不在那里的就启程；不写不动身' },
         reason: { type: 'string', description: '谁的令、为什么' },
         matter: Referee.Writes.MATTER
       },
@@ -431,9 +404,7 @@
       additionalProperties: false
     },
     look: look,
-    run: run,
-    check: check,
-    demand: demand
+    run: run
   });
 
   // 查官制用：一方的官位，可照衙门、官名、在任者的名字挑
@@ -444,7 +415,5 @@
       return !want || squish(r.node.name).indexOf(want) >= 0 || likeness(r, word) > 0 || holdersOf(g, r).chars.some(function(c) { return str(c.name) === str(word) || str(c.id) === str(word); });
     }).map(function(r) { var h = holdersOf(g, r); return { key: 'seat:' + r.key, dept: str(r.node.name), text: seatText(g, r), free: h.free, size: h.size }; });
   }
-  // 叫这个名字的座位一共定几员；官册上没有的回 0
-  function sizeOf(g, post, dept) { return candidates(rolls(g), post, dept).reduce(function(n, row) { return n + (Number(holdersOf(g, row).size) || 1); }, 0); }
-  Referee.Office = { list: list, sizeOf: sizeOf, seatsOf: function(g, ch) { return seatsOf(g, ch).map(seatName); }, holdsPost: holdsPost };
+  Referee.Office = { list: list, seatsOf: function(g, ch) { return seatsOf(g, ch).map(seatName); }, holdsPost: holdsPost };
 })(typeof window !== 'undefined' ? window : globalThis);

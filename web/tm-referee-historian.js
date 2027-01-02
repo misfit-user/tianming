@@ -3,7 +3,7 @@
 // 单独一次调用，不在裁判的对话里：裁判全知，史官只看传到玩家所扮的人那里的。
 // 给他看的都由代码从账上拿：诏令原文和着落（办成、办了几样、没办成的缺哪几样）、这几件下落了账的实数、裁判替臣下写的奏报（可以报喜不报忧，
 //   写成「某某奏称」）、天下公开的消息、库银期初和动用、前篇末段。暗案、心性、别的势力自家的事不给；路远的，到了那天才进史。
-// 写完拿全文再和账对一遍（各写口结案核那一套）：账上没有的退回去重写一次，还有就在案卷上标「史笔待核」，不替他改。
+// 他写的只是文字，不改世界，也没有哪一处再从里头认字办事；所以不扫他的字，素材里的数目、着落照账给全就是。
 // 调不通、交不出来的，照账直书，没落实的令一样写明。
 (function(global) {
   'use strict';
@@ -80,7 +80,7 @@
       return book.filter(function(r) { return r.matter === it.id && !r.slip; }).map(function(r) {
         var pubRow = shown[r.receipt];
         if (pubRow) { pubRow.used = true; out.refs.push(pubRow); if (r.tool !== 'message') return due(r) || pubRow.fact; }
-        if (QUIET[r.tool] || (r.tool === 'person' && QUIET_PERSON.test(str(r.kind))) || it.hasHiddenSource) return '';
+        if ((QUIET[r.tool] && r.layer !== 'edict') || (r.tool === 'person' && QUIET_PERSON.test(str(r.kind))) || it.hasHiddenSource) return '';
         // 改账一笔里几处各算各的：哪一方的、多远、叫不叫得出名目
         var text = (r.tool === 'edit' ? arr(r.edits).map(function(e) { return { tool: r.tool, edits: [e] }; }) : [r]).map(function(one) {
           var t = abroad(game, one) ? '' : one.tool === 'edit' ? editFacts(one.edits) : clean(asm.writes.book.line(r.receipt)), place = placeOf(one), way = t ? wayDays(game, place) : 0;
@@ -94,7 +94,7 @@
     items.filter(function(it) { return it.known; }).forEach(function(it) {
       var facts = rowsUnder(it), title = str(it.publicTitle || it.title).replace(/（并\s*\d+\s*件）\s*$/, ''), report = it.hasHiddenSource && !arr(it.orders).length ? '' : clean(it.report);
       if (arr(it.orders).length) {
-        out.orders.push({ order: arr(it.orders).join('；').replace(/\s+/g, ' ').slice(0, 600), state: stateOf(it, facts.length), unmet: arr(it.unmet).map(str).filter(Boolean), facts: facts, report: report });
+        out.orders.push({ order: arr(it.orders).join('；').replace(/\s+/g, ' ').slice(0, 600), state: stateOf(it, facts.length), terms: arr(it.terms).filter(function(t) { return t.quoted; }).map(function(t) { return '「' + clean(t.order) + '」' + t.result + (str(t.report) ? '（奏称：' + clean(t.report) + '）' : ''); }), facts: facts, report: report });
       } else if (facts.length || report) out.court.push({ title: title, facts: facts, report: report });
     });
     book.forEach(function(r) { if (r.tool === 'message' && /^(?:world|local)$/.test(str(r.layer)) && arr(r.delivered).length && str(r.text)) out.world.push((r.origin ? str(r.origin) + '：' : '') + clean(r.text)); });
@@ -106,8 +106,8 @@
     if (it.status === 'failed') return '未办成';
     if (it.status === 'deferred' || it.status === 'open' || it.status === 'active') return landed ? '没有办完，下期接着办' : '还没有回奏';
     if (it.outcome === 'partial') return '只办成一部分';
-    if (it.outcome === 'paper') return '已议结，没有动任何实账';
-    return '已办';
+    if (it.result === '本期无事') return '这一段没有可办的';
+    return landed ? '已办' : '已办（没有可写的数目）';
   }
 
   // 账目实变：只给本方朝廷的，人心的数不给
@@ -141,7 +141,7 @@
     var ask = [['标题', spec.szjTitle], ['时政记', spec.shizhengji], ['总结', spec.szjSummary], ['实录', spec.shilu], ['史臣曰', '八十到一百六十字的短评，带立场，不添事实；没什么可评就空着'], ['一句话', spec.turnSummary], ['近况', spec.playerStatus], ['内心', spec.playerInner]];
     var system = ['你是史官，把这一段日子写成史。只写传到这里的事，素材都在下面。',
       '1. 素材里没有的，不写成发生过：不添人名、官职、数目、战事、死亡、任免。人名、官名、数目照抄，不改大小、不换单位。',
-      '2. 令没办成、只办成一部分的，照实写没办成，写明缺的是哪几样，不替谁圆。',
+      '2. 令没办成、只办成一部分的，照实写没办成，写明没办成的是哪几样，不替谁圆。',
       '3. 标着「奏称」的是臣下的话，未必属实：写成「某某奏称」「据某某奏」，不替他坐实；和账上的数对不上，两边都写出来。',
       '4. 写人怎么办、遇了什么阻碍，要从素材里看得出来。素材薄就写短，字数是上限，不凑字、不编对白。',
       '5. 承接前篇，但前篇写过的不重写一遍。',
@@ -153,7 +153,7 @@
     if (persp) parts.push(persp.sc1dBlock);
     add('时间', [time || '第 ' + game.turn + ' 期']);
     add(persp ? '本人这一段下的令、办的事' : '本期诏令和着落', g.orders.map(function(o, i) {
-      return (i + 1) + '. 「' + o.order + '」：' + o.state + (o.unmet.length ? '；没有落实的：' + o.unmet.join('、') : '') + (o.facts.length ? '\n   账上落实：' + o.facts.join(' ') : '') + (o.report ? '\n   奏称：' + o.report : '');
+      return (i + 1) + '. 「' + o.order + '」：' + o.state + (o.terms.length ? '\n   逐项：' + o.terms.join('；') : '') + (o.facts.length ? '\n   账上落实：' + o.facts.join(' ') : '') + (o.report ? '\n   奏称：' + o.report : '');
     }));
     add('朝局与各处', g.court.map(function(c) { return '· ' + c.title + '：' + c.facts.join(' ') + (c.report ? '　奏称：' + c.report : ''); }));
     add('传到的消息', g.world.map(function(w) { return '· ' + w; }));
@@ -185,35 +185,31 @@
    * @param {object} game
    * @param {object} asm 案单和写口（casebook 装配的那份）
    * @param {{receipts:Array, call:function, callOptions:object, skip:boolean}} opts receipts 是已互证过的公开大事
-   * @returns {{text:object, refs:Array, late:Array, error:string, fallback:boolean, doubts:Array<string>, usage:object|null, personnel:Array}}
+   * @returns {{text:object, refs:Array, late:Array, error:string, fallback:boolean, usage:object|null, personnel:Array}}
    */
   async function write(game, ctx, asm, opts) {
-    var g = gather(game, ctx, asm, opts.receipts.slice(0, MAX_ROWS)), persp = perspective(game), seen = {}, usage = null, got = null, error = '', doubts = [];
+    var g = gather(game, ctx, asm, opts.receipts.slice(0, MAX_ROWS)), persp = perspective(game), seen = {}, usage = null, got = null, error = '';
     g.refs.forEach(function(r) { seen[r.id] = true; });
     g.court = g.court.filter(function(c) { return sees(game, persp, c.title + ' ' + c.facts.join(' ') + ' ' + c.report); });
     var empty = !g.orders.length && !g.court.length && !g.world.length;
     if (typeof opts.call === 'function' && !opts.skip && !empty) {
       try {
-        var conv = request(game, ctx, g, persp), said = '', round = 0, rewritten = false;
+        var conv = request(game, ctx, g, persp), said = '', round = 0;
         for (;;) {
           var r = await Referee.steady(opts.call, conv, opts.callOptions, { tries: 5, sleep: opts.sleep }); // 账都落定了，别因为断一下网就少一篇史
           if (r && r.usage) { usage = usage || { input: 0, output: 0 }; usage.input += Number(r.usage.input) || 0; usage.output += Number(r.usage.output) || 0; }
           var t = r && r.ok ? str(r.text || (r.assistant && r.assistant.text)) : '';
           if (!t) { error = '史官没有回音'; break; }
-          said = said && !rewritten ? said + '\n' + t : t;
+          said = said ? said + '\n' + t : t;
           var cut = /max_tokens|length/.test(str(r.stop));
           if (cut && ++round <= 2) { conv.messages.push({ role: 'assistant', text: t }, { role: 'user', text: '断在这里了，从断处接着写完，前头的不重写。' }); continue; }
           var one = parse(said);
-          if (!one) { error = got ? '' : '史官交的卷认不出时政记'; break; }
-          got = one;
-          doubts = typeof asm.writes.checkText === 'function' ? asm.writes.checkText([one.shizhengji, one.shiluText, one.zhengwen].filter(Boolean).join('\n')) : [];
-          if (!doubts.length || rewritten) break;
-          rewritten = true; said = '';
-          conv.messages.push({ role: 'assistant', text: t }, { role: 'user', text: '这几处账上没有，不能写成发生过：' + doubts.slice(0, 8).join('；') + '。改掉，整篇重交，段名照旧。' });
+          if (one) got = one; else error = '史官交的卷认不出时政记';
+          break;
         }
       } catch (e) { error = '史官调用失败：' + str(e && e.message || e).slice(0, 80); }
     }
-    return { text: got, plain: plainText(g), refs: g.refs, late: g.late.slice(-LATE_MAX), error: got ? '' : error, fallback: !got, doubts: got ? doubts : [], usage: usage, personnel: personnel(asm.writes.book.list(), seen) };
+    return { text: got, plain: plainText(g), refs: g.refs, late: g.late.slice(-LATE_MAX), error: got ? '' : error, fallback: !got, usage: usage, personnel: personnel(asm.writes.book.list(), seen) };
   }
 
   Referee.Historian = { write: write, editFacts: editFacts, MAX_TOKENS: MAX_TOKENS };

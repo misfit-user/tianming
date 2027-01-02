@@ -71,6 +71,19 @@ if (!process.argv[2]) {
     assert.match((await call('search_world', { mode: 'search', query: k.word, path: '没有这本.再里头' })).reason, /没有/);
   });
 
+  await test(scenario + '·编号是个数的认得准：第几条和编号分得开，说不清的不猜；没名没号的那条，搜出来的路径指得回它自己', async () => {
+    G.testRoll = [{ id: '1', name: '甲君', note: '头一条' }, { id: '0', name: '乙君', note: '次一条' }, { note: '无名的那条' }, { id: 2, name: '丁君', note: '第四条' }, { id: '甲君', name: '戊君', note: '末一条' }];
+    const at = (p) => { const f = R.Paths.find(G, p); return f.error || f.hits.map((h) => h.value).join(); };
+    assert.deepEqual(['[id=1]', '[id="0"]', '#0', '#1', '#2', '[id=2]', '丁君'].map((k) => at('testRoll.' + k + '.note')), ['头一条', '次一条', '头一条', '次一条', '无名的那条', '第四条', '第四条']);
+    ['testRoll[1].note', 'testRoll.0.note', 'testRoll.2.note'].forEach((p) => assert.match(at(p), /说不清是哪一条：编号是 \d 的写 \[id=\d\]（.+君），第 \d 条写 #\d/));
+    G.testRoll.forEach((x, i) => { const [hit] = R.Paths.search(G, x.note, { path: 'testRoll' }).filter((r) => /note$/.test(r.at)); assert.equal(R.Paths.find(G, hit.at).hits[0].box, x, '第 ' + i + ' 条搜出来的路径指到了别人：' + hit.at); });
+    G.testBare = [{ note: 'a' }, { note: 'b' }];
+    assert.equal(at('testBare[1].note'), 'b');
+    delete G.testRoll; delete G.testBare;
+    const book = (G.culturalWorks || [])[0], words = book && String(book.desc || book.content || '').split(/[，。、；：·\s]/).sort((a, b) => b.length - a.length)[0];
+    if (words) assert((await call('search_world', { mode: 'search', query: words })).text.includes('culturalWorks.'), '全局搜不到典籍里的话：' + words);
+  });
+
   await test(scenario + '·读：不写路径列出局面里有哪些账；长文一页接一页，拼回来一字不差；搜到长文里的一处，照字数翻得到', async () => {
     const top = (await call('inspect_path', {})).text + '\n' + (await call('inspect_path', { from: 60 })).text;
     ['guoku', 'chars', 'armies', 'fiscalConfig', 'officeTree', 'timeline'].forEach((r) => assert(top.includes('\n· ' + r), '没列出 ' + r));
@@ -107,6 +120,39 @@ if (!process.argv[2]) {
     assert(/共 1 笔/.test(mine) && !mine.includes(at), '子裁判看见了别人的账：' + mine);
     assert.match((await call('viewDocket', { changes: 'm1' }, sub)).reason, /案单上没有 m1/);
     assert.match((await call('viewDocket', {})).text, /^【案单状态】共 2 件/);
+  });
+
+  await test(scenario + '·看账：能只看一个写口的；别件也动过同一处的，合起来只算自己的，另说眼下是多少', async () => {
+    const at = 'eraState.contextDescription';
+    ok('m1', at, 'set', '一'); ok('m2', at, 'set', '二'); ok('m1', at, 'set', '三'); ok('m2', at, 'set', '四');
+    const m1 = (await call('viewDocket', { changes: 'm1' })).text;
+    assert(m1.includes('→ 「三」（改了 2 次；眼下是 「四」，别处也动过）'), m1);
+    const edits = (await call('viewDocket', { changes: 'edit' })).text;
+    assert(/^【这回合落的账】edit 共 7 笔/.test(edits), edits);
+    assert.match((await call('viewDocket', { changes: 'treasury' })).text, /treasury 还没有落过账/);
+    assert.match((await call('viewDocket', { changes: 'm9' })).reason, /没有 m9/);
+  });
+
+  await test(scenario + '·改账不拆底：整本账不整换，整块换不许丢东西、不许夹带归别处管的，同一个人从别处挂着的路径改不了', async () => {
+    const a = G.chars.find((x) => !x.isPlayer && x.alive !== false && x.name && G.chars.filter((y) => y.name === x.name).length === 1), copy = (v) => JSON.parse(JSON.stringify(v, (k, x) => (k.charAt(0) === '_' ? undefined : x)));
+    const refuse = async (why, path, value, op) => { const was = JSON.stringify([a, G.vars, G.currency, G.fiscalConfig]), r = await call('edit', { matter: 'm1', reason: '试', edits: [{ path, op: op || 'set', value }] }); assert(!r.ok, path + ' 不该收：' + r.text); assert.match(r.reason, why, path); assert.equal(JSON.stringify([a, G.vars, G.currency, G.fiscalConfig]), was); };
+    for (const k of ['vars', 'currency', 'culturalWorks', 'harem', 'classes']) if (G[k]) await refuse(/整本账|东西多/, k, Array.isArray(G[k]) ? [] : {});
+    await refuse(/整块换会丢了|东西多/, 'chars.' + a.name, { name: a.name, loyalty: 1 });
+    G.testBox = { who: a, 名: '盒' };
+    await refuse(/这就是 chars\..+ 本身/, 'testBox.who.alive', false);
+    await refuse(/这就是 chars\..+ 本身/, 'testBox.who.loyalty', 1);
+    delete G.testBox;
+    const find = (list, up) => (list || []).reduce((hit, d) => hit || (d.positions || []).filter((p) => p.name && p.holder && G.officeTree.indexOf(d) >= 0 && JSON.stringify(p).length < 5000).map((p) => ['officeTree.' + d.name + '.positions.' + p.name, p])[0], null);
+    const seat = find(G.officeTree);
+    if (seat) {
+      await refuse(/用 office|东西多/, seat[0], Object.assign(copy(seat[1]), { holder: '伪人' }));
+      const mark = seat[1]._mark = { 留: 1 }, r = await call('edit', { matter: 'm1', reason: '试', edits: [{ path: seat[0], op: 'set', value: Object.assign(copy(seat[1]), { duties: '专管一事' }) }] });
+      assert(r.ok && r.changed, r.reason);
+      const now = R.Paths.find(G, seat[0]).hits[0].value;
+      assert.equal(now.duties, '专管一事'); assert.deepEqual(plain(now._mark), mark, '引擎自己的账丢了');
+    }
+    const taxes = (G.fiscalConfig.taxList || []).filter((t) => t.name);
+    if (taxes.length > 1) await refuse(/整块换会丢了|东西多/, 'fiscalConfig.taxList', copy(taxes.slice(1)));
   });
 
   const L = 'customLedgers.义军名册', rows = () => G.customLedgers.义军名册.data;
@@ -176,6 +222,7 @@ if (!process.argv[2]) {
 
   await test(scenario + '·心得里写不进没公开的册子：现记着的、这回合删掉的都查得出；寻常门道不误拦', async () => {
     ok('m2', 'customLedgers.欠赈密单.data.永丰仓.经手', 'set', '仓场侍郎幕友代为遮掩');
+    ok('m2', 'customLedgers.夜访录', 'set', { description: '夜访所得', data: { 南门交割暗号: { 接头: [{ name: '陈九', 所在: '通州' }] }, 旧约: '亥时运银三万两入北仓' } });
     ['m1', 'm2'].forEach((id) => s.docket.close(id, { account: '已办', result: '已办' }));
     const learn = async (body) => (await call('recordInsight', { name: '查仓门道', when: '核仓廪亏空时', body, sources: ['m1'] })).reason || '';
     assert.match(await learn('遇仓亏先查经手，仓场侍郎幕友代为遮掩的最多。'), /疑似夹带暗事或限知实情/);
@@ -187,6 +234,16 @@ if (!process.argv[2]) {
     G.evtLog.push({ type: '暗流', text: '有人', detail: { 牵连: { 上家: { 供词: [{ 话: '夜半自西华门递出黄匣' }] } } } });
     assert.match(await learn('宫门失禁先查夜半自西华门递出黄匣之类。'), /疑似夹带暗事或限知实情/, '埋得深的暗事也查得出');
     G.evtLog.pop();
+    // 条目的名字、栏目名也是内情；改掉了，往后各回合照样写不出去
+    assert.match(await learn('先对南门交割暗号，再开仓。'), /夹带/, '栏目名');
+    assert.match(await learn('凡仓中失银，先寻陈九。'), /夹带/, '条目的名字');
+    const swap = session(c); swap.ok('m2', 'customLedgers.夜访录.data.旧约', 'set', '事已罢'); swap.ok('m2', 'customLedgers.夜访录.data.南门交割暗号', 'remove');
+    G.turn += 1;
+    const next = session(c); ['m1', 'm2'].forEach((id) => next.docket.close(id, { account: '已办', result: '已办' }));
+    const later = async (body) => (await next.call('recordInsight', { name: '查仓门道', when: '核仓廪亏空时', body, sources: ['m1'] })).reason || '';
+    for (const body of ['若见亥时运银三万两入北仓即封。', '先对南门交割暗号，再开仓。', '凡仓中失银，先寻陈九。']) assert.match(await later(body), /夹带/, '上回合改掉的旧密：' + body);
+    assert.doesNotMatch(await later('仓亏先问经手，再核出入两簿，接头的人与簿对不上的才立案。'), /夹带/);
+    G.turn -= 1;
     assert.doesNotMatch(await learn('仓亏先问经手，再核出入两簿，人与簿对不上的才立案。'), /夹带/);
   });
 

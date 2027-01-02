@@ -3349,6 +3349,7 @@
         "_offVacateCharFromSeat",
         "_offVacatePersonSlot",
         "_offWalkOfficeTree",
+        "_officeByReferee",
         "_officeChronLink",
         "_officeJingchaOn",
         "_officePersonnelTurnoverOn",
@@ -3371,7 +3372,8 @@
         "getRankSalary",
         "getRankSeniorityScore",
         "isHighOfficial",
-        "normalizeRankLevel"
+        "normalizeRankLevel",
+        "officeAgeSigns"
       ],
       "consumes": [],
       "dependsOn": [],
@@ -5195,6 +5197,7 @@
         "_walkOfficeTree",
         "_zsPickOfficial",
         "adjudicatePlayerDeath",
+        "annualReviewSigns",
         "checkGoals",
         "computeNpcIntents",
         "designateHeir",
@@ -9274,6 +9277,7 @@
         "closeKeyi",
         "crystallizeKejuGrad",
         "finishKeju",
+        "kejuWaitingSigns",
         "openKeyiSession",
         "recruitCandidate",
         "renderFinishedStage",

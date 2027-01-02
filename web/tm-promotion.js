@@ -349,6 +349,41 @@
     return n;
   }
 
+  /**
+   * 裁判看的（规划稿 0.7）：功名够了下一阶、或跌破本阶的人。门槛照自动升迁同一套算，不掷骰、不改人
+   * @returns {{up:Array<{name:string,faction:string,from:number,to:number,over:number}>, down:Array<{name:string,faction:string,from:number}>}}
+   */
+  function due(G) {
+    var out = { up: [], down: [] }, glob = typeof window !== 'undefined' ? window : globalThis, calcP = glob.calcPromotionChance;
+    if (!G || !Array.isArray(G.chars)) return out;
+    var treeIdx = _buildOfficeRankIndex(G), prevIdx = _activeTreeIdx, prevG = _activeTreeIdxG;
+    _activeTreeIdx = treeIdx; _activeTreeIdxG = G;
+    try {
+      G.chars.forEach(function(ch) {
+        if (!ch || ch.isPlayer || ch.alive === false || !ch.resources) return;
+        var lv = resolveRankLevel(ch, G, treeIdx), merit = ch.resources.virtueMerit || 0;
+        if (lv >= 7 && lv <= 17) {
+          var fl = meritFloor(lv), pf = meritFloor(Math.min(18, lv + 1));
+          if (merit < fl - (fl - pf) * 0.5) { if ((G.turn || 0) - (ch._lastDemoteTurn || -99) >= 12) out.down.push({ name: ch.name, faction: ch.faction || '', from: lv }); return; }
+        }
+        if (glob.TMGongming && glob.TMGongming.canReach && !glob.TMGongming.canReach(ch, lv - 1, G)) return;
+        if (typeof calcP === 'function' && calcP(ch) > 0) out.up.push({ name: ch.name, faction: ch.faction || '', from: lv, to: lv - 1, over: merit - meritFloor(lv - 1) });
+      });
+    } finally { _activeTreeIdx = prevIdx; _activeTreeIdxG = prevG; }
+    out.up.sort(function(a, b) { return b.over - a.over; });
+    return out;
+  }
+  function signs(G) {
+    var d = due(G);
+    function group(list, say) {
+      var by = {}, names = [];
+      list.forEach(function(x) { if (!by[x.faction]) { by[x.faction] = []; names.push(x.faction); } by[x.faction].push(x); });
+      return names.map(function(n) { return (n || '无所属') + '：' + by[n].slice(0, 6).map(say).join('、') + (by[n].length > 6 ? ' 等 ' + by[n].length + ' 人' : ''); });
+    }
+    return [].concat(d.up.length ? ['功绩、资历够了下一阶的，' + group(d.up, function(x) { return x.name + '（' + rankNameOf(x.from) + '，可到' + rankNameOf(x.to) + '）'; }).join('；')] : [],
+      d.down.length ? ['功绩跌破本阶的，' + group(d.down, function(x) { return x.name + '（' + rankNameOf(x.from) + '）'; }).join('；')] : []);
+  }
+
   // 自动升迁引擎(只跑自动区·正四品及下)·每回合 endTurn 功名结算后调。
   //   升:calcPromotionChance(功名达下一阶门槛+皇权皇威忠诚调·政治区自返0)概率×monthRatio→散阶晋一阶。
   //   降:自动区内功名跌破本阶 floor 半档→散阶降一阶(实职由 officeTree 兜底·不破实职)。封顶每回合 ~3×mr。
@@ -356,6 +391,8 @@
   function runAutoPromotion(G, mr) {
     G = G || (typeof GM !== 'undefined' ? GM : null);
     if (!G || !Array.isArray(G.chars)) return { promoted: [], demoted: [] };
+    var S = typeof TM !== 'undefined' && TM.Referee && TM.Referee.Signs;
+    if (S && S.on()) return { promoted: [], demoted: [] }; // 裁判开着：升不升、降不降由裁判判，见 signs()
     mr = mr || 1;
     var glob = (typeof window !== 'undefined' ? window : (typeof global !== 'undefined' ? global : this));
     var calcP = (typeof glob.calcPromotionChance === 'function') ? glob.calcPromotionChance : null;
@@ -437,7 +474,7 @@
     buildOfficeRankIndex: _buildOfficeRankIndex,
     deriveInitialMerit: deriveInitialMerit,
     migrateAllMerit: migrateAllMerit,
-    runAutoPromotion: runAutoPromotion,
+    runAutoPromotion: runAutoPromotion, due: due, signs: signs,
     rankNameOf: rankNameOf,
     isAutoZone: isAutoZone,
     isPoliticalZone: isPoliticalZone,

@@ -212,6 +212,23 @@ function runAnnualReview() {
     else results.poor.push(entry);
   });
 
+  // 裁判开着（规划稿 0.7）：到了考课的日子，只把照实数算的分记下来给裁判看；评语、赏罚、众人的感受由他落
+  if (typeof TM !== 'undefined' && TM.Referee && TM.Referee.Signs && TM.Referee.Signs.on()) {
+    var _court = typeof _tmPlayerFactionName === 'function' ? _tmPlayerFactionName(GM, P) : '';
+    ['excellent', 'adequate', 'poor'].forEach(function(k) { // 考课考的是在任的；别方的人注明是哪一方
+      results[k] = results[k].filter(function(r) {
+        var c = findCharByName(r.name);
+        r.of = c && c.faction && c.faction !== _court ? c.faction : '';
+        return !!(c && c.officialTitle);
+      });
+    });
+    var _pick = function(list, dir) { return list.slice().sort(function(a, b) { return dir * (a.score - b.score); }).slice(0, 8).map(function(r) { return { name: r.name, score: r.score, of: r.of }; }); };
+    if (!GM._annualReviewHistory) GM._annualReviewHistory = [];
+    GM._annualReviewHistory.push({ turn: GM.turn, excellent: results.excellent.length, adequate: results.adequate.length, poor: results.poor.length, promotions: [], demotions: [], best: _pick(results.excellent, -1), worst: _pick(results.poor, 1) });
+    if (GM._annualReviewHistory.length > 5) GM._annualReviewHistory = GM._annualReviewHistory.slice(-5);
+    return results;
+  }
+
   // 晋升/贬谪建议（优等中品级≥5可建议晋升，劣等中品级≤4可建议贬谪）
   results.excellent.forEach(function(r) {
     if (r.rank >= 5) results.promotions.push({ name: r.name, score: r.score, reason: '考课优等，堪当大用' });
@@ -289,6 +306,14 @@ function runAnnualReview() {
   }
 
   return results;
+}
+
+/** 裁判看的：这一段里到了年度考课，照实数算的分 @returns {string[]} */
+function annualReviewSigns(g, since) {
+  var r = (g._annualReviewHistory || []).slice(-1)[0];
+  if (!r || !(r.turn >= since) || !r.best) return [];
+  function say(list) { return list.map(function(x) { return x.name + (x.of ? '（' + x.of + '）' : '') + ' ' + x.score; }).join('、'); }
+  return ['到了一年一度考课的时候。照才具、品行、忠诚、任上的事算分：高的 ' + r.excellent + ' 人' + (r.best.length ? '（' + say(r.best) + '）' : '') + '，中的 ' + r.adequate + ' 人，低的 ' + r.poor + ' 人' + (r.worst.length ? '（' + say(r.worst) + '）' : '') + '。评语怎么下、赏罚谁、谁不服，由你判'];
 }
 
 // ============================================================

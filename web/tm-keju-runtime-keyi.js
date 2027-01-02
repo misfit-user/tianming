@@ -2087,9 +2087,15 @@ if (typeof window !== 'undefined') {
   window.crystallizeKejuGrad = crystallizeKejuGrad;
 }
 
+/** 裁判看的：中了还没授官的 @returns {string[]} */
+function kejuWaitingSigns(g) {
+  var list = (g._kejuPendingAssignment || []).filter(function(p) { var c = p && findCharByName(p.name); return c && c.alive !== false && !c.officialTitle; });
+  return list.length ? ['中了科举、等着授官的 ' + list.length + ' 人：' + list.slice(0, 10).map(function(p) { return p.name + '（等了 ' + Math.max(0, (g.turn || 0) - (p.enrollTurn || 0)) + ' 期）'; }).join('、') + (list.length > 10 ? '……' : '')] : [];
+}
 // P7: 科举入仕自动铨选——每回合检查待铨进士，2回合后自动分配到空缺低级职位
 function _kejuAutoAssign() {
   if (!GM._kejuPendingAssignment || GM._kejuPendingAssignment.length === 0) return;
+  var byReferee = typeof TM !== 'undefined' && !!TM.Referee && !!TM.Referee.Signs && TM.Referee.Signs.on();
   var assigned = [];
   var assignmentWaitTurns = (typeof turnsForMonths === 'function') ? turnsForMonths(2) : 2;
   var assignmentExpireTurns = (typeof turnsForMonths === 'function') ? turnsForMonths(6) : 6;
@@ -2099,6 +2105,10 @@ function _kejuAutoAssign() {
       var reviewedChar = typeof findCharByName === 'function' ? findCharByName(p.name) : null;
       if (reviewedChar && (reviewedChar.alive === false || reviewedChar.officialTitle)) return false;
       return true;
+    }
+    if (byReferee) { // 裁判开着：授什么官由裁判判（规划稿 0.7），这里只把死了的、已有官的划掉
+      var waiting = typeof findCharByName === 'function' ? findCharByName(p.name) : null;
+      return !!waiting && waiting.alive !== false && !waiting.officialTitle;
     }
     // 等待约2个月（模拟铨选时间）
     if (GM.turn - p.enrollTurn < assignmentWaitTurns) return true;

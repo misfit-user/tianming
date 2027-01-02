@@ -1057,6 +1057,7 @@ var PositionSystem = (function() {
     var _ms = (typeof _getDaysPerTurn === 'function' ? _getDaysPerTurn() : 30) / 30;
     var gainPerTurn = (P.positionSystem.prestigeGainPerTurn || 2) * _ms;
 
+    var S = typeof TM !== 'undefined' && TM.Referee && TM.Referee.Signs, byReferee = !!(S && S.on()); // 裁判开着：年资照记，品级升不升由裁判判（规划稿 0.7）
     GM.chars.forEach(function(char) {
       if (char.dead) {
         return;
@@ -1064,6 +1065,7 @@ var PositionSystem = (function() {
 
       // 增加贤能积分（月基准，按天数缩放）
       char.prestige = (char.prestige || 0) + gainPerTurn;
+      if (byReferee) return;
 
       // 检查是否可以晋升
       while (checkRankPromotion(char)) {

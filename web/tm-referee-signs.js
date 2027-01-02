@@ -10,6 +10,9 @@
   var Referee = TM.Referee = TM.Referee || {};
 
   var TOP = 3, MAX = 16; // 开卷给前几条、调卷给多少条〔初值〕
+  // 上一回推演在哪一期：一年一度、几年一度的例行事，钟走着的时候到了期、裁判还没见过的，照这个认
+  function since(g) { var h = Array.isArray(g.shijiHistory) ? g.shijiHistory[g.shijiHistory.length - 1] : null; return h && Number(h.turn) || 0; }
+  function call(name) { return function(g) { return typeof global[name] === 'function' ? global[name](g, since(g)) : []; }; }
   // [哪一面, 叫什么, 从哪里取]；取回来的每条是一句话，要紧的在前
   var SOURCES = [
     ['facet-military', '边境', function(g) { return TM.BorderInvasion && TM.BorderInvasion.signs && TM.BorderInvasion.signs(g); }],
@@ -18,7 +21,11 @@
     ['facet-local', '快闹起来的地方', function(g) { return TM.RevoltCases && TM.RevoltCases.signs && TM.RevoltCases.signs(g); }],
     ['facet-local', '在闹的', function(g) { return TM.RevoltBand && TM.RevoltBand.signs && TM.RevoltBand.signs(g); }],
     ['facet-diplomacy', '藩属', function(g) { return TM.Vassals && TM.Vassals.signs && TM.Vassals.signs(g, global.P); }],
-    ['facet-court', '国势', function(g) { return typeof global.eraStateSigns === 'function' ? global.eraStateSigns(g) : []; }]
+    ['facet-court', '国势', call('eraStateSigns')],
+    ['facet-court', '考课', call('annualReviewSigns')],
+    ['facet-court', '升降', function(g) { return global.TMPromotion && global.TMPromotion.signs && global.TMPromotion.signs(g); }],
+    ['facet-court', '年高求去', call('officeAgeSigns')],
+    ['facet-court', '待铨', call('kejuWaitingSigns')]
   ];
 
   /** 这会儿是不是裁判说了算：各步骤动手以前问这一句 */

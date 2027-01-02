@@ -2355,9 +2355,22 @@ function _engineRetireOfficial(c, reason) {
   if (typeof addEB === 'function') addEB('人事', c.name + ' ' + reason + '·致仕去位（官缺待补·可诏起复）');
   _officeChronLink('官制↔人事', c.name + ' ' + reason + '·准致仕去位（新陈代谢·官缺待补）');
 }
+/** 裁判看的：年高还在任的、怀才不遇动了去意的 @returns {string[]} */
+function officeAgeSigns(g) {
+  var old = [], leaving = [];
+  (g.chars || []).forEach(function (c) {
+    if (!c || c.isPlayer || c.alive === false || c._retired || !c.officialTitle || _offIsFormerTitle(c.officialTitle) || _OFF_HAREM_RE.test(c.officialTitle)) return;
+    if (typeof c.age === 'number' && c.age >= _OFFICE_RETIRE_CFG.softAge) old.push(c);
+    if (c._seeksRemoval) leaving.push(c);
+  });
+  old.sort(function (a, b) { return b.age - a.age; });
+  return [].concat(old.length ? ['年过' + _OFFICE_RETIRE_CFG.softAge + '还在任的 ' + old.length + ' 人：' + old.slice(0, 8).map(function (c) { return c.name + '（' + (c.faction ? c.faction + '，' : '') + c.age + ' 岁，' + String(c.officialTitle).slice(0, 14) + '）'; }).join('、') + (old.length > 8 ? '……' : '') + '。乞休、准不准、致仕，由你判'] : [],
+    leaving.length ? ['才高位低、动了去意的：' + leaving.slice(0, 8).map(function (c) { return c.name; }).join('、')] : []);
+}
 // 年终察老：高龄官乞骸骨(soft·signal·可慰留) / 耄耋准致仕(hard·去位·可起复)。idempotent(已致仕者 _OFF_RETIRE_RE/_retired 跳过)。
+function _officeByReferee() { return typeof TM !== 'undefined' && !!TM.Referee && !!TM.Referee.Signs && TM.Referee.Signs.on(); }
 function _tickOfficePersonnelTurnover() {
-  if (!_officePersonnelTurnoverOn()) return;
+  if (!_officePersonnelTurnoverOn() || _officeByReferee()) return; // 裁判开着：谁该致仕由裁判判（规划稿 0.7），见 officeAgeSigns
   if (typeof GM === 'undefined' || !GM || !Array.isArray(GM.chars)) return;
   var yr = (typeof turnsForDuration === 'function') ? (turnsForDuration('year') || 12) : 12;
   if (!GM.turn || GM.turn % yr !== 0) return;     // 年终触发
@@ -2392,7 +2405,7 @@ function _officeJingchaOn() {
   } catch (e) { return false; }
 }
 function _tickJingcha() {
-  if (!_officeJingchaOn()) return;
+  if (!_officeJingchaOn() || _officeByReferee()) return; // 裁判开着：黜陟由裁判判
   if (typeof GM === 'undefined' || !GM || !Array.isArray(GM.chars)) return;
   var yr = (typeof turnsForDuration === 'function') ? (turnsForDuration('year') || 12) : 12;
   var cyc = Math.max(1, Math.round(yr * _JINGCHA_CFG.cycleYears));

@@ -9,25 +9,13 @@
 const assert = require('assert/strict');
 const T = require('./lib-referee-turn');
 
-const scenario = process.argv[2] || '天启', TURNS = 3;
-// 程序自己拿主意时在事件簿上用的分类；裁判开着，收尾里一条都不该有
-const MADE_UP = ['边患', '沿海袭击', '时代演化', '时代趋势', '历史事件', '封臣危机', '叛乱', '民变', '国变'];
+const { settler } = require('./lib-referee-settle');
 
+const scenario = process.argv[2] || '天启', TURNS = 3, settle = settler(scenario, TURNS);
 let pass = 0, fail = 0;
 async function test(name, fn) {
   try { await fn(); pass++; console.log('PASS ' + name); }
   catch (e) { fail++; console.error('FAIL ' + name + ': ' + (e && e.stack || e)); }
-}
-const names = (list) => [...list].map((x) => x.name);
-async function settle(on, before) {
-  const c = await T.start(scenario, true), G = c.GM, n = G.evtLog.length;
-  c.P.conf.refereeModeEnabled = on; c.openGenericModal = () => {};
-  const had = { armies: names(G.armies), facs: names(G.facs), wars: (G.activeWars || []).length };
-  if (before) before(c);
-  const wrote = G.evtLog.length;
-  for (let i = 0; i < TURNS; i++) { G.month = 8; await c._endTurn_updateSystems(1 / 12, '', { silent: true }); } // 八月：夏秋风季，从前海寇来得最多的时候
-  const made = {}; [...G.evtLog].slice(wrote).forEach((e) => { if (MADE_UP.includes(e.type)) made[e.type] = (made[e.type] || 0) + 1; });
-  return { c, G, made, n, newArmies: names(G.armies).filter((x) => !had.armies.includes(x)), newFacs: names(G.facs).filter((x) => !had.facs.includes(x)), newWars: (G.activeWars || []).length - had.wars, revolts: [...((G.minxin || {}).revolts || [])].filter((r) => r.status === 'ongoing') };
 }
 // 各处的账：沿海商税的底子、国势、民心
 const coast = (c) => { let sum = 0; Object.keys(c.GM.adminHierarchy).forEach((k) => (c.IntegrationBridge.getLeafDivisions(c.GM.adminHierarchy, k) || []).forEach((l) => { const e = l.economyBase || {}; sum += Number(e.maritimeTradeVolume) || 0; })); return sum; };

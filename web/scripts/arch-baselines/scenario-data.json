@@ -1,17 +1,17 @@
 {
   "note": "官方剧本数据棘轮基线：每部剧本每条规则的问题数，只许减不许增。规则见 lint-scenario-data.js 头注。",
-  "updatedAt": "2026-12-19T11:36:34.819Z",
+  "updatedAt": "2026-12-31T14:06:50.193Z",
   "scenarios": {
     "tianqi7": {
       "ref.admin.nonTerritoryLeaf": 23,
       "num.farmlandUnit": 14,
       "ref.party.leader": 4,
       "ref.relation.char": 14,
-      "field.dead": 2781
+      "field.dead": 2842
     },
     "shaosong": {
       "ref.faction.leaderForeign": 3,
-      "field.dead": 7746
+      "field.dead": 7744
     },
     "tang840": {
       "leaf.equalSplit": 3

@@ -6,13 +6,13 @@
 //   §6-9   外场成绩 / 赐物（校阅大典）/ 派镇（scan officeTree 非硬编 9 边镇）/ mark+spawn
 //   §10-13 校阅大典 LLM / 武勋派 / 兵谏黑天鹅 / 兵议体题目
 //   §14-17 主入口 _kjG3OnWujuApproved / 武勋世家 / 战功联动 / 长尾（health 损耗·战死·荫袭）
-//   §18-22 清末废武举 / LLM dialog tone / G1→keyi promote bridge / EDICT parser（Path C）/ RAA fixes
+//   §18-22 清末废武举 / LLM dialog tone / G1→keyi promote bridge / RAA fixes
 // ─────────────────────────────────────────────
 /**
  * tm-keju-wuju.js — Phase G·G3·武举主 runner + 校阅大典 + 派镇 + 战功 + 武勋世家
  *
  * paradigm·跟 G2 enke.js 同·standalone mini-runner·不嵌进 9-tier 常科 runtime
- *   - 自然 trigger (G1 wuju 已 ship) / Path B 兵部 wendui / Path C 诏令 三路径
+ *   - 自然 trigger (G1 wuju 已 ship) / Path B 兵部 wendui 两路径
  *   - 跳过童试·直接 3 试 + 校阅大典·spawn 武进士入兵部 / 边镇
  *   - 校阅大典 LLM·跟 G2 谢恩大典完全不同风格 (御前演武 + 赐物)
  *   - 派镇·scan GM.officeTree 找 镇/营/卫 office nodes (C2 fix·非 hard-code 9 边镇)
@@ -48,8 +48,6 @@
  *   _kjG3CheckWujuAbolitionTrigger()            — 废武举 keyi 议程
  *   _kjG3GetWuToneHint(ch)                      — LLM dialog 5 archetype tone
  *   _kjG3MaybeFireMilitaryCoupRisk()            — 兵谏黑天鹅 (复用 _kjSpawnYanguanQingyi 3-arg)
- *   _kjG3ParseWujuFromEdictText(text)           — 诏令 parser (strong keyword)
- *   _kjG3OnWujuApprovedViaEdict(action)         — Path C edict hook
  *   _kjG3WujinshiHealthTick()                   — 长尾·health 损耗 + 战死
  *
  * 依赖·
@@ -497,10 +495,6 @@
     var count = _kjG3GetWujuPoolCountForEra();
     if (count === 0) return [];
     var mult = _kjG3CalcWujuPeacefulMultiplier();
-    // Path C player_edict·peacefulMult 低·名额减
-    if (td && td.initiative === 'edict' && td.detail && td.detail._forceWujinshiHalf) {
-      count = Math.max(5, Math.round(count * 0.7));
-    }
     if (mult <= 0.3) count = Math.max(5, Math.round(count * 0.5));
     var wujinshiList = [];
     var seed = examYear + (examiner ? examiner.name.length : 0) * 11;
@@ -792,19 +786,6 @@
       } catch(_) {}
     }
     return true;
-  }
-
-  // L1·_wujuParty tinyi affinity bonus·跟 G2 enkeParty affinity 平行
-  // **DEFERRED·F6 audit 标 LOW**·tinyi v3 现未真 read 此 helper·跟 G2 enke L1 同类 dead expose·
-  // backlog 待 tinyi v3 prompt 注入时整合 (跟 G2 enkeParty 一同处理·两个 G2/G3 paradigm 对称留)·
-  // call site grep 0·smoke 调用仅验函数行为·非验 tinyi 集成
-  function _kjG3GetWujuPartyTinyiAffinityBonus(charName, topicOrText) {
-    if (!_kjG3IsWujuMember(charName)) return 0;
-    if (!topicOrText) return 0;
-    var s = String(topicOrText);
-    if (/反武举|罢武人|裁武|节军费/.test(s)) return -30;
-    if (/武举|武进士|边事|兵|武勋/.test(s)) return +25;
-    return 0;
   }
 
   // ─── §12·兵谏黑天鹅 (H2 fix·真函数 _kjSpawnYanguanQingyi 3 positional) ───
@@ -1271,52 +1252,6 @@
     return entry;
   }
 
-  // ─── §21·EDICT parser (Path C·M4·strong keyword required) ───
-
-  function _kjG3ParseWujuFromEdictText(text) {
-    if (!text || typeof text !== 'string') return null;
-    // F4·放宽·加 武状元/拣武/择武/比武取士·全含"武"字·避撞日常派将诏书
-    if (!/武举|武科|募将|设武科|钦点武状元|武状元|拣武|择武|比武取士/.test(text)) return null;
-    // F6·negative gate·扫时政记时 AI 可能写"议罢武举/未开/废武举"·skip
-    if (/议罢武举|罢武举|未开武举|停武举|废武举|搁置武举|驳武举|不准开武举|反对开武举|拒开武举/.test(text)) {
-      return null;
-    }
-    var subtype = '_player_edict';
-    if (/边镇危急|敌寇|寇至|边事|战急/.test(text)) subtype = 'war-crisis';
-    else if (/缺将|无将|乏将|武将不济|募将|乏帅|乏材/.test(text)) subtype = 'general-shortage';
-    else if (/三年一科|武举之期|按例|常例/.test(text)) subtype = 'periodic';
-    var PATH_LABELS = {
-      'war-crisis':         '危急武举',
-      'general-shortage':   '缺将武举',
-      'periodic':           '常例武举',
-      '_player_edict':      '无故强发武举'
-    };
-    return {
-      type:        'wuju',
-      category:    'wuju',
-      subtype:     subtype,
-      text:        text,
-      historyPath: PATH_LABELS[subtype],
-      year:        _getCurYear()
-    };
-  }
-
-  function _kjG3OnWujuApprovedViaEdict(action) {
-    if (!_isG3Enabled()) return;
-    if (!action || action.type !== 'wuju') return;
-    var td = {
-      examType:    'wuju',
-      subtype:     action.subtype || '_player_edict',
-      historyPath: action.historyPath,
-      initiative:  'edict',
-      reason:      '陛下下诏·' + (action.historyPath || ''),
-      detail: {
-        _forceWujinshiHalf: action.subtype === '_player_edict'
-      }
-    };
-    _kjG3OnWujuApproved(action.subtype, td);
-  }
-
   // ─── §22·RAA fixes·新加 ───
 
   // H4 fix·tier update on prestige (跟 join 时 tier 同 paradigm·prestige >= 80 → dominant)
@@ -1389,37 +1324,6 @@
     if (wc.unintendedRisk === 'military_coup_risk' && (GM._wujuParty && (GM._wujuParty.prestige || 0) >= 50)) {
       if (Math.random() < 0.05) _kjG3MaybeFireMilitaryCoupRisk();
     }
-  }
-
-  // C1 fix·scan ctx.input.edicts for wuju (跟 G2 _kjG2ScanCtxInputEdictsForEnke 同 paradigm)
-  function _kjG3ScanCtxInputEdictsForWuju(edicts) {
-    if (!edicts) return [];
-    var out = [];
-    if (typeof edicts === 'string') {
-      var a = _kjG3ParseWujuFromEdictText(edicts);
-      if (a) out.push(a);
-    } else if (typeof edicts === 'object') {
-      // F1·加 'other'·御案"其他"栏的武举诏书也要扫
-      ['political', 'military', 'diplomatic', 'economic', 'other'].forEach(function(key) {
-        var t = edicts[key];
-        if (t && typeof t === 'string') {
-          var a2 = _kjG3ParseWujuFromEdictText(t);
-          if (a2) {
-            a2._sourceCategory = key;
-            out.push(a2);
-          }
-        }
-      });
-      if (Array.isArray(edicts)) {
-        edicts.forEach(function(e) {
-          var t2 = (typeof e === 'string') ? e : (e && e.text);
-          if (!t2) return;
-          var a3 = _kjG3ParseWujuFromEdictText(t2);
-          if (a3) out.push(a3);
-        });
-      }
-    }
-    return out;
   }
 
   // H1 fix·desk template suggestion push (跟 G2 _kjG2OnNaturalTriggerEnqueueDeskSuggestion 同)
@@ -1661,7 +1565,6 @@
     window._kjG3InitWujuParty              = _kjG3InitWujuParty;
     window._kjG3WujinshiJoinParty          = _kjG3WujinshiJoinParty;
     window._kjG3IsWujuMember               = _kjG3IsWujuMember;
-    window._kjG3GetWujuPartyTinyiAffinityBonus = _kjG3GetWujuPartyTinyiAffinityBonus;
     window._kjG3MaybeFireMilitaryCoupRisk  = _kjG3MaybeFireMilitaryCoupRisk;
     window._kjG3GetWujuQuestionThemes      = _kjG3GetWujuQuestionThemes;
     window._kjG3GenWujuQuestionsFallback   = _kjG3GenWujuQuestionsFallback;
@@ -1673,8 +1576,6 @@
     window._kjG3CheckWujuAbolitionTrigger  = _kjG3CheckWujuAbolitionTrigger;
     window._kjG3OnWujuAbolitionKeyiCallback = _kjG3OnWujuAbolitionKeyiCallback;
     window._kjG3GetWuToneHint              = _kjG3GetWuToneHint;
-    window._kjG3ParseWujuFromEdictText     = _kjG3ParseWujuFromEdictText;
-    window._kjG3OnWujuApprovedViaEdict     = _kjG3OnWujuApprovedViaEdict;
     window._kjG3DeriveWuArchetype          = _kjG3DeriveWuArchetype;
     window._kjG3DeriveWujuTitle            = _kjG3DeriveWujuTitle;
     window._kjG3IsYuanEra                  = _kjG3IsYuanEra;
@@ -1682,7 +1583,6 @@
     window._kjG3MaybeUpdatePartyTier       = _kjG3MaybeUpdatePartyTier;
     window._kjG3RecordWenguanImpeachment   = _kjG3RecordWenguanImpeachment;
     window._kjG3ApplyWujuLifecycleCost     = _kjG3ApplyWujuLifecycleCost;
-    window._kjG3ScanCtxInputEdictsForWuju  = _kjG3ScanCtxInputEdictsForWuju;
     window._kjG3GetWujuEdictTemplate       = _kjG3GetWujuEdictTemplate;
     window._kjG3OnWujuTriggerEnqueueDeskSuggestion = _kjG3OnWujuTriggerEnqueueDeskSuggestion;
     window._kjG3OpenBingbuWujuWendui       = _kjG3OpenBingbuWujuWendui;
@@ -1716,7 +1616,6 @@
       _kjG3InitWujuParty: _kjG3InitWujuParty,
       _kjG3WujinshiJoinParty: _kjG3WujinshiJoinParty,
       _kjG3IsWujuMember: _kjG3IsWujuMember,
-      _kjG3GetWujuPartyTinyiAffinityBonus: _kjG3GetWujuPartyTinyiAffinityBonus,
       _kjG3MaybeFireMilitaryCoupRisk: _kjG3MaybeFireMilitaryCoupRisk,
       _kjG3GetWujuQuestionThemes: _kjG3GetWujuQuestionThemes,
       _kjG3GenWujuQuestionsFallback: _kjG3GenWujuQuestionsFallback,
@@ -1728,8 +1627,6 @@
       _kjG3CheckWujuAbolitionTrigger: _kjG3CheckWujuAbolitionTrigger,
       _kjG3OnWujuAbolitionKeyiCallback: _kjG3OnWujuAbolitionKeyiCallback,
       _kjG3GetWuToneHint: _kjG3GetWuToneHint,
-      _kjG3ParseWujuFromEdictText: _kjG3ParseWujuFromEdictText,
-      _kjG3OnWujuApprovedViaEdict: _kjG3OnWujuApprovedViaEdict,
       _kjG3DeriveWuArchetype: _kjG3DeriveWuArchetype,
       _kjG3DeriveWujuTitle: _kjG3DeriveWujuTitle,
       _kjG3IsYuanEra: _kjG3IsYuanEra

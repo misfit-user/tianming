@@ -61,11 +61,12 @@ const only = process.argv[2];
 
   await test('蠲免一处一年：只那一处少收，满期自停', async () => {
     const d = desk(c), sum = () => c.CascadeTax.previewRevenue({ game: c.GM }).regions.filter((r) => JSON.stringify(r).includes('西安')).length, before = taxed(c, '田赋折银（条编）');
-    ok(edit(d, { path: 'fiscalConfig.taxPolicies', op: 'push', value: '蠲免西安府田赋一年' }));
+    ok(edit(d, { path: 'fiscalConfig.taxPolicies', op: 'push', value: { region: '西安府', tax: '田赋', times: 0, days: 360 } }));
     const p = c.GM.fiscalConfig.taxPolicies.slice(-1)[0];
     assert.deepEqual([p.value, p.endDay - p.startDay], [0, 360]);
     assert(p.regionNames.includes('西安府') && taxed(c, '田赋折银（条编）') < before, String(sum()));
-    no(c, d, { path: 'fiscalConfig.taxPolicies', op: 'push', value: '蠲免无此府田赋一年' }, /可识别的地区/);
+    no(c, d, { path: 'fiscalConfig.taxPolicies', op: 'push', value: { region: '无此府', tax: '田赋', times: 0, days: 360 } }, /没有「无此府」这个地方/);
+    no(c, d, { path: 'fiscalConfig.taxPolicies', op: 'push', value: '蠲免西安府田赋一年' }, /写成 \{region/);
   });
 
   await test('俸额、军饷：每回合支出的测算跟着变；改到不顶用的地方，回执说没有变化', async () => {

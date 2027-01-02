@@ -200,7 +200,6 @@ function openKeyiSession(opts) {
     _topicThreshold: resolved.threshold,
     _callbackName: resolved.callbackName,
     _sessionToken: pendingProposal.proposalId,
-    playerStance: null,
     playerSpeeches: []
   };
 
@@ -322,38 +321,21 @@ async function _keyiExtraRound() {
   _keyiRender();
 }
 
-/** 从玩家圣谕文本推断立场 */
-function _keyiInferPlayerStance(text) {
-  if (!text) return null;
-  var s = text.toLowerCase();
-  // 反对类词
-  if (/不可|不詖|不用|暂缓|停|罢|废|不理|缓行|不迫|扣承|未必|暂不|暗暗|不妥|不宜/.test(s)) return 'oppose';
-  // 支持类词
-  if (/\u7740|\u5373\u884C|\u901F|\u4EC7|\u7545|\u5F00|\u8BB8|\u51C6|\u4F9D\u8BAE|\u8D5E|\u540C|\u53EF|\u610F|\u884C|\u8881|\u5F00\u79D1|\u4E3E\u529E|\u601D|\u771F\u597D|\u5584/.test(s)) return 'support';
-  return 'abstain'; // 不明显
-}
-
 /** 玩家插言·打断当前轮·下一轮 NPC 回应陛下·立场会向陛下靠拢（v4） */
 async function _keyiPlayerSpeak() {
   if (!KEYI_STATE) return;
   var inp = _$('keyi-player-input');
   var text = inp && inp.value ? inp.value.trim() : '';
   if (!text) { toast('\u8BF7\u5148\u8F93\u5165\u5723\u8C15'); return; }
-  // 推断陛下立场·存入 state·影响后续发言+表决
-  var playerStance = _keyiInferPlayerStance(text) || 'support';
-  KEYI_STATE.playerStance = playerStance;
-  if (!Array.isArray(KEYI_STATE.playerSpeeches)) KEYI_STATE.playerSpeeches = [];
-  KEYI_STATE.playerSpeeches.push({ text: text, stance: playerStance, round: KEYI_STATE.round });
   // 打断当前轮
   KEYI_STATE.abort = true;
   KEYI_STATE._interrupted = true;
   // 清掉正在流式的占位气泡（没写完的）
   KEYI_STATE.speeches = KEYI_STATE.speeches.filter(function(sp){ return !sp._streaming; });
-  // 推入玩家气泡·立场按推断
+  // 推入玩家气泡
   KEYI_STATE.speeches.push({
     name: '陛下',
     title: '\u5723\u8C15',
-    stance: playerStance,
     line: text,
     _isPlayer: true
   });
@@ -547,7 +529,7 @@ async function _keyiNextRound() {
   await _keyiStreamRound();
 }
 
-/** 算式推断立场（无 AI 时·或 AI 失败时兜底·陛下圣谕会拉偏忠臣） */
+/** 算式推断立场（无 AI 时·或 AI 失败时兜底） */
 function _keyiInferStance(a) {
   var ch = a._ch || findCharByName(a.name);
   var loy = a.loyalty || 50;
@@ -566,15 +548,6 @@ function _keyiInferStance(a) {
   if (guoku < 100000) pro -= 12;
   // 战事多 → 反对（资源倾斜）
   if ((GM.activeWars||[]).length >= 3) pro -= 8;
-  // 陛下圣谕拉拽·按忠诚加权（忠臣跟得紧·佞臣随风倒·权臣可能逆天）
-  if (KEYI_STATE && KEYI_STATE.playerStance) {
-    var dir = KEYI_STATE.playerStance === 'support' ? 1 : KEYI_STATE.playerStance === 'oppose' ? -1 : 0;
-    if (dir !== 0) {
-      var pullStrength = (loy - 30) * 0.7; // 忠30以上被拉·以下反拉
-      if (ch && ch.ambition > 70 && loy < 50) pullStrength *= -0.5; // 权臣/野心家可能逆圣意
-      pro += dir * pullStrength;
-    }
-  }
   // 随机扰动
   pro += (Math.random() - 0.5) * 10;
   if (pro > 12) return 'support';
@@ -668,11 +641,8 @@ async function _keyiGenAllStances() {
         cognitionCtx = '\n\u3010\u5404\u4F4D\u8BA4\u77E5\u753B\u50CF\uFF08\u65AD\u6848\u7ACB\u573A\u7684\u4E2A\u4EBA\u8BA4\u77E5\u57FA\u7840\uFF09\u3011\n' + _cogBits.join('\n') + '\n';
       }
     }
-    var playerStanceHint = '';
-    if (KEYI_STATE.playerStance) {
-      var lbl = KEYI_STATE.playerStance === 'support' ? '\u503E\u5411\u652F\u6301' : KEYI_STATE.playerStance === 'oppose' ? '\u503E\u5411\u53CD\u5BF9' : '\u7ACB\u573A\u4E2D\u7ACB';
-      playerStanceHint = '\u2605 陛下圣谕已下：' + lbl + '。表决时必须充分考虑圣意。\n';
-    }
+    var told = KEYI_STATE.speeches.filter(function(sp) { return sp._isPlayer; }).map(function(sp) { return '「' + sp.line + '」'; });
+    var playerStanceHint = told.length ? '★ 陛下圣谕：' + told.join('') + '。圣意是准是驳，各人自己掂量。\n' : '';
     var prompt = ctx + playerStanceHint + cognitionCtx +
       '\u8BF7\u4E3A\u4EE5\u4E0B ' + KEYI_STATE.attendees.length + ' \u540D\u5927\u81E3\u5404\u81EA\u5224\u5B9A\u6700\u7EC8\u7ACB\u573A\u5E76\u7ED9\u51FA 10-30 \u5B57\u7406\u7531\uFF1A\n' +
       list + '\n\n' +

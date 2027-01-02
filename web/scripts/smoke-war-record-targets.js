@@ -22,10 +22,6 @@ const entries = {
     c.load('tm-border-invasion.js');
     assert.equal(c.TM.BorderInvasion.settlePeace(c.GM, '乙国', {playerFac: '甲国', silver: 0}).endedWar, true);
   },
-  '诏令罢兵'(c) {
-    c.load('tm-endturn-edict.js');
-    c.applyEdictDiplomacy([{type:'peace', target:'乙国'}]);
-  },
   '使节问对'(c) {
     c.load('tm-wendui.js');
     c.GM.wenduiTarget = c.b.name;

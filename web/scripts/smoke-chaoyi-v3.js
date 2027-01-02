@@ -137,22 +137,6 @@ function assertEq(actual, expected, label) {
 console.log('\n[smoke-chaoyi-v3] 常朝 v3 纯逻辑测试\n');
 
 // ═══════════════════════════════════════
-// T1·玩家话意图识别 7 类 + neutral
-// ═══════════════════════════════════════
-console.log('  T1·inferPlayerIntent 8 类');
-{
-  const sb = runV3(makeSandbox());
-  assertEq(sb.inferPlayerIntent('必须即办！'), 'aggressive', 'aggressive·必须即办');
-  assertEq(sb.inferPlayerIntent('严办温体仁'), 'punish', 'punish·严办');
-  assertEq(sb.inferPlayerIntent('民苦如此 朕心忧之'), 'sympathetic', 'sympathetic·民苦');
-  assertEq(sb.inferPlayerIntent('卿勤勉可嘉'), 'praise', 'praise·勤勉');
-  assertEq(sb.inferPlayerIntent('恐有未察 当再查'), 'doubt', 'doubt·恐有');
-  assertEq(sb.inferPlayerIntent('两全分批办之'), 'mediate', 'mediate·分批');
-  assertEq(sb.inferPlayerIntent('细言之'), 'inquire', 'inquire·细言');
-  assertEq(sb.inferPlayerIntent('天气不错'), 'neutral', 'neutral·中性');
-}
-
-// ═══════════════════════════════════════
 // T2·点名识别
 // ═══════════════════════════════════════
 console.log('\n  T2·findMentionedChars');
@@ -163,21 +147,6 @@ console.log('\n  T2·findMentionedChars');
   assert(sb.findMentionedChars('韩相言之有理').indexOf('韩爌') < 0, '点名·韩相 ≠ 韩爌（精确字符匹配）');
   assert(sb.findMentionedChars('韩爌与毕自严共议').length === 2, '点名·韩爌+毕自严 双名');
   assert(sb.findMentionedChars('陛下圣明').length === 0, '无点名·空数组');
-}
-
-// ═══════════════════════════════════════
-// T3·关键词自动触发动作
-// ═══════════════════════════════════════
-console.log('\n  T3·parseDetailKeyword 5 类');
-{
-  const sb = runV3(makeSandbox());
-  assertEq(sb.parseDetailKeyword('准奏'), 'approve', 'approve·准奏');
-  assertEq(sb.parseDetailKeyword('准了'), 'approve', 'approve·准了');
-  assertEq(sb.parseDetailKeyword('驳'), 'reject', 'reject·驳');
-  assertEq(sb.parseDetailKeyword('不可'), 'reject', 'reject·不可');
-  assertEq(sb.parseDetailKeyword('留中容朕思之'), 'hold', 'hold·留中');
-  assertEq(sb.parseDetailKeyword('下廷议'), 'escalate', 'escalate·下廷议');
-  assertEq(sb.parseDetailKeyword('随便说说'), null, 'null·自由话语');
 }
 
 // ═══════════════════════════════════════
@@ -361,8 +330,30 @@ console.log('\n  T10·classifyForStrict 阁臣/请奏分流');
 }
 
 // ═══════════════════════════════════════
+// T11·朝上打的字只是说话：写「准奏」「驳」「留中」「严办」都不当裁断，裁断只走按钮
+// ═══════════════════════════════════════
+(async function () {
+  console.log('\n  T11·打字不当裁断');
+  for (const [phase, text] of [['detail', '准奏'], ['detail', '不准，严办温体仁！'], ['debate', '留中容朕思之'], ['announce', '免议'], ['announce', '奏来']]) {
+    const sb = runV3(makeSandbox()), acted = [], said = [];
+    sb.document.querySelector = (q) => (phase === 'debate' && q === '.cy-action-bar .cy-btn' ? {} : null);
+    sb.delay = async () => {};
+    sb.doAction = (a) => { acted.push(a); };
+    sb.onAnnounceChoice = (a) => { acted.push(a); };
+    sb.addBubble = (b) => { said.push(b.kind || b.name); return null; };
+    sb.npcRespondToPlayer = async () => { said.push('臣应'); };
+    evalIn(sb, "AGENDA.push({ title: '议', presenter: '韩爌', detail: '甲', announceLine: '乙' }); state.currentIdx = 0; state.done = false; state.phase = '" + phase + "';");
+    await sb.onPlayerSpeak(text);
+    assertEq(acted, [], phase + '·「' + text + '」不触发裁断');
+    assert(said[0] === 'player' && said.length > 1, phase + '·「' + text + '」照说，有人应');
+  }
+  const sb = runV3(makeSandbox());
+  assertEq(evalIn(sb, "_cc3_enhanceAgendaItem({ title: '变法清丈，诛杀逆党，郊祀大典', detail: '金人犯边，战守未定' }).tags"), [], '议题性质不从题目正文里猜');
+
+// ═══════════════════════════════════════
 // 总结
 // ═══════════════════════════════════════
 console.log('\n──────────────────────────────────────');
 console.log('[smoke-chaoyi-v3] ' + pass + ' 通过 · ' + fail + ' 失败');
 process.exit(fail > 0 ? 1 : 0);
+})();

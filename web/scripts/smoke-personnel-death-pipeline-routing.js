@@ -1,13 +1,8 @@
 #!/usr/bin/env node
 // smoke-personnel-death-pipeline-routing.js
-// A-G：人事校验器(_validatePersonnelConsistency)认出「经过里写了、账里没有」的死亡、下狱，怎么办。
-//   2026-11-17 起（行1·推演稿 5.2 节）：不补录，记回执交还 AI——世上照没发生算：不死、不进死亡管线、不起级联、
-//   不触玩家之死裁决器、不下狱；回执经真写主（tm-endturn-apply-stages.js recordUnappliedChange）进 GM._unappliedChanges，
-//   本回合史官按账成文照没发生写，下回合 AI 在【上次写回没落成的账】里看到，属实就补写 character_deaths / personnel_changes，
-//   补写的死讯照常经死亡管线与裁决器（H-M 验那一路）。
-//   来历：2026-07-16 刀①把校验器补录的死亡从 onDismissal 直写改投死亡管线（免得绕过裁决器与级联）；
-//   如今校验器不再补录，那一刀的顾虑随之没了，死亡只从结构化写口进管线。
-//   端到端：真 applyAITurnChanges → 真 _validatePersonnelConsistency → 真 recordUnappliedChange。
+// A-G：经过里写了、账里没有的死亡、下狱，怎么办：世上照没发生算——不死、不进死亡管线、不起级联、不触玩家之死裁决器、不下狱。
+//   校验器照字眼认出来的那几条也不记进 GM._unappliedChanges（2026-12-31：程序不从正文认意思，账只认结构化字段）。
+//   死讯只从 character_deaths / personnel_changes 进死亡管线与裁决器（H-M 验那一路）。
 // H-M：onDismissal 自身的死亡分支经死亡管线（结构化 personnel_changes 赐死等），未变。
 'use strict';
 const fs = require('fs');
@@ -64,13 +59,13 @@ function baseGM(chars, extra) {
   }, extra || {});
 }
 
-// 回执：经真写主进 GM._unappliedChanges 的那一条
+// 照字眼核出来的那一条（该没有）
 function receiptOf(ctx, field, name) {
   return (ctx.GM._unappliedChanges || []).find(u => u && u.field === field && u.item && u.item.name === name && u.source === 'narrative-check');
 }
 
-// ── A·非玩家：经过里赐死、账里没有 → 不死、不进死亡管线、不起级联，记回执 ──
-console.log('===== A·经过里赐死、账里没有：照没发生算，记回执 =====');
+// ── A·非玩家：经过里赐死、账里没有 → 不死、不进死亡管线、不起级联 ──
+console.log('===== A·经过里赐死、账里没有：照没发生算 =====');
 (function () {
   const ctx = makeCtx();
   ctx.GM = baseGM(
@@ -84,12 +79,11 @@ console.log('===== A·经过里赐死、账里没有：照没发生算，记回�
   assert(ctx._deathCalls.length === 0, 'A2 不进死亡管线');
   assert(ctx.GM.armies[0].commander === '胡廷晏', 'A3 不起死亡级联·秦军主帅照旧');
   assert(ctx._pdCalls.length === 0, 'A4 不触玩家之死裁决器');
-  const rc = receiptOf(ctx, 'character_deaths', '胡廷晏');
-  assert(rc && /^经过写了「赐死胡廷晏/.test(rc.reason) && /账里没有这条死讯，世上胡廷晏仍在$/.test(rc.reason), 'A5 ★回执经真写主进 GM._unappliedChanges：经过原句、账里没有、世上仍在（实为 ' + (rc && rc.reason) + '）');
+  assert(!receiptOf(ctx, 'character_deaths', '胡廷晏'), 'A5 照字眼认出来的不记进 GM._unappliedChanges');
 })();
 
-// ── B·玩家本人：经过里自缢、账里没有 → 不终局，记回执；AI 补写死讯后才经裁决器 ──
-console.log('===== B·经过里玩家本人身死、账里没有：不终局，记回执 =====');
+// ── B·玩家本人：经过里自缢、账里没有 → 不终局 ──
+console.log('===== B·经过里玩家本人身死、账里没有：不终局 =====');
 (function () {
   const ctx = makeCtx();
   ctx.GM = baseGM([{ name: '崇祯', isPlayer: true, alive: true, faction: '明朝廷', resources: {} }]);
@@ -97,11 +91,11 @@ console.log('===== B·经过里玩家本人身死、账里没有：不终局，�
   ctx.applyAITurnChanges({ shizhengji: '城破，崇祯自缢于煤山。' });
   assert(ctx._deathCalls.length === 0 && ctx._pdCalls.length === 0, 'B1 不进死亡管线、不触裁决器');
   assert(!ctx.GM._playerDead && ctx.GM.chars[0].alive !== false, 'B2 不终局（照没发生算）');
-  assert(receiptOf(ctx, 'character_deaths', '崇祯'), 'B3 记回执，下回合交还 AI（玩家角色算有源，不当幻觉只留纸条）');
+  assert(!receiptOf(ctx, 'character_deaths', '崇祯'), 'B3 不记回执');
 })();
 
-// ── C·玩家本人有嗣：经过里遇害、账里没有 → 不继统，记回执 ──
-console.log('===== C·经过里玩家本人遇害、账里没有：不继统，记回执 =====');
+// ── C·玩家本人有嗣：经过里遇害、账里没有 → 不继统 ──
+console.log('===== C·经过里玩家本人遇害、账里没有：不继统 =====');
 (function () {
   const ctx = makeCtx();
   ctx.GM = baseGM(
@@ -112,7 +106,7 @@ console.log('===== C·经过里玩家本人遇害、账里没有：不继统，�
   assert(ctx._pdCalls.length === 0 && !ctx.GM._successionEvent, 'C1 不触裁决器、不继统');
   const cz = ctx.GM.chars.find(c => c.name === '崇祯'); const heir = ctx.GM.chars.find(c => c.name === '朱慈烺');
   assert(cz.isPlayer === true && heir.isPlayer !== true, 'C2 玩家身份不动');
-  assert(receiptOf(ctx, 'character_deaths', '崇祯'), 'C3 记回执');
+  assert(!receiptOf(ctx, 'character_deaths', '崇祯'), 'C3 不记回执');
 })();
 
 // ── D·已死者不再投喂死亡管线(charNameSet 仅收 alive·已死早退) ──
@@ -151,8 +145,8 @@ console.log('===== F·干净路径不再记疑 =====');
   assert(!listedMissing && !receiptOf(ctx, 'character_deaths', '胡廷晏'), 'F2 胡廷晏不入 missing、不记回执');
 })();
 
-// ── G·非致死类：经过里下狱、账里没有 → 不下狱，记回执；留痕通道已接线 ──
-console.log('===== G·经过里下狱、账里没有：不下狱，记回执 =====');
+// ── G·非致死类：经过里下狱、账里没有 → 不下狱 ──
+console.log('===== G·经过里下狱、账里没有：不下狱 =====');
 (function () {
   const ctx = makeCtx();
   ctx.GM = baseGM([{ name: '钱谦益', officialTitle: '礼部尚书', position: '礼部尚书', alive: true, faction: '明朝廷', resources: {} }]);
@@ -160,8 +154,7 @@ console.log('===== G·经过里下狱、账里没有：不下狱，记回执 ===
   ctx.applyAITurnChanges({ shizhengji: '钱谦益下诏狱，待勘。' });
   const qian = ctx.GM.chars.find(c => c.name === '钱谦益');
   assert(qian._imprisoned !== true, 'G1 世上钱谦益没有下狱（原先校验器照字眼经 onDismissal 直写 _imprisoned）');
-  const rc = receiptOf(ctx, 'personnel_changes', '钱谦益');
-  assert(rc && /账里没有这一条，世上钱谦益没有下狱$/.test(rc.reason), 'G2 记回执：世上钱谦益没有下狱（实为 ' + (rc && rc.reason) + '）');
+  assert(!receiptOf(ctx, 'personnel_changes', '钱谦益'), 'G2 不记回执');
   assert(ctx._deathCalls.length === 0, 'G3 非致死类不走死亡管线');
   const log = ctx.GM._personnelValidatorLog || [];
   assert(log.length > 0 && Array.isArray(log[log.length - 1].skipped), 'G4 ★留痕通道已接线(_personnelValidatorLog.skipped 为数组)');
@@ -237,8 +230,8 @@ console.log('===== K·死亡管线缺位·拒绝裸写 =====');
   assert(r && r.ok === false && /pipeline unavailable/.test(r.reason || ''), 'K3 调用方收到明确失败契约');
 })();
 
-// ── L·死亡管线缺位(沙箱)·validator 也不写死亡，只记回执(原先这里回落 onDismissal) ──
-console.log('===== L·死亡管线缺位·validator 不写死亡，只记回执 =====');
+// ── L·死亡管线缺位(沙箱)·validator 也不写死亡 ──
+console.log('===== L·死亡管线缺位·validator 不写死亡 =====');
 (function () {
   const ctx = makeCtx();
   ctx.GM = baseGM([{ name: '胡廷晏', officialTitle: '巡抚', alive: true, faction: '明朝廷', resources: {} }]);
@@ -251,7 +244,7 @@ console.log('===== L·死亡管线缺位·validator 不写死亡，只记回执 
   assert(ctx._deathCalls.length === 0, 'L2 沙箱下无 applyOneDeath 调用且无死亡落账');
   const log = ctx.GM._personnelValidatorLog || [];
   const last = log[log.length - 1] || {};
-  assert(last.patched === 0 && last.asked === 1 && receiptOf(ctx, 'character_deaths', '胡廷晏'), 'L3 validator 不补录(patched 0)·记一条回执');
+  assert(last.patched === 0 && !receiptOf(ctx, 'character_deaths', '胡廷晏'), 'L3 不补录(patched 0)，也不记回执');
 })();
 
 // ── M·结构化赐死 + 叙事复述同一人·死亡管线只跑一次(validator handled 拦截·无双落账) ──

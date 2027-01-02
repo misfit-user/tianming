@@ -131,7 +131,7 @@ function _cyInterjectScope(kind){
 }
 
 /** 共享·玩家插言的 NPC 智能响应器（廷议/御前/任意议事循环通用·令中途插话像常朝一样有的放矢）
- *  选人：点名(话中提到的在场者) > 代词(你/卿→上一发言者) > 相关者(随机 1-2·诸卿则 3)。
+ *  选人：点名(话中提到的在场者)；没点名的，上一发言者接着应，另随机请一位。
  *  opts: { kind:'tinyi'|'yuqian', topic, attendees:[name], stances?:{name:{current}}, lastSpeaker?, round?, max?, noJishi? }
  */
 async function _cyInterjectRespond(playerText, opts){
@@ -146,20 +146,14 @@ async function _cyInterjectRespond(playerText, opts){
                        .sort(function(a,b){ return b.length - a.length; });
   var mentioned = [];
   _hits.forEach(function(n){ if(!mentioned.some(function(a){ return a.indexOf(n) >= 0; })) mentioned.push(n); });
-  // 2) 群体·诸卿/你们(须先于代词判定·免"你们"被 ^你 当成单指上一发言者)
-  var plural = /诸卿|众卿|诸公|列位|众爱卿|大家|尔等|你们/.test(txt);
-  // 3) 代词·你/卿/爱卿→上一发言者(排除"你们")
-  var pronounSelf = /(你|卿|爱卿|汝|尔)(说|言|意|以为|之见|奏|对|如何|意下|所奏|所议)/.test(txt) || /^(你|卿|爱卿)(?!们)/.test(txt);
   var responders;
   function _shuf(a){ for(var s = a.length - 1; s > 0; s--){ var j = Math.floor(Math.random()*(s+1)); var t = a[s]; a[s] = a[j]; a[j] = t; } return a; }
   if(mentioned.length){
     responders = mentioned.slice(0, opts.max || 3);
-  } else if(plural){
-    responders = _shuf(attendees.slice()).slice(0, Math.min(3, attendees.length));
-  } else if(pronounSelf && opts.lastSpeaker && attendees.indexOf(opts.lastSpeaker) >= 0){
-    responders = [opts.lastSpeaker];
   } else {
-    responders = _shuf(attendees.slice()).slice(0, Math.min(2, attendees.length));
+    // 没点名的：刚说过话的人接着应，另请一位（话是问一人还是问众人，由模型读原话）
+    var _last = attendees.indexOf(opts.lastSpeaker) >= 0 ? opts.lastSpeaker : '';
+    responders = (_last ? [_last] : []).concat(_shuf(attendees.filter(function(n){ return n !== _last; }))).slice(0, 2);
   }
   var yuqian = (opts.kind === 'yuqian');
   for(var i = 0; i < responders.length; i++){
@@ -760,9 +754,9 @@ function _cc2_collectAgendaSources(opts) {
       dept: e.category || e.assignee || '御前',
       presenter: '御前',
       detail: stat + _cc2_cleanAgendaText(e.content || e.text || '', 110) + (fb ? '；' + fb : ''),
-      agendaType: e._crossFaction || e._diplomaticMsg ? 'warning' : 'request',
+      agendaType: e.category === '外交' ? 'warning' : 'request',
       importance: e.status === 'obstructed' || e.status === 'partial' ? 8 : 6,
-      controversial: /严办|罢|诛|抄|征|税|党|弹劾|外交|攻|讨/.test(String(e.content || '')) ? 7 : 4,
+      controversial: e.status === 'obstructed' || e.status === 'partial' ? 7 : 4,
       ref: e.id || ''
     });
   });
@@ -778,7 +772,7 @@ function _cc2_collectAgendaSources(opts) {
       detail: '陛下已作“' + actionText + '”批复；奏由：' + _cc2_cleanAgendaText(m.content || m.text || '', 72) + (m.reply ? '；朱批：' + _cc2_cleanAgendaText(m.reply, 48) : ''),
       agendaType: actionText === 'rejected' ? 'confrontation' : 'request',
       importance: actionText === 'court_debate' || actionText === 'referred' ? 8 : 5,
-      controversial: /rejected|驳|弹劾|劾|罪|贪|党/.test(actionText + String(m.content || '') + String(m.reply || '')) ? 7 : 4,
+      controversial: actionText === 'rejected' ? 7 : 4,
       ref: 'approvedMemorial'
     });
   });
@@ -793,7 +787,7 @@ function _cc2_collectAgendaSources(opts) {
       detail: (d.desc || d.description || '') + (d.consequences ? '；后果：' + d.consequences : ''),
       agendaType: d.category === 'appointment' ? 'personnel' : 'routine',
       importance: 6,
-      controversial: /严办|诛|罢|抄|弹劾|战|税|党/.test(String(d.desc || d.description || '')) ? 7 : 3,
+      controversial: 3,
       ref: 'playerDecisions'
     });
   });
@@ -809,7 +803,7 @@ function _cc2_collectAgendaSources(opts) {
         detail: liveAction,
         agendaType: 'routine',
         importance: 5,
-        controversial: /召见|校阅|宴|祭|巡|严办|抄|诛|微服/.test(String(liveAction)) ? 5 : 2,
+        controversial: 2,
         ref: 'phase8PlayerAction'
       });
     }
@@ -830,7 +824,7 @@ function _cc2_collectAgendaSources(opts) {
       urgency: m.urgency || m.priority,
       agendaType: m.subtype || m.type || 'request',
       importance: m.priority === 'urgent' ? 8 : 6,
-      controversial: /弹劾|劾|争|党|罪|贪|叛/.test(String(m.title || m.content || '')) ? 8 : 4,
+      controversial: _cc2_isConfrontType(m.subtype || m.type) ? 8 : 4,
       ref: m.id || ''
     });
   });
@@ -868,25 +862,8 @@ function _cc2_collectAgendaSources(opts) {
       urgency: l.urgency,
       agendaType: l.type || l.letterType || 'request',
       importance: l.urgency === 'urgent' || l.urgency === 'extreme' ? 8 : 5,
-      controversial: /弹劾|密|急|军|叛|乱/.test(String(l.content || l.title || '')) ? 7 : 3,
+      controversial: l.urgency === 'urgent' || l.urgency === 'extreme' ? 7 : 3,
       ref: l.id || ''
-    });
-  });
-
-  _recentRows(g._npcInternalActionHistory, 8).forEach(function(a) {
-    if (!a) return;
-    var raw = [a.kind, a.from, a.to, a.intent, a.visibility].join(' ');
-    if (!/impeach|slander|expose|frame|clique|petition|弹劾|诽谤|揭发|构陷|结党|朋党|党/.test(raw)) return;
-    _cc2_pushAgendaSource(out, seen, {
-      source: '政斗弹劾',
-      title: (a.from || '某臣') + (a.to ? '涉' + a.to : '政争'),
-      dept: '都察院',
-      presenter: a.from || '科道',
-      detail: a.intent || a.visibility || a.kind || '朝中政争已露端倪。',
-      agendaType: 'confrontation',
-      importance: 7,
-      controversial: 9,
-      ref: a.actionId || ''
     });
   });
 
@@ -901,9 +878,9 @@ function _cc2_collectAgendaSources(opts) {
         dept: '都察院',
         presenter: party.leader || '言官',
         detail: '党派状态：' + (party.status || '活跃') + '；诉求：' + agenda + (party.rivalParty ? '；主要对手：' + party.rivalParty : ''),
-        agendaType: /弹劾|攻讦|倒/.test(agenda) ? 'confrontation' : 'routine',
+        agendaType: 'routine',
         importance: Math.max(4, Number(party.influence || 0) / 12),
-        controversial: /弹劾|阉党|东林|攻讦|清流|朋党/.test((party.name || '') + agenda) ? 8 : 5,
+        controversial: party.rivalParty ? 8 : 5,
         ref: party.name || ''
       });
     });
@@ -920,7 +897,7 @@ function _cc2_collectAgendaSources(opts) {
         detail: q.content || q.text || q.summary,
         agendaType: 'routine',
         importance: 4,
-        controversial: /弹劾|争|罪|贪|乱|军|饷/.test(String(q.content || '')) ? 6 : 2,
+        controversial: 2,
         ref: 'qiju'
       });
     });
@@ -935,8 +912,8 @@ function _cc2_collectAgendaSources(opts) {
         presenter: e.from || '有司',
         detail: e.text || e.content || e.summary || e.detail,
         agendaType: 'routine',
-        importance: /战争|军|叛|乱|灾|死|任免|财政/.test(String(e.type || e.text || '')) ? 7 : 4,
-        controversial: /弹劾|贪|党|罢|罪/.test(String(e.text || '')) ? 7 : 3,
+        importance: 4,
+        controversial: 3,
         ref: 'evtLog'
       });
     });
@@ -989,9 +966,9 @@ function _cc2_collectAgendaSources(opts) {
           dept: def[2],
           presenter: fac.leader || fac.ruler || fac.name,
           detail: detail || (fac.name + '近期有' + def[1] + '动向。'),
-          agendaType: /Intrigue|Rebellion|Military|impeach|slander|叛|乱|攻/.test(def[0] + detail) ? 'warning' : 'routine',
+          agendaType: /Intrigue|Rebellion|Military/.test(def[0]) ? 'warning' : 'routine',
           importance: /Military|Diplomacy|Rebellion|Intrigue/.test(def[0]) ? 7 : 5,
-          controversial: /Intrigue|impeach|slander|叛|乱|攻|盟|外交/.test(def[0] + detail) ? 7 : 4,
+          controversial: /Intrigue/.test(def[0]) ? 7 : 4,
           ref: fac.name + ':' + def[0]
         });
       });
@@ -1005,7 +982,7 @@ function _cc2_collectAgendaSources(opts) {
   externalForces.slice(0, 8).forEach(function(x) {
     if (!x || !x.name) return;
     var rel = typeof x.relation === 'number' ? x.relation : null;
-    if (rel != null && rel > 20 && !/敌|中立|叛|侵|窥|不稳/.test(String(x.attitude || x.description || ''))) return;
+    if (rel != null && rel > 20) return;
     _cc2_pushAgendaSource(out, seen, {
       source: '外部势力态势',
       title: x.name + '动向',
@@ -1029,7 +1006,7 @@ function _cc2_collectAgendaSources(opts) {
         detail: t.detail || t.content || t.reason || '部议任务尚待推进。',
         agendaType: 'request',
         importance: t.dueIn != null && t.dueIn <= 1 ? 7 : 5,
-        controversial: /阻|争|弹劾|钱|粮|军/.test(String(t.detail || t.task || '')) ? 6 : 3,
+        controversial: 3,
         ref: 'deptTasks'
       });
     });
@@ -1037,7 +1014,6 @@ function _cc2_collectAgendaSources(opts) {
 
   if (Array.isArray(g.officeChanges)) {
     _recentRows(g.officeChanges, 5).forEach(function(o) {
-      var oText = [o && o.title, o && o.name, o && o.charName, o && o.from, o && o.to, o && o.reason, o && o.action].filter(Boolean).join(' ');
       _cc2_pushAgendaSource(out, seen, {
         source: '官制人事',
         title: o.title || o.name || o.charName || '人事变动',
@@ -1046,7 +1022,7 @@ function _cc2_collectAgendaSources(opts) {
         detail: _rowDetail(o) || [o.from, o.to, o.reason].filter(Boolean).join(' → '),
         agendaType: 'personnel',
         importance: 5,
-        controversial: /罢|黜|弹劾|争|党|贬/.test(oText) ? 7 : 4,
+        controversial: 4,
         ref: 'officeChanges'
       });
     });
@@ -1135,6 +1111,11 @@ function _cc2_pickAgendaSourcesForCourt(pool, max) {
   return picked;
 }
 
+/** 弹劾、构陷这类当面相攻的事：只认记账时写明的种类代号 */
+function _cc2_isConfrontType(kind) {
+  return ['confrontation', 'impeach', 'impeachment', 'slander', 'expose', 'expose_secret', 'frame', 'frame_up', 'clique', '弹劾'].indexOf(String(kind || '')) >= 0;
+}
+
 function _cc2_agendaSourceToItem(src, idx) {
   src = src || {};
   var source = src.source || '朝政';
@@ -1152,7 +1133,7 @@ function _cc2_agendaSourceToItem(src, idx) {
     announceLine: dept + '据' + source + '奏称：“' + title + '”须请旨裁断。',
     content: (src.presenter ? src.presenter + '所陈' : dept + '奏称') + '：据' + source + '，“' + title + '”一事已见端倪。' + raw + '。乞敕有司核明情由，酌定处分。',
     detail: source + '线索：' + src.title + '；要点：' + raw + '。',
-    controversial: src.controversial || (/confrontation|弹劾|党争|贪/.test(type + raw) ? 7 : 4),
+    controversial: src.controversial || (type === 'confrontation' ? 7 : 4),
     importance: src.importance || (urgent ? 8 : 5),
     relatedDepts: dept ? [dept] : [],
     relatedPeople: src.presenter ? [src.presenter] : [],
@@ -1211,7 +1192,8 @@ function _cc2_buildAgendaPrompt() {
   p += '  "controversial":0-10(争议度——涉党争/既得利益冲突时高),\n';
   p += '  "importance":0-10(重要度——涉边防/财政危机时高),\n';
   p += '  "relatedDepts":["兵部","户部"](除奏报部门外，议题涉及的其他部门),\n';
-  p += '  "relatedPeople":["X","Y"](议题直接涉及的人名，如弹劾target/举荐人等)\n';
+  p += '  "relatedPeople":["X","Y"](议题直接涉及的人名，如弹劾target/举荐人等),\n';
+  p += '  "tags":[](议题性质，从这几个里挑，可多选可空：foreign-policy涉外战和/penal-harsh刑杀重典/reward-distribution封赏/etiquette-violation违礼僭越/ritual礼制祭祀/historicalPrecedent援引先例/execution-detail执行细节/personnel人事)\n';
   p += '}\n';
   p += '要求：\n';
   p += '· 至少 1 条 urgent 紧急事务\n';

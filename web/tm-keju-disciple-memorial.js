@@ -48,13 +48,6 @@
     if (ch.alive === false) return 'mentor_passing';  // 已逝·一次性 trigger
     var title = ch.officialTitle || ch.title || '';
     if (title.indexOf('致仕') >= 0) return 'retire';
-    // 被弹劾·读 incident 等 state
-    if (ch.incident) {
-      try {
-        var incStr = JSON.stringify(ch.incident);
-        if (/impeach|劾|罪/.test(incStr)) return 'impeach';
-      } catch (_) {}
-    }
     // 将卒·age > 70 OR health < 20
     var health = (ch.resources && typeof ch.resources.health === 'number') ? ch.resources.health
                : (typeof ch.health === 'number') ? ch.health : 100;
@@ -108,7 +101,6 @@
         spawnedTurn: (GM.turn || 0),
         spawnedYear: year,
         detail: (state === 'mentor_passing' || state === 'passing') ? '请祭恩师'
-              : state === 'impeach' ? '请陛下明察'
               : state === 'retire' ? '请恩师起复' : '门生联名'
       };
       GM._kjDiscipleMemorials.push(memorial);
@@ -156,7 +148,6 @@
       if (!m || !m.mentor || !m.cosigners) return;
       var stateLbl = (m.triggerType === 'mentor_passing') ? '已逝'
                    : (m.triggerType === 'passing') ? '将逝'
-                   : (m.triggerType === 'impeach') ? '被劾'
                    : (m.triggerType === 'retire') ? '致仕' : '';
       inject += '  · 门生 ' + (m.leaderDisciple || '?') + ' 等 ' + m.cosigners.length +
                 ' 人·为 ' + m.mentor + (stateLbl ? '(' + stateLbl + ')' : '') + '·' +
@@ -166,7 +157,6 @@
     inject += '   - type 标 "政务"·subtype 标 "门生上书"·relatedTo 标 mentor 名\n';
     inject += '   - content 援"师恩深"·按 triggerType 调语气·\n';
     inject += '     · mentor_passing / passing·哀痛·"请祭恩师"\n';
-    inject += '     · impeach·诚惶·"请陛下明察·恩师无罪"\n';
     inject += '     · retire·恳切·"请恩师起复·朝廷不可无此老臣"\n';
     inject += '   - 结尾"伏请陛下"\n';
     return promptBuf + inject;

@@ -215,10 +215,11 @@
       var r = FE.applyPlayerTaxReform(spec);
       return r && r.ok ? '' : str(r && r.reason) || '税制没落下';
     } },
-    // 分地方、有期限的征免：写一句税令，由税务那段认地方、税名、成数、期限
+    // 分地方、有期限的征免：地方、税目、成数、期限逐项写明，税务那段照着登记
     { re: /^fiscalConfig\.taxPolicies$/, ops: ['push'], go: function(e, h, kit, post, how) {
-      var said = str(isBox(e.value) ? e.value.text : e.value), r = said && TM.TaxPolicy ? TM.TaxPolicy.apply(kit.world(), said, {}, { sourceId: how.id + ':' + e.n }) : null;
-      return r && r.ok ? '' : '写一句税令：地方、税名、几成、多久（「蠲免某地田赋一年」「某地田赋减三成」）' + (r && r.reason ? '。' + r.reason : '');
+      if (!isBox(e.value)) return '写成 {region 哪里, tax 哪项税, times 照原额收几倍, days 多少天}：times 0 是全免，0.7 是减三成；改税率写 rate，复征写 restore:true；天下写「天下」，除外的写 except；长期不写 days';
+      var r = TM.TaxPolicy ? TM.TaxPolicy.apply(kit.world(), e.value, { sourceId: how.id + ':' + e.n }) : null;
+      return r && r.ok ? '' : str(r && r.reason) || '征免没登记上';
     } },
     // 设官、裁官：走改制那段，在任的一并离任
     { re: /^officeTree(?:\..+)?$/, ops: ['push', 'remove'], go: function(e, h, kit) {

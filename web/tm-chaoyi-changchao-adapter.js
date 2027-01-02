@@ -389,43 +389,6 @@ async function _cc3_buildAgendaFromGM() {
   }
 }
 
-/**
- * 常朝大改 Slice 2·议题 tag 推导
- * 8 个核心 tag·让 Slice 3 (8D 接入 stance) 和 Slice 5 (persona modulation) 有据可循
- *
- * 来源 3 种·
- *   1. scenario.events 预定义 tag (剧本剧情事件)
- *   2. NPC 推演 LLM 输出含 tags 字段
- *   3. fallback·关键词推导 (本函数)
- *
- * tag list·
- *   foreign-policy        涉外·战和·封贡
- *   penal-harsh           刑罚·诛戮·谳狱
- *   reward-distribution   赏赐·分肥·封赏
- *   etiquette-violation   违礼·僭越·失仪
- *   ritual                祭祀·宗庙·礼制
- *   historicalPrecedent   有先例可援·复古议
- *   execution-detail      执行细节·具体方案
- *   personnel             人事·任免·迁转
- */
-function _cc3_inferTagsFromText(item) {
-  if (!item) return [];
-  const text = (item.title || '') + ' ' + (item.detail || item.content || '');
-  if (!text.trim()) return [];
-  const tags = [];
-
-  if (/和议|封贡|战守|出师|金人|党项|羁縻|攻守|抚剿|藩夷|互市|抗虏|降虏|和戎|犁庭/.test(text)) tags.push('foreign-policy');
-  if (/诛|斩|戮|大辟|谳狱|罪当死|抄家|凌迟|籍没|论死|弃市|赐死|连坐/.test(text)) tags.push('penal-harsh');
-  if (/封赏|分赐|食邑|赐田|加禄|加恩|赏赐|进爵|加封|荫袭/.test(text)) tags.push('reward-distribution');
-  if (/失仪|僭越|不臣|大不敬|违制|凌君|跋扈|无人臣礼/.test(text)) tags.push('etiquette-violation');
-  if (/祭|郊|庙|社稷|宗庙|礼制|大祀|配享|侑食|追尊/.test(text)) tags.push('ritual');
-  if (/(汉|唐|宋|明|周|秦|晋|魏|齐|隋)\S{0,8}故事|先朝|祖宗|前事|本朝旧例|国初\S{0,3}事|援.{0,4}故|引为.{0,2}鉴/.test(text)) tags.push('historicalPrecedent');
-  if (/方略|具体|施行|条陈|分项|分议|核议|详议|勘报|筹画|举措/.test(text)) tags.push('execution-detail');
-  if (/任|免|迁|擢|黜|罢|起复|拜.{0,2}相|入阁|出.{0,2}抚|开缺|休致/.test(text)) tags.push('personnel');
-
-  return tags;
-}
-
 /** 给 AI 生成的议程补 selfReact / debate / debate2 字段（让流程不冷场） */
 function _cc3_enhanceAgendaItem(item) {
   if (!item || typeof item !== "object") return item;
@@ -434,10 +397,8 @@ function _cc3_enhanceAgendaItem(item) {
   // 默认 controversial / importance
   if (typeof item.controversial !== "number") item.controversial = 3;
   if (typeof item.importance !== "number") item.importance = 5;
-  // Slice 2·议题 tag·若 scenario/LLM 未提供·走 fallback 关键词推导
-  if (!Array.isArray(item.tags) || !item.tags.length) {
-    item.tags = _cc3_inferTagsFromText(item);
-  }
+  // 议题 tag 只认剧本、模型写明的（foreign-policy、penal-harsh、ritual、personnel 等），没写就没有，不从题目正文里猜
+  if (!Array.isArray(item.tags)) item.tags = [];
 
   // 候选 NPC 池：在京、非主奏者、非缺席
   const presenter = item.presenter;
@@ -488,8 +449,8 @@ function _cc3_enhanceAgendaItem(item) {
 
 function _cc3_pickStanceByFaction(name, item, idx) {
   if (item && item.target === name) return "oppose";
-  // 走与玩家提问一致的属性驱动立场推导（intent 当 'neutral'）
-  return _cc3_computeStanceFromChar(name, item || {}, 'neutral');
+  // 走与玩家提问一致的属性驱动立场推导
+  return _cc3_computeStanceFromChar(name, item || {});
 }
 
 function _cc3_genShortReact(name, item) {

@@ -132,15 +132,6 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] HujiDeepFill(early) 失败:') : console.error('[endTurn] HujiDeepFill(early) 失败:', e); throw e; }
   // 标记已早跑，后文跳过
   try {
-    if (typeof TM !== 'undefined' && TM.HujiGovernanceLoop && typeof TM.HujiGovernanceLoop.tick === 'function') {
-      TM.HujiGovernanceLoop.tick(GM, {
-        source: 'endturn-huji-governance',
-        turn: GM.turn,
-        monthRatio: monthRatio
-      });
-    }
-  } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] HujiGovernanceLoop failed:') : console.error('[endTurn] HujiGovernanceLoop failed:', e); throw e; }
-  try {
     if (typeof TM !== 'undefined' && TM.HujiRuntimeBridge && typeof TM.HujiRuntimeBridge.maintain === 'function') {
       TM.HujiRuntimeBridge.maintain(GM, {
         source: 'endturn-huji-runtime-bridge',
@@ -247,7 +238,7 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
     }
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] EnvCapacityEngine.tick 失败:') : console.error('[endTurn] EnvCapacityEngine.tick 失败:', e); throw e; }
 
-  // 6.09 诏令/奏疏/抗疏（二阶段流程、待朱批清理）
+  // 6.09 动态机构的年度经费和风气，过期的待朱批奏疏
   try {
     if (typeof EdictParser !== 'undefined') {
       EdictParser.tick({ turn: GM.turn, monthRatio: monthRatio, _monthRatio: monthRatio });
@@ -263,7 +254,7 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
   // 清 early 标记，下回合重新走
   GM._hujiEarlyTicked = false;
 
-  // 6.11 诏令补完（11 类反向触发 + 自动路由）
+  // 6.11 各部按情势自己上的奏疏（11 类）
   try {
     if (typeof EdictComplete !== 'undefined') {
       EdictComplete.tick({ turn: GM.turn, monthRatio: monthRatio, _monthRatio: monthRatio });
@@ -338,10 +329,7 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
     if (window.TM && TM.Dianzhang && TM.Dianzhang.tick) TM.Dianzhang.tick(GM);
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] Dianzhang.tick 失败:') : console.error('[endTurn] Dianzhang.tick 失败:', e); throw e; }
 
-  // 6.16 C/D/B/A/E 阶段补丁 tick
-  try {
-    if (typeof PhaseC !== 'undefined') PhaseC.tick({ turn: GM.turn, monthRatio: monthRatio, _monthRatio: monthRatio });
-  } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] PhaseC.tick 失败:') : console.error('[endTurn] PhaseC.tick 失败:', e); throw e; }
+  // 6.16 D/B/A/E 阶段补丁 tick
   try {
     if (typeof PhaseD !== 'undefined') PhaseD.tick({ turn: GM.turn, monthRatio: monthRatio, _monthRatio: monthRatio });
   } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'endTurn] PhaseD.tick 失败:') : console.error('[endTurn] PhaseD.tick 失败:', e); throw e; }
@@ -556,26 +544,8 @@ async function _endTurn_updateSystems(timeRatio, zhengwen, opts) {
     throw e;
   }
 
-  // 6.885 检查科举筹办完成
-  if(GM.keju && GM.keju.preparingExam && zhengwen) {
-    // 检查AI是否在正文中提到科举筹办完成、科举开考等关键词
-    var kejuCompleteKeywords = ['科举.*?开考', '科举.*?举办', '科举.*?完成', '科举.*?如期', '贡院.*?开启', '考生.*?入场', '放榜'];
-    var isKejuComplete = kejuCompleteKeywords.some(function(keyword) {
-      return new RegExp(keyword).test(zhengwen);
-    });
-
-    if(isKejuComplete) {
-      _dbg('[科举] AI推演显示科举筹办完成，准备开考');
-      GM.keju.preparingExam = false;
-      // 在下一回合自动触发科举考试
-      setTimeout(function() {
-        if(P.keju && P.keju.enabled && !P.keju.currentExam) {
-          _dbg('[科举] 自动触发科举考试');
-          startKejuExam();
-        }
-      }, 2000);
-    }
-  }
+  // 旧档里的「筹办中」早没有谁来收，清掉，免得科举的按钮一直灰着
+  if (GM.keju && GM.keju.preparingExam) GM.keju.preparingExam = false;
   _markSystemStage('historyAndTriggers', '历史与触发检查', _historyChecksTimingStart);
 
   // 6.89 更新职位系统（品位晋升）

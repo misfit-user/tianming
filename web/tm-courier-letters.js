@@ -518,10 +518,7 @@
     letter._deliveredToRole = str(rcv.officialTitle || rcv.title || rcv.role);
     letter._deliveredToLocation = str(rcv.location);
 
-    if (typeof global._ltApplyFormalPolicyOnDelivery === 'function') {
-      try { global._ltApplyFormalPolicyOnDelivery(letter); }
-      catch (polErr) { if (TM.errors && TM.errors.captureSilent) TM.errors.captureSilent(polErr, 'courier:formal-policy'); }
-    }
+    if (typeof global._ltMarkFormalDelivered === 'function') global._ltMarkFormalDelivered(letter);
 
     if (letter._replyingTo) {
       syncParentOnReplyArrival(G, letter, nowDay);

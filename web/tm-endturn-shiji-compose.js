@@ -1255,111 +1255,6 @@
     return html;
   }
 
-  /** 一致性补录·邸报附录（validator 计数 + AI 二审 patch·空则隐藏·domains 图标 emoji→单字印） */
-  function _sjcConsistency() {
-    var html = '';
-    try {
-      var curT = (GM.turn - 1);  // shiji 是上一回合的纪要
-      var recLog = (GM._reconcileLog || []).filter(function(x) { return x && (x.turn === curT || x.turn === GM.turn); });
-      var patchLog = (GM._reconcilePatchLog || []).filter(function(x) { return x && (x.turn === curT || x.turn === GM.turn); });
-      var hasWarn = recLog.some(function(x) { return (x.total || 0) > 0; });
-      var hasPatch = patchLog.length > 0;
-      if (!hasWarn && !hasPatch) return '';
-      var r = recLog[recLog.length - 1] || {};
-      var p = patchLog[patchLog.length - 1] || {};
-      var domLabels = { fiscalW: '财政', personW: '人事', militaryW: '军事', sentW: '民意', popW: '人口', officeW: '官职', warW: '战事', revoltW: '民变', disasterW: '天灾', diplomacyW: '外交', kejuW: '科举', partyW: '党派', edictEffectW: '法令', courtCeremonyW: '朝仪', constructionW: '工程', omenW: '异象', marriageBirthW: '家事', conspiracyW: '谋反', currencyW: '币政', religionW: '宗教' };
-      var warnPills = [];
-      Object.keys(domLabels).forEach(function(k) {
-        var n = r[k] || 0;
-        if (n > 0) warnPills.push('<span class="sjc-cnst-pill">' + domLabels[k] + ' <b>' + n + '</b></span>');
-      });
-      var totalW = r.total || 0;
-      var patchedCount = 0;
-      var patchRows = '';
-      if (p && p.patch) {
-        var pp = p.patch;
-        var domains = [
-          { key: 'personnel_changes', label: '人事变动', g: '人' },
-          { key: 'office_assignments', label: '官职任免', g: '官' },
-          { key: 'fiscal_adjustments', label: '财政变化', g: '财' },
-          { key: 'military_changes', label: '军事变化', g: '军' },
-          { key: 'sentiment_changes', label: '民意补录', g: '意' },
-          { key: 'population_changes', label: '户口补录', g: '户' },
-          { key: 'war_events', label: '战事补录', g: '战' },
-          { key: 'revolt_events', label: '民变补录', g: '变' },
-          { key: 'disaster_events', label: '天灾补录', g: '灾' },
-          { key: 'diplomacy_events', label: '外交补录', g: '交' },
-          { key: 'keju_events', label: '科举补录', g: '科' },
-          { key: 'party_events', label: '党派补录', g: '党' },
-          { key: 'edict_events', label: '法令补录', g: '法' },
-          { key: 'court_ceremony_events', label: '朝仪补录', g: '仪' },
-          { key: 'construction_events', label: '工程补录', g: '工' },
-          { key: 'omen_events', label: '异象补录', g: '异' },
-          { key: 'marriage_birth_events', label: '家事补录', g: '家' },
-          { key: 'conspiracy_events', label: '谋反补录', g: '谋' },
-          { key: 'currency_events', label: '币政补录', g: '币' },
-          { key: 'religion_events', label: '宗教补录', g: '教' }
-        ];
-        domains.forEach(function(d) {
-          var arr = pp[d.key];
-          if (!Array.isArray(arr) || arr.length === 0) return;
-          patchedCount += arr.length;
-          patchRows += '<div class="sjc-cnst-dom">';
-          patchRows += '<div class="sjc-cnst-dom-hd">' + _sjcGlyph(d.g) + ' ' + d.label + ' · ' + arr.length + ' 条</div>';
-          arr.slice(0, 5).forEach(function(item) {
-            var line = '';
-            if (d.key === 'personnel_changes') line = (item.name || '?') + '·' + (item.change || '?') + (item.reason ? '（' + item.reason + '）' : '');
-            else if (d.key === 'office_assignments') line = (item.name || '?') + '·' + (item.action || '?') + ' ' + (item.post || '') + (item.reason ? '（' + item.reason + '）' : '');
-            else if (d.key === 'fiscal_adjustments') line = (item.target || '?') + '·' + (item.kind || '?') + ' ' + (item.amount || 0) + ' ' + (item.resource || '') + '·' + (item.name || '') + (item.reason ? '（' + item.reason + '）' : '');
-            else if (d.key === 'military_changes') line = (item.armyName || '?') + '·' + (item.delta > 0 ? '+' : '') + (item.delta || 0) + (item.reason ? '·' + item.reason : '');
-            else if (d.key === 'sentiment_changes') line = (item.target || '?') + '·' + (item.delta > 0 ? '+' : '') + (item.delta || 0) + (item.reason ? '·' + item.reason : '');
-            else if (d.key === 'population_changes') line = (item.region || '?') + '·' + (item.kind || '?') + ' ' + (item.amount || 0) + (item.reason ? '·' + item.reason : '');
-            else if (d.key === 'war_events') line = (item.action || '?') + '·' + (item.enemy || '') + (item.region ? '@' + item.region : '') + (item.outcome ? '·' + item.outcome : '');
-            else if (d.key === 'revolt_events') line = (item.action || '?') + '·' + (item.region || '') + (item.leader ? '·' + item.leader : '') + (item.scale ? '·' + item.scale + '人' : '');
-            else if (d.key === 'disaster_events') line = (item.region || '?') + '·' + (item.category || '?') + '·' + (item.severity || '') + (item.reason ? '·' + item.reason : '');
-            else if (d.key === 'diplomacy_events') line = (item.action || '?') + '·' + (item.faction || '') + (item.attitude ? '→' + item.attitude : '') + (item.reason ? '·' + item.reason : '');
-            else if (d.key === 'keju_events') line = (item.stage || '?') + (item.year ? '·' + item.year : '') + ((item.topThree || []).length ? '·三甲: ' + item.topThree.join('/') : '') + (item.reason ? '·' + item.reason : '');
-            else if (d.key === 'party_events') line = (item.action || '?') + '·' + (item.partyName || '') + (item.leader ? '·' + item.leader : '') + (item.reason ? '·' + item.reason : '');
-            else if (d.key === 'edict_events') line = (item.action || '?') + '·' + (item.edictName || '') + (item.category ? '·' + item.category : '') + (item.reason ? '·' + item.reason : '');
-            else if (d.key === 'court_ceremony_events') line = (item.action || '?') + '·' + (item.target || '') + (item.newTitle ? '→' + item.newTitle : '') + (item.newCapital ? '→' + item.newCapital : '') + (item.reason ? '·' + item.reason : '');
-            else if (d.key === 'construction_events') line = (item.action || '?') + '·' + (item.kind || '') + '·' + (item.name || '') + (item.region ? '@' + item.region : '') + (item.cost ? '·' + item.cost + '两' : '') + (item.reason ? '·' + item.reason : '');
-            else if (d.key === 'omen_events') line = (item.category || '?') + '·' + (item.tone || '') + (item.description ? '·' + item.description : '') + (item.region ? '@' + item.region : '');
-            else if (d.key === 'marriage_birth_events') line = (item.action || '?') + '·' + (item.target || '') + (item.partner ? '·' + item.partner : '') + (item.heirName ? '·' + item.heirName : '') + (item.reason ? '·' + item.reason : '');
-            else if (d.key === 'conspiracy_events') line = (item.action || '?') + '·' + (item.instigator || '') + (item.target ? '→' + item.target : '') + '·' + (item.outcome || '') + ((item.conspirators || []).length ? '·同谋:' + item.conspirators.slice(0, 3).join('/') : '') + (item.reason ? '·' + item.reason : '');
-            else if (d.key === 'currency_events') line = (item.action || '?') + '·' + (item.severity || '') + (item.priceIndexDelta ? '·物价' + (item.priceIndexDelta > 0 ? '+' : '') + item.priceIndexDelta : '') + (item.region ? '@' + item.region : '') + (item.reason ? '·' + item.reason : '');
-            else if (d.key === 'religion_events') line = (item.action || '?') + '·' + (item.religion || '') + (item.followers ? '·' + item.followers + '众' : '') + (item.region ? '@' + item.region : '') + (item.reason ? '·' + item.reason : '');
-            patchRows += '<div class="sjc-cnst-row">· ' + escHtml(line) + '</div>';
-          });
-          if (arr.length > 5) patchRows += '<div class="sjc-cnst-more">…另 ' + (arr.length - 5) + ' 条·见 GM._reconcilePatchLog</div>';
-          patchRows += '</div>';
-        });
-      }
-      var modeBadge = p.mode === 'tool_use'
-        ? '<span class="sjc-cnst-mode strict">tool_use 严格</span>'
-        : (p.mode === 'fallback' ? '<span class="sjc-cnst-mode fb">fallback 兜底</span>' : '');
-
-      html = '<div class="sjc-cnst"><details class="sjc-cnst-fold"><summary>'
-        + '<span class="sjc-cnst-t">' + _sjcGlyph('校') + ' 一致性校验·邸报附录</span>'
-        + '<span class="sjc-cnst-meta">'
-        + (totalW > 0 ? '检测 ' + totalW + ' 处不一致' : '')
-        + (patchedCount > 0 ? '·补录 ' + patchedCount + ' 条' : '')
-        + (modeBadge ? '·' + modeBadge : '')
-        + '</span></summary><div class="sjc-cnst-body">';
-      if (warnPills.length > 0) {
-        html += '<div class="sjc-cnst-warns"><div class="sjc-cnst-cap">本回合 9 域 validator 警告分布：</div>' + warnPills.join('') + '</div>';
-      }
-      if (patchRows) {
-        html += '<div class="sjc-cnst-patches"><div class="sjc-cnst-cap">AI 二审补录明细：</div>' + patchRows + '</div>';
-      } else if (totalW > 0) {
-        html += '<div class="sjc-cnst-none">（本回合警告未达阈值 3·或 AI 自审认定无需补录）</div>';
-      }
-      html += '<div class="sjc-cnst-foot">本附录由 9 域校验器（财政/人事/军事/民意/人口/官职/战事/民变/天灾）扫描叙事·与结构化数据比对·'
-        + '差异 ≥3 处时由 AI 走 tool_use 二审补录·全程留痕于 console·完整审计链见 <code>GM._reconcilePatchLog</code>。</div>';
-      html += '</div></details></div>';
-    } catch (_cnstE) { (global.TM && TM.errors && TM.errors.captureSilent) ? TM.errors.captureSilent(_cnstE, 'shiji·consistency') : null; html = html || ''; }
-    return html;
-  }
-
   // ───────────────────────── §6 人事板块 + 总览卷 ─────────────────────────
   /** 人事变动（AI personnel_changes 渲染·类型推断词表承旧版·乱码残字已勘正：薨/宾天/致仕/罢黜/裁撤） */
   function _sjcPersonnel(personnelChanges) {
@@ -1585,7 +1480,7 @@
     var auditHtml = (global.TM && TM.EdictOutcomes ? TM.EdictOutcomes.feedbackHtml(edictReports,edictTurn) : '') + '<div data-edict-audit-turn="'+edictTurn+'"><!--edict-audit:'+edictTurn+':start-->' + _sjcEfficacy(o.edictAudit,edictTurn) + '<!--edict-audit:'+edictTurn+':end--></div>' + _sjcTinyiReview();
     var personnelHtml = _sjcPersonnel(o.personnelChanges);
     var miscHtml = _sjcHouren(o.hourenXishuo) + _sjcStatus(o.playerStatus, o.playerInner)
-      + _sjcTyrant(o.tyrantResult) + _sjcFactionEvt() + _sjcConsistency();
+      + _sjcTyrant(o.tyrantResult) + _sjcFactionEvt();
 
     // ── 卷目 meta（徽章计数/警示/提要） ──
     var battles = GM._turnBattleResults || [];

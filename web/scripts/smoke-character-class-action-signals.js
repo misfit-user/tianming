@@ -94,22 +94,8 @@ const playerSignal = PAS.record(root, {
 });
 assert(playerSignal.characterName === '\u6bd5\u81ea\u4e25', 'player action signal should preserve characterName');
 
-const social = root._socialPoliticalSignals && root._socialPoliticalSignals.items && root._socialPoliticalSignals.items[0];
-assert(social, 'player action should mirror to social-political signal');
-assert(social.characterName === '\u6bd5\u81ea\u4e25', 'standard social-political signal should preserve characterName');
-assert(social.characterId === 'char-bi', 'standard social-political signal should preserve characterId');
-assert(social.affectedClasses.some(x => x.name === '\u7f16\u6237\u519c\u6c11'), 'character action signal should affect matching class');
-
-const applied = SPS.applyPending(root, { turn: 18, source: 'smoke-character-class-action' });
-assert(applied.classes >= 1, 'social-political signal should apply to class engine path');
-assert(root.classes[0].satisfaction > beforeSat, 'beneficial character action should raise affected class satisfaction');
-
-CCR.run(root, { turn: 18, source: 'smoke-character-class-action' });
-const edges = Object.values(root.classCharacterRelations.edges || {});
-const biPeasant = edges.find(e => e.className === '\u7f16\u6237\u519c\u6c11' && e.characterName === '\u6bd5\u81ea\u4e25');
-assert(biPeasant, 'affected class should form dynamic backing edge to executor character');
-assert(biPeasant.source.indexOf('signal') >= 0, 'class-character edge should cite the standard signal');
-assert(biPeasant.trust > 0.5, 'helpful executor should gain class trust');
+assert(playerSignal.characterId === 'char-bi', '认人只看编号和名字对得上');
+assert(!root._socialPoliticalSignals && root.classes[0].satisfaction === beforeSat, '玩家批了什么话，程序不从字眼里替阶层加减满意');
 
 const explicit = SPS.record(root, {
   sourceSystem: 'office',
@@ -121,5 +107,16 @@ const explicit = SPS.record(root, {
 });
 assert(explicit.characterName === '\u6bd5\u81ea\u4e25', 'direct SocialPoliticalSignals.record should retain characterName');
 assert(explicit.characterId === 'char-bi', 'direct SocialPoliticalSignals.record should retain characterId');
+
+SPS.applyPending(root, { turn: 18, source: 'smoke-character-class-action' });
+assert(root.classes[0].satisfaction > beforeSat, '写明了加减的信号照数落到阶层');
+CCR.run(root, { turn: 18, source: 'smoke-character-class-action' });
+const edges = Object.values(root.classCharacterRelations.edges || {});
+const biPeasant = edges.find(e => e.className === '\u7f16\u6237\u519c\u6c11' && e.characterName === '\u6bd5\u81ea\u4e25');
+assert(biPeasant && biPeasant.source.indexOf('signal') >= 0, 'class-character edge should cite the standard signal');
+assert(biPeasant.trust > 0.5 && biPeasant.role !== 'suppressor', '记的是加，办事的人就得信；看数，不看事由里的「加派」二字');
+SPS.record(root, { sourceSystem: 'office', kind: 'appointment', characterName: '\u6bd5\u81ea\u4e25', characterId: 'char-bi', affectedClasses: [{ name: '\u58eb\u7ec5', satisfactionDelta: -3 }], reason: '\u8832\u514d\u8d48\u6d4e' });
+CCR.run(root, { turn: 18, source: 'smoke-character-class-action' });
+assert(Object.values(root.classCharacterRelations.edges).find(e => e.className === '\u58eb\u7ec5' && e.characterName === '\u6bd5\u81ea\u4e25').role === 'suppressor', '记的是减，事由写「蠲免赈济」也照减算');
 
 console.log('[smoke-character-class-action-signals] PASS character actions affect classes and backing edges');

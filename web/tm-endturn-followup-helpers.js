@@ -3,7 +3,7 @@
  *  tm-endturn-followup-helpers.js — endturn 后续子调用·顶层纯 helper 族
  *  （2026-07-06 立项拆分·第十九拆·alias 范式·自 tm-endturn-followup.js 切出）
  *  内容：27 个顶层纯 helper（ensureGroups、_tm 系列、_applyMwList、
- *        _memWriteFallbackFromNarrative、copyResultsFromTurnState 等）+ 6 个 ns 公开导出。
+ *        copyResultsFromTurnState 等）+ 6 个 ns 公开导出。
  *  【装载期契约】本片须在 tm-endturn-followup.js【之前】装载(index.html 紧邻其前)：
  *    装载期填充 bucket global.TM.__etFollowupParts·origin 顶部 alias 块逐名回绑闭包本地名。
  *    错序/漏载 → origin 侧 helper 别名=undefined（vm 沙箱只载 origin 时同理·smoke 须先载本片）。
@@ -132,43 +132,6 @@
     // ★2026-07-16 刀③·不落账候选留痕(既有日志通道·不造 UI)：原句摘录供 playtest 排查幻影/死者记忆
     if (mwSkipped.length) { try { console.warn('[MemWrite] 幻影/死者不建记忆·未落账(已留痕):', mwSkipped); } catch(_mwLE) {} }
     return n;
-  }
-
-  // ★通道②(sc_memwrite)真空兜底·确定性·不依赖 AI(截断/失败/静默吞均不影响)：
-  //   本回合叙事(时政记/实录/npc_actions)提到、在 GM.chars、且本回合起(m.turn>=源回合T·覆盖通道①的T与②的T+1)
-  //   尚无任何记忆的活人 NPC·补一条轻量"亲历"记忆(取含其名的叙事句·importance 4)·
-  //   保证纯叙事涉事者不因通道②截断/失败而"失忆停在开局"·跨界面(问对/朝议/图志)人格连续。
-  function _memWriteFallbackFromNarrative(p1, sourceTurn) {
-    try {
-      if (!p1 || typeof GM === 'undefined' || !GM.chars) return 0;
-      if (typeof NpcMemorySystem === 'undefined' || !NpcMemorySystem.remember) return 0;
-      var text = String(p1.shizhengji || '') + '\n' + String(p1.shilu_text || p1.zhengwen || '');
-      if (Array.isArray(p1.npc_actions)) p1.npc_actions.slice(0, 60).forEach(function(a){ if (a) text += '\n' + (a.name || '') + (a.action || '') + (a.result || '') + (a.target || ''); });
-      // 也扫势力事件/通用事件的涉事者(faction_events/events 的当事人也算本回合"经历"·扩兜底覆盖面)
-      if (Array.isArray(p1.faction_events)) p1.faction_events.slice(0, 30).forEach(function(fe){ if (fe) text += '\n' + (fe.actor || '') + (fe.action || '') + (fe.result || '') + (fe.target || ''); });
-      if (Array.isArray(p1.events)) p1.events.slice(0, 30).forEach(function(e){ if (e && e.desc) text += '\n' + String(e.desc); });
-      if (text.replace(/\s/g, '').length < 8) return 0;
-      // 判重基准=叙事源回合T：优先 post-turn 队列入队时捕获的 GM._postTurnJobs.turn(不依赖 GM.turn++ 与本兜底完成的先后·
-      //   避免时序偏移把"上回合已有任意记忆"的 NPC 误判为已覆盖而漏写)·回退 GM.turn-1(旧行为)。①tag=T·②/本兜底 tag=T+1·m.turn>=T 覆盖三者。
-      var recent = (typeof sourceTurn === 'number') ? sourceTurn
-        : (GM._postTurnJobs && typeof GM._postTurnJobs.turn === 'number') ? GM._postTurnJobs.turn
-        : (typeof GM.turn === 'number' ? Math.max(0, GM.turn - 1) : 0);
-      var sentences = text.split(/[。！？!?\n；;]/).map(function(s){ return s.trim(); }).filter(function(s){ return s.length >= 4; });
-      var n = 0, CAP = 50;
-      for (var i = 0; i < GM.chars.length && n < CAP; i++) {
-        var ch = GM.chars[i];
-        if (!ch || !ch.name || String(ch.name).length < 2 || ch.alive === false || ch.isPlayer) continue;
-        if (text.indexOf(ch.name) < 0) continue;
-        if (Array.isArray(ch._memory) && ch._memory.some(function(m){ return m && typeof m.turn === 'number' && m.turn >= recent; })) continue;
-        var sent = null;
-        for (var j = 0; j < sentences.length; j++) { if (sentences[j].indexOf(ch.name) >= 0) { sent = sentences[j]; break; } }
-        if (!sent) continue;
-        var ev = sent.length > 48 ? sent.slice(0, 48) + '…' : sent;
-        try { NpcMemorySystem.remember(ch.name, ev, '平', 4, '', { source: 'witnessed', type: 'general', _fallback: true }); n++; } catch(_re) {}
-      }
-      if (n > 0 && typeof _dbg === 'function') _dbg('[MemWrite] 真空兜底·补 ' + n + ' 名涉事 NPC 轻量记忆(通道②未覆盖)');
-      return n;
-    } catch(_e) { return 0; }
   }
 
   function _tmNormFactionName(v) {
@@ -405,7 +368,6 @@
   _EFP._tmXmlText = _tmXmlText;
   _EFP._tmHiddenMoveForMemory = _tmHiddenMoveForMemory;
   _EFP._applyMwList = _applyMwList;
-  _EFP._memWriteFallbackFromNarrative = _memWriteFallbackFromNarrative;
   _EFP._tmNormFactionName = _tmNormFactionName;
   _EFP._tmPlayerFactionNameList = _tmPlayerFactionNameList;
   _EFP._tmIsMarkedPlayerFaction = _tmIsMarkedPlayerFaction;

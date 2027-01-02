@@ -686,16 +686,22 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
   //   只知大概（数千、数万）；更远不画。只数程不量远近不行：草原上一块地大，四程就到了漠北，绍宋开局斡难河的蒙兀诸部也插了旗。
   //   余者：所掌辖区内的，有官者读塘报知确数、无官之人只见大概；辖区四邻只知大概；此外不画（京官无辖区，不见别家之军）
   const FOE_EXACT = 1, FOE_ROUGH = 4;
+  // 本方诸地（舆图下标）；认不出本方的一块没有，也就不见别家之军
+  function ownLands() {
+    let mine = [];
+    try { mine = game.army.sides().mine; } catch (_e) { /* 认不出本方 */ }
+    const own = new Set(mine.map(String));
+    return regionList().map((r, i) => (own.has(String(r.faction)) ? i : -1)).filter((i) => i >= 0);
+  }
+  // 几块地的当中
+  function midOf(idx) {
+    const pts = idx.map((i) => regionList()[i].center).filter(Boolean);
+    return pts.length ? [0, 1].map((k) => pts.reduce((a, p) => a + p[k], 0) / pts.length) : null;
+  }
   const FOE_REACH = 120;      // 舆图世界坐标；三部官方舆图一单位约五公里（开封至江宁 104、顺天至应天 164），120 约合千二百里
   function sightOfFoes() {
     const list = regionList(), sovereign = per.tier === 'sovereign';
-    let seeds = [];
-    if (sovereign) {
-      let mine = [];
-      try { mine = game.army.sides().mine; } catch (_e) { mine = []; /* 认不出本方：不见别家之军 */ }
-      const own = new Set(mine.map(String));
-      seeds = list.map((r, i) => (own.has(String(r.faction)) ? i : -1)).filter((i) => i >= 0);
-    } else seeds = focus ? focus.marked : [];
+    const seeds = sovereign ? ownLands() : focus ? focus.marked : [];
     const depth = sovereign ? FOE_ROUGH : 1;
     const hops = new Map();
     let edge = [];
@@ -734,9 +740,8 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
       if (!marked.length) marked = byPlace(c && c.kind === 'army' ? c.location : per.location);
     } else if (prof.map === 'home') marked = byPlace(per.location);
     else if (prof.map === 'seat') centerOnly = byPlace(per.capital).length ? byPlace(per.capital) : byPlace(per.location);
-    const pts = (marked.length ? marked : centerOnly).map((i) => regionList()[i].center).filter(Boolean);
-    if (!pts.length) return { marked: [], center: null };
-    return { marked, center: [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length] };
+    const center = midOf(marked.length ? marked : centerOnly);
+    return { marked: center ? marked : [], center };
   }
   async function applyFocus() {
     focus = focusOf();
@@ -1795,6 +1800,16 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
     });
   }
 
+  // 俯身落定了，诸件各从自己那一边到场（world.css 的 .lai），诸军的旗一面面插下；到齐了才算落座。界面动静收到最少的，一落定就都在
+  async function arrive() {
+    if (document.documentElement.dataset.motion === 'less') return;
+    el.classList.add('lai');
+    marks.plant();
+    const coming = el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running' && Number.isFinite(a.effect.getComputedTiming().endTime));
+    await Promise.allSettled(coming.map((a) => a.finished));
+    el.classList.remove('lai');
+  }
+
   const offs = [];
   return {
     async show() {
@@ -1830,12 +1845,19 @@ export function createDesk({ root, stage, study, map, game, labels, clouds }) {
         game.on('game:entered', () => { if (!game.refereeTrial?.isWorld()) game.clock.enable(); return loadWorld().then(refresh); }));
       gaizhiPage.inheritance();                      // 开局幕里就断下的新朝承前，落座后展
     },
-    // 舆图为家：落座片刻后俯身入图（开局的升华：先在御案前坐定，再入天下）
-    async home() {
-      if (!homeMap() || dive.mode !== 'desk') return;
-      await new Promise((r) => setTimeout(r, 700));
-      // 元首看全境；通用一套落到所掌上空近些
-      await dive.dive(focus && focus.center, prof.tier === 'sovereign' ? undefined : 460);
+    // 落座：书案摆好了，撤掉盖在上头的（cover：ready、near、lift，见 transitions.js 的 enter；启封的墨幕只有 lift）。
+    // 舆图为家的，从案上那一卷的画里俯身进去：元首看全境，自家疆土居中（提纲在右，往左让一让）；通用一套落到所掌上空近些
+    async home(cover) {
+      const mine = prof.tier === 'sovereign' && midOf(ownLands());
+      const at = prof.tier === 'sovereign' ? [mine && [mine[0] + 60, mine[1] - 30], 1500] : [focus && focus.center, 460];
+      if (homeMap() && cover.near) {
+        el.classList.add('kong');                    // 路上案上空着
+        try { await dive.enter(...at, cover); } finally { el.classList.remove('kong'); }
+        return arrive();
+      }
+      if (homeMap()) await dive.dive(...at);
+      else { stage.thaw(); await Promise.all([stage.nextFrames(2), cover.ready?.()]); }
+      await cover.lift(900);
     },
     // 收起书案；回来的是舆图那边收完的时候（正飞着的要等它飞完）
     hide() {

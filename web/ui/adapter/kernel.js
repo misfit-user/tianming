@@ -60,7 +60,7 @@ export function legacy(name) {
   return originals[name] || w[name];
 }
 
-// 开场仪典：剧本、身份、开局戏眼、开场白交给新前端；新前端演完调 begin() 继续内核原流程（doActualStart）
+// 开场仪典：剧本、身份、开局戏眼、开场白交给新前端；新前端演完调 begin() 继续内核原流程（doActualStart），或调 leave() 不开了
 function installOpening() {
   swap('_tmShowOpeningCeremony', () => function (sc, sid, token) {
     if (typeof w._tmStartRequestCurrent === 'function' && !w._tmStartRequestCurrent(token)) return;
@@ -78,6 +78,13 @@ function installOpening() {
         if (done) return;
         cleanup();
         w.doActualStart(sid, token);
+      },
+      // 看完又合上，不开了：此刻局还没建，作废这一场就回到没开局的样子
+      leave() {
+        if (done) return;
+        cleanup();
+        w._tmCancelPendingStartRequest();
+        bus.emit('game:opening-left', { sid });
       }
     });
   });
@@ -196,6 +203,8 @@ function installRouting() {
   swap('openHelp', () => function () { bus.emit('ui:help', {}); });     // F1：老帮助浮层会被兜底挪进来，改开新帮助册
   // 时政决断后内核会重开老「时局要务」面板来刷新——新前端的时政页自己刷新，这张老面板不必再出（不改道就压在时政页上）
   swap('openQuarterlyAgenda', () => function () { bus.emit('ui:agenda', {}); });
+  // 开局前模型够不够用的那一问是系统的方框，已改在选卷时先说（adapter/volume.js fitFor），这里不再问第二遍
+  swap('_tmStartConfirmModelRequirementsBeforeLaunch', () => () => true);
   // 问对收场：玩家退下、使节准驳后内核自行收场，都经此函数；新前端据 audience:closed 收卷
   swap('closeWenduiModal', (orig) => function () {
     const r = orig.apply(this, arguments);

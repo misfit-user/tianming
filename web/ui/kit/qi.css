@@ -78,6 +78,10 @@ button.q-yapai:disabled:hover { transform: none; box-shadow: var(--sh-lift), ins
 .q-qianzi.big > button.on { background: linear-gradient(90deg, #7d1d12, #b13423 45%, #7d1d12); }
 
 /* 圈选：几个词一行，朱笔圈着当前那个 */
+/* 竖文里的括注（shuwen.js）：.jia 是双行小注，列里并排两行；middle 居中时多让了半个 x 高，挪回列心 */
+.q-zhu { font-size: .8em; color: color-mix(in srgb, currentColor 78%, transparent); }
+.q-zhu.jia { display: inline-block; font-size: .68em; line-height: 1; letter-spacing: 0; text-indent: 0; vertical-align: middle; position: relative; left: -.735ex; margin-inline: .2em; margin-block: -.3em; }
+.q-zhu.jia > span { display: block; }
 .q-quanxuan { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 .125rem; }
 .q-quanxuan > button { position: relative; padding: .125rem .625rem .1875rem; border: 0; background: none; cursor: pointer; white-space: nowrap; font: inherit; color: var(--ink-soft); }
 .q-quanxuan > button::after { content: ''; position: absolute; inset: 0; background: var(--quan-hint) 0 0 / 100% 100% no-repeat; opacity: 0; transition: opacity var(--t-2); }
@@ -85,6 +89,9 @@ button.q-yapai:disabled:hover { transform: none; box-shadow: var(--sh-lift), ins
 .q-quanxuan > button.on { color: var(--ink); cursor: default; }
 .q-quanxuan > button.on::after { background-image: var(--quan); }
 .q-quanxuan > button:focus-visible { outline: 1px solid rgba(163, 40, 27, .7); outline-offset: 1px; }
+/* 一笔圈（components/huaquan.js）：罩在要圈的字上，几成就画几成 */
+.q-huaquan { position: absolute; inset: 0; color: #a3281b; pointer-events: none; }
+.q-huaquan > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; fill: currentColor; }
 
 /* ---------- 书根：平摞着的一册线装书，朝外的这一头——一道道纸边，上下是书衣，右头包角、一道订线，题名写在上头；翻开的那一册抽出半截（同工坊的目录） ---------- */
 .q-shugen { --ca: #3e5170; --cb: #2a3a55;   /* 书衣的布，明面与暗面 */

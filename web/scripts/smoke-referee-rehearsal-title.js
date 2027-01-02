@@ -1,84 +1,88 @@
 'use strict';
-// Exercise the real title screen with tiny DOM/animation ports and an explicit
-// grant witness. No real scenario, files, model or account is opened by this test.
-const assert=require('node:assert/strict'),path=require('node:path'),vm=require('node:vm'),esbuild=require('esbuild');
-const nodes=x=>x&&typeof x==='object'?[x,...(x.children||[]).flatMap(nodes)]:[];
-const show=x=>typeof x==='string'?x:(x?.children||[]).map(show).join('');
-function h(tag,attrs,...children){
- if(!attrs||typeof attrs!=='object'||attrs.tag||Array.isArray(attrs)){children.unshift(attrs);attrs={};}
- const n={tag,attrs,children:children.flat(Infinity).filter(x=>x!=null&&x!==false),
-   classList:{add(){},remove(){},toggle(){}},append(...rows){this.children.push(...rows);},
-   replaceChildren(...rows){this.children=rows;}};
- return n;
-}
-async function title(ports){
- const names=Object.keys(ports);
- const out=await esbuild.build({
-  entryPoints:[path.join(__dirname,'../ui/screens/title.js')],bundle:true,write:false,format:'cjs',platform:'browser',
-  plugins:[{name:'isolated-title-ports',setup(b){
-   b.onResolve({filter:/^\.\.?\//},a=>({path:a.path,namespace:'test-title'}));
-   b.onLoad({filter:/.*/,namespace:'test-title'},()=>({contents:'export const {'+names.join(',')+'}=ports;'}));
-  }}]
- });
- const module={exports:{}};
- vm.runInNewContext(out.outputFiles[0].text,{module,ports,clearTimeout,setTimeout:(f,ms)=>setTimeout(f,ms).unref()});
- return module.exports.createTitle;
-}
-(async()=>{
- const chapters=[
-  {id:'sc-tang840-840',name:'晚唐·开成五年',era:'大唐·开成五年',seat:[1,2],official:true},
-  {id:'sc-tianqi7-1627',name:'天启七年',era:'大明·天启七年秋',seat:[3,4],official:true},
-  {id:'unofficial',name:'私人卷',official:false}
- ];
- for(const preview of [false,true]){
-  const sheets=[],starts=[],loads=[];
-  let grant=null,visits=0;
-  const create=await title({h,juan(opts){
-   const view={opts,reason:'',get closing(){return !!this.reason;},close(reason){view.reason=reason;}};
-   sheets.push(view);return view;
-  },qianzi(){return h('div.mode');},zhou(){},loadFonts(){},sealCanvas:()=>h('canvas'),tiao:el=>el,rand:()=>()=>.5,
-   profileOf(){},openSettings(){},openSaves(x){loads.push(x.inGame);},demoBuild:()=>false,switchUiMode(){},
-   fullscreenSupported:()=>false,isBrowserFullscreen:()=>false,toggleBrowserFullscreen(){},onFullscreenChange(){},
-   cover:()=>({painted:Promise.resolve(),done(){}}),plainError:x=>x});
-  const root=h('main'),stage={show(){}},vista={opened:false,open(){this.opened=true;},close(){this.opened=false;},lift(){},onFrame(){},spot:()=>[0,0]};
-  const game={config:{canQuit:()=>false},scenarios:()=>chapters,
-   refereeTrial:{isWorld:()=>preview,offered:id=>grant!==null&&(!id||id===grant)},
-   once(){return ()=>{};},async newGame(id,opts){starts.push({id,mode:opts.gameMode,offline:opts.rehearsal});}};
-  const home=create({root,stage,vista,study:{setShot(){}},game,onEnter:async()=>{visits++;}});
-  await home.show();
-  const menu=label=>nodes(root).find(n=>n.tag.startsWith('button')&&show(n).includes(label));
-  const choose=()=>{menu('開卷').attrs.onclick();return sheets.at(-1);};
-  const buttons=j=>j.opts.actions||[];
-  const names=j=>buttons(j).map(a=>a.label).join('|');
-  const items=j=>nodes(j.opts.content).filter(n=>n.tag.startsWith('button.pick-item')).map(show);
-  const launch=j=>buttons(j)[0].onclick({close:j.close});
-  if(preview){
-   menu('續卷').attrs.onclick();assert.deepEqual(loads,[false]);
-   const denied=choose();
-   assert.equal(names(denied),'');assert.match(show(denied.opts.content),/读回不会恢复预演资格/);
-   grant='unofficial';const unsupported=choose();
-   assert.equal(names(unsupported),'');assert.equal(starts.length,0);
-   grant='sc-tang840-840';
-   menu('天启七年').attrs.onclick();
-   assert.equal(names(sheets.at(-1)),'','explicitly picking another volume cannot silently switch scenarios');
-   const stale=choose();
-   assert.equal(items(stale).length,1);assert.match(items(stale)[0],/晚唐/);
-   assert.match(show(stale.opts.content),/只用离线固定答复/);
-   assert.equal(names(stale),'隔离的离线裁判预演');
-   grant=null;launch(stale);
-   assert.equal(stale.reason,'expired');assert.match(sheets.at(-1).opts.note,/暂无开卷许可/);
-   grant='sc-tang840-840';launch(stale);assert.equal(starts.length,0,'a used denial control cannot reactivate');
-   const fresh=choose();launch(fresh);launch(fresh);
-   await new Promise(r=>setImmediate(r));
-   assert.deepEqual(starts,[{id:'sc-tang840-840',mode:'yanyi',offline:true}]);assert.equal(visits,1);
-  }else{
-   menu('續卷').attrs.onclick();assert.deepEqual(loads,[false]);
-   const ordinary=choose();
-   assert.equal(items(ordinary).length,3);assert.match(show(ordinary.opts.content),/演义任 AI 铺陈/);
-   assert.equal(names(ordinary),'展卷');launch(ordinary);
-   await new Promise(r=>setImmediate(r));
-   assert.deepEqual(starts,[{id:'sc-tang840-840',mode:'yanyi',offline:false}]);assert.equal(visits,1);
+// 启幕与选卷用真的（ui/screens/title.js、xuanjuan.js），内核给个记事的替身，存档那一卷换成空壳：
+// 隔离预演窗里只摆得出眼下许了的那一卷官方卷，绝不顺手改开普通新局；普通窗里诸卷照旧，开的是普通局。不开真剧本，不碰文件、模型与账号
+const assert = require('node:assert/strict'), fs = require('fs'), os = require('os'), path = require('path');
+const { installFakeDom, copyModules } = require('./lib/workshop-fake-dom.js');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+(async () => {
+  installFakeDom();
+  globalThis.location = new URL('file:///game/index.html?ui=new');
+  document.fonts.load = async () => [];
+  document.documentElement.dataset.motion = 'less';      // 卷、展一步到位
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-rehearsal-title-'));
+  try {
+    const load = copyModules(dir, ['ui/screens/title.js']), loads = globalThis.loads = [];
+    fs.writeFileSync(path.join(dir, 'ui/screens/saves.js'), 'export const openSaves = (x) => globalThis.loads.push(x.inGame);');
+    const { createTitle } = await load('ui/screens/title.js');
+    const chapters = [
+      { id: 'sc-tang840-840', name: '晚唐·开成五年', era: '大唐·开成五年', role: '', background: '', official: true },
+      { id: 'sc-tianqi7-1627', name: '天启七年', era: '大明·天启七年秋', role: '', background: '', official: true },
+      { id: 'unofficial', name: '私人卷', era: '', role: '', background: '', official: false }];
+
+    for (const preview of [false, true]) {
+      const starts = [];
+      let grant = null, visits = 0;
+      loads.length = 0;
+      const vista = { opened: false, open() { this.opened = true; }, close() { this.opened = false; }, lift() {} };
+      const game = {
+        config: { canQuit: () => false, aiConfig: () => ({ configured: true }) }, saves: { list: async () => ({ slots: [], desktop: [] }) }, on: () => () => {}, once: () => () => {},
+        scenarios: () => chapters, volume: () => null, fitFor: () => null,
+        refereeTrial: { isWorld: () => preview, offered: (id) => grant !== null && (!id || id === grant) },
+        async newGame(id, opts) { starts.push({ id, mode: opts.gameMode, offline: opts.rehearsal }); }
+      };
+      const root = document.createElement('main');
+      document.body.append(root);
+      const home = createTitle({ root, stage: { show() {}, freeze() {}, thaw() {} }, map: {}, vista, study: { setShot() {} }, game, onEnter: async () => { visits++; } });
+      await home.show();
+      await wait(20);
+      const words = (n) => n.textContent, all = (n, fn) => n.children.flatMap((c) => [...(fn(c) ? [c] : []), ...all(c, fn)]);
+      const shelf = root.find((x) => x.has('jz')), menu = (label) => all(root.children.find((x) => x.has('scr-title')), (x) => x.tagName === 'BUTTON' && words(x).includes(label))[0];
+      const choose = async () => { if (shelf.has('on')) { root.find((x) => x.has('cj-gun')).click(); await wait(20); } menu('開卷').click(); await wait(20); };
+      const rolls = () => all(shelf, (x) => x.has('jz-gun')).map((x) => x.getAttribute('aria-label')), said = () => words(shelf.find((x) => x.has('jz-none')));
+      const go = shelf.find((x) => x.has('aj-zi'));
+
+      menu('續卷').click();
+      assert.deepEqual(loads, [false], '續卷读本窗的存档');
+      if (preview) {
+        await choose();
+        go.click();
+        assert.deepEqual(rolls(), [], '没有许可，一卷不摆');
+        assert.match(said(), /读回不会恢复预演资格/);
+        grant = 'unofficial';
+        await choose();
+        go.click();
+        assert.deepEqual([rolls(), starts], [[], []], '许的不是官方卷，也不摆');
+
+        grant = 'sc-tang840-840';
+        await choose();
+        assert.deepEqual(rolls(), ['晚唐·开成五年'], '只摆许了的那一卷');
+        assert.equal(words(go), '隔离的离线裁判预演');
+        assert.match(words(shelf), /只用离线固定答复/);
+        grant = 'sc-tianqi7-1627';
+        go.click();
+        await wait(480);
+        assert.deepEqual([rolls(), starts], [[], []], '许可换到了别的卷：不悄悄改开那一卷');
+        assert.match(said(), /暂无开卷许可/);
+        grant = 'sc-tang840-840';
+        go.click();
+        assert.equal(starts.length, 0, '用过的回绝，许可回来了也不能就地复活');
+        await choose();
+      } else {
+        await choose();
+        assert.deepEqual(rolls(), chapters.map((c) => c.name), '普通窗里诸卷都在，自家的也在');
+        assert.match(words(shelf), /放手铺陈/);
+        assert.equal(words(go), '入卷');
+      }
+      go.click();
+      go.click();
+      await wait(60);
+      assert.deepEqual([starts, visits], [[{ id: 'sc-tang840-840', mode: 'yanyi', offline: preview }], 1], '连点两下只开一回');
+      root.remove();
+    }
+    console.log('PASS real title selects only an existing official isolation grant, never falls through to ordinary play');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
- }
- console.log('PASS real title selects only an existing official isolation grant, never falls through to ordinary play');
-})().catch(error=>{console.error(error.stack);process.exitCode=1;});
+  process.exit(0);
+})().catch((error) => { console.error(error.stack || error); process.exit(1); });

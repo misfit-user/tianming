@@ -1,0 +1,111 @@
+/* 选卷：一排手卷搁在案上（xuanjuan.js；案面与窗光是 changjuan.css 的，日头在左上，影子都往右下落）。展开的一卷占满余地，别的合着让到两旁，右缘靠着启幕那一长卷。
+   展卷只走 transform：.jz-chuang 是一扇窗，窗与卷身一道往左走，窗里的卷面往回走同样远，看着便是卷面不动、一路露出来——铺图独占主线程时也不顿。
+   入卷以后，卷面（.jz-fu，画与开场白两段接着）整个往右走一程，画收进右头的卷身，露出开场白（.bai） */
+.jz { --h: min(47rem, calc(100vh - 20.5rem)); --top: calc((100vh - var(--h) - 4.5rem) / 2); --c: 4.5rem; --r: 3.25rem; --p: 5.875rem; --bian: 1.75rem; --ms: 1250ms; --zhan: 1900ms; --run: cubic-bezier(.45, .05, .2, 1);
+  color: #221710; font-family: var(--f-kai); }
+.scr.jz { opacity: 1; transition: none; }          /* 随启幕那一长卷露出来、盖过去，不自己浓淡 */
+.jz button { appearance: none; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.jz-que button:is(:hover, :focus-visible) { outline: none; color: var(--verm) !important; text-decoration: underline 1px; text-underline-offset: .32em; }
+
+/* ---------- 一排卷：--n 几卷，--k 展着第几卷（自右数起）；多得摆不下，整排挪过去，让展着的居中 ---------- */
+.jz-an { position: absolute; left: 3rem; right: calc(var(--lou) + 1rem); top: var(--top); height: var(--h); container-type: inline-size; }
+.jz-juan { --o: max(100cqw - (var(--n) - 1) * var(--p), min(100cqw, 64rem)); --s: calc(var(--o) - var(--c)); --hou: 0;
+  position: absolute; top: 0; bottom: 0; right: calc(var(--i) * var(--p)); width: var(--o); pointer-events: none; transition: transform var(--ms) var(--run);
+  transform: translateX(calc(clamp(0px, var(--k, 0) * var(--p) - (100cqw - var(--o)) / 2, var(--o) + (var(--n) - 1) * var(--p) - 100cqw) - var(--hou) * var(--s))); }
+.jz-juan.hou { --hou: 1; }
+.jz-chuang { position: absolute; left: calc(var(--r) / 2); right: 0; top: 0; bottom: 0; clip-path: inset(-4rem -4rem -4rem 0); visibility: hidden; transform: translateX(var(--s)); transition: transform var(--ms) var(--run), visibility 0s var(--ms); }
+.jz-kai { position: absolute; inset: 0; transform: translateX(calc(0px - var(--s))); transition: transform var(--ms) var(--run); border-right: .375rem solid #6b4a2a; box-shadow: .375rem .625rem 1.25rem rgba(8, 3, 0, .6), .75rem 1.25rem 3rem rgba(8, 3, 0, .35); }
+.kai > .jz-chuang { visibility: visible; transition: transform var(--ms) var(--run), visibility 0s; pointer-events: auto; }
+.kai > .jz-chuang, .kai .jz-kai, .kai > .jz-gun { transform: none; }
+
+.jz-lu { position: absolute; inset: 0; overflow: clip; }
+.jz-fu, .jz-duan { position: absolute; inset: 0; }
+.jz-fu { transition: transform var(--zhan) var(--run); }
+.bai .jz-fu { transform: translateX(100%); }
+.jz-duan { background: var(--ling-qing) 0 0 / 4.5rem auto; }
+.jz-duan + .jz-duan { left: -100%; right: 100%; }
+
+/* ---------- 卷身（样子在 kit/juanshen.css）：合着露锦，一动就换成纸背 ---------- */
+.jz-gun { position: absolute !important; left: 0; top: 0; bottom: 0; width: var(--c); pointer-events: auto; transform: translateX(var(--s)); transition: transform var(--ms) var(--run); outline: none; }
+.jz-gun .jin { transition-delay: calc(var(--ms) - 300ms), 0s; }
+.kai > .jz-gun .jin { opacity: 0; transition-delay: 0s; }
+.jz-juan:not(.kai) > .jz-gun:is(:hover, :focus-visible) .jin { transform: translateY(-.5rem); }
+.kai:not(.chang) > .jz-gun { cursor: default; }
+/* 右头：看过的画收在这里，点它收回来 */
+.jz-you { position: absolute; right: 0; top: 0; bottom: 0; width: var(--r); transform: scaleX(0); transform-origin: 100% 50%; visibility: hidden; pointer-events: auto; outline: none; transition: transform var(--zhan) var(--run), visibility 0s var(--zhan); }
+.bai > .jz-you { transform: none; visibility: visible; transition-delay: 0s; }
+.jz-you > .bei::after { display: none; }
+.jz-you::before { content: ''; position: absolute; right: 100%; top: 0; bottom: 0; width: .875rem; background: linear-gradient(270deg, rgba(40, 22, 8, .3), transparent); }
+/* 卷面摆不下：没露的还卷在这一头，卷身上画个折角，点它接着展；到头了折角调个向 */
+.jz .fan { position: absolute; display: none; left: 0; right: 0; top: 50%; height: 2rem; margin-top: -1rem; background: #4a3422; -webkit-mask: var(--ic-chev) center / 1.625rem no-repeat; transition: background var(--t-2), transform var(--t-3) var(--ease-out); }
+.chang > .jz-gun .fan, button.jz-you .fan { display: block; }
+.dao > .jz-gun .fan, .jz-you .fan { transform: scaleX(-1); }
+.chang > .jz-gun:is(:hover, :focus-visible) .fan, .jz-you:is(:hover, :focus-visible) .fan { background: var(--verm); }
+
+/* ---------- 卷面：自右往左，题名与所入之身、舆图、跋。长得摆不下的，就着卷面往左翻 ---------- */
+.jz-mian { position: absolute; left: 0; right: 2.25rem; top: var(--bian); bottom: var(--bian); container-type: size; direction: rtl; overflow: auto hidden; scrollbar-width: none; background: var(--juan-grain) 0 0 / 16rem 16rem, #e6d9bb;
+  box-shadow: 0 0 0 1px rgba(42, 29, 20, .6), 0 0 0 .1875rem #cdb887, 0 0 0 calc(.1875rem + 1px) rgba(42, 29, 20, .35); }
+.jz-duan + .jz-duan > .jz-mian { right: calc(var(--r) + 1.75rem); }          /* 画与题跋之间隔一道绫 */
+.jz .kc { --deng: 1.6s; }
+.jz-wen { position: relative; box-sizing: border-box; display: flex; width: max-content; min-width: 100%; height: 100%; padding: 1.5rem 2rem 1.5rem 2.75rem; }
+.jz-wen > * { direction: ltr; flex: none; }
+.jz-kong { flex: 1 0 30rem; }
+/* 画铺在字底下，近字的两头化进绢里（--ba 跋占到哪儿）；右上角题着字，那一片再淡一层 */
+.jz-tu { position: absolute; inset: 0 0 0 max(0px, var(--ba, 0px) - 20rem); --lu: min(var(--ba, 0px), 20rem); opacity: 0;
+  -webkit-mask: linear-gradient(90deg, rgba(0, 0, 0, .07) var(--lu), rgba(0, 0, 0, .3) calc(var(--lu) + 5rem), #000 calc(var(--lu) + 11rem), #000 calc(100% - 16rem), rgba(0, 0, 0, .25) calc(100% - 6.5rem), transparent calc(100% - 2rem)),
+    radial-gradient(ellipse 20rem 32rem at 100% 0, rgba(0, 0, 0, .1) 60%, #000);
+  -webkit-mask-composite: source-in; }
+.jz-tu.hua { opacity: 1; transition: opacity 1.4s var(--ease-in-out); }
+.jz-tu > canvas, .jz-tu > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.jz-tu path { fill: rgba(255, 248, 228, .2); stroke: #fff8e4; stroke-width: 2.5; stroke-linejoin: round; opacity: 0; transition: opacity var(--t-2); }
+.jz-tu path:hover { opacity: 1; }
+.jz-tu > p { position: absolute; left: 50%; top: 50%; margin: 0; transform: translate(-50%, -50%); font-size: max(1.125rem, 13px); letter-spacing: .3em; color: #7c6a4f; }
+.jz-tu:not(.hua) { animation: jz-dai .8s 1.6s both; }
+.jz-tu.wu { animation: none; opacity: 1; }
+@keyframes jz-dai { to { opacity: 1; } }
+.jz-yin { position: relative; display: flex; flex-direction: row-reverse; gap: .75rem; pointer-events: none; }
+.jz-yin h2 { margin: .25rem 0 0; max-height: 100%; writing-mode: vertical-rl; color: #1a110b;
+  font: 400 clamp(2.5rem, (var(--h) - 2 * var(--bian) - 4rem) / (var(--n) * 1.02 + var(--m) * .45 + .15), 6.25rem)/1.02 var(--f-shu); }
+.jz-yin h2 span { filter: url(#tt-mo); }
+.jz-yin h2 small { margin-top: .12em; font-size: .44em; }
+.jz-yin > div { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; gap: 1.5rem; }
+.jz-yin p { flex: 0 1 auto; min-height: 0; margin: 1rem 0 0; writing-mode: vertical-rl; font: 400 max(1.75rem, 13px)/1.5 var(--f-shu); letter-spacing: .12em; color: #2c1e14; }
+.jz-yin p span { display: block; }
+.jz-yin p span + span { margin-top: 2.5rem; }
+.jz-yin .q-xiang { --face: 7.5rem; --tie: 1.75rem; margin: auto 1.75rem .25rem 0; cursor: default; }
+.jz-yin .q-xiang > b { margin-top: .5rem; font-size: 1.625rem; }
+.jz-ba { position: relative; writing-mode: vertical-rl; font: 400 max(1.0625rem, 13px)/1.65 var(--f-kai); letter-spacing: .06em; color: #20150d; }
+.jz-ba p { margin: 0; text-indent: 2em; }
+
+/* ---------- 卷下：案笺（anjian.css），圈着推演之法；模型怕接不住这一卷，笺的左头贴一枚黄签，入了卷就揭掉 ---------- */
+.jz-wei { position: absolute; left: 0; right: 0; top: calc(var(--top) + var(--h) + 2.875rem); width: fit-content; margin: 0 auto; }
+.jz-fa { display: grid; justify-items: start; gap: .25rem; }
+.jz-fa .q-quanxuan { gap: 0 .375rem; margin-left: -.75rem; font-size: 1.75rem; }
+.jz-fa .q-quanxuan > button { padding: .125rem .75rem .25rem; }
+.jz-que p { margin: 0; font-size: max(1.0625rem, 13px); line-height: 1.5; letter-spacing: .02em; color: #4a3626; }
+.jz-que { position: absolute; z-index: 1; right: calc(100% - 1.5rem); top: .75rem; box-sizing: border-box; width: max(16.5rem, 205px); padding: .5rem 1rem .625rem .9375rem; background: var(--paper-grain), linear-gradient(170deg, #f0d898, #dfbd74); box-shadow: 0 1px 2px rgba(8, 3, 0, .5), .1875rem .3125rem .625rem rgba(8, 3, 0, .4); transform-origin: 100% 0; transition: transform var(--t-3) var(--ease-out), opacity var(--t-3); }
+.jz:not([data-step='pick']) .jz-que { opacity: 0; transform: translate(-1rem, .75rem) rotate(-5deg); pointer-events: none; }
+.jz-que:empty { display: none; }
+.jz-que b { display: block; font: 400 max(1.125rem, 14px)/1.5 var(--f-title); letter-spacing: .06em; white-space: nowrap; color: #7e2114; }
+.jz-que i { font-style: normal; white-space: nowrap; }
+.jz-que button { margin-left: .5em !important; color: #7e2114 !important; text-decoration: underline 1px rgba(126, 33, 20, .5); text-underline-offset: .32em; }
+/* 入了卷，别的卷都不应声 */
+.jz:not([data-step='pick']) .jz-juan:not(.kai) > .jz-gun { pointer-events: none; }
+
+/* 案上没有卷：话写在一张笺上 */
+.jz-none { display: none; }
+.jz.wu .jz-none { position: absolute; inset: 0; pointer-events: none; display: grid; place-content: center; }
+.jz.wu .jz-wei { display: none; }
+.jz-none > div { display: grid; justify-items: center; gap: .75rem; padding: 2.5rem 3.5rem 2.75rem; text-align: center; background: var(--paper-grain), linear-gradient(172deg, #f5ebd2, #e6d6b0); box-shadow: 0 1px 2px rgba(8, 3, 0, .55), .25rem .375rem .75rem rgba(8, 3, 0, .45); }
+.jz-none b { font: 400 2.75rem/1.3 var(--f-shu); letter-spacing: .1em; }
+.jz-none p { margin: 0; max-width: 34rem; font-size: max(1.125rem, 14px); line-height: 2; color: #4a3626; }
+
+/* 手机横屏：天头地脚收紧，像与边都小一号 */
+:root[data-layout='compact'] .jz { --h: calc(100vh - 12.5rem); --top: 4.5rem; --bian: 1rem; --c: 4rem; --p: 5rem; }
+:root[data-layout='compact'] .jz h2 span { filter: none; }      /* 字小了，墨晕只会糊 */
+:root[data-layout='compact'] .jz-wen { padding-block: 1rem; }
+:root[data-layout='compact'] .jz-yin .q-xiang { --face: 5.25rem; }
+:root[data-layout='compact'] .jz-wei { left: 2.5rem; top: calc(var(--top) + var(--h) + 1.5rem); }
+:root[data-layout='compact'] .jz-que { top: auto; bottom: 0; }
+:root[data-motion='less'] .jz { --ms: 0ms; --zhan: 0ms; }
+:root[data-motion='less'] .jz-tu.hua { transition: none; }

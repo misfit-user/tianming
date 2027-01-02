@@ -1,0 +1,17 @@
+/* 案上的风（feng.js）：竹影几枝，枝一层、叶一簇一层，各自绕着根摇；遮罩是照得着日头的地方（与案面同一幅构图） */
+.fg-zhu { position: absolute; inset: 0; overflow: clip; -webkit-mask: url(../img/an-liang.webp) 50% 50% / cover no-repeat; }
+.fg-zhu.nong { opacity: .5; }
+.fg-zhu.dan { opacity: .2; }
+.fg-zhen, .fg-zhi { position: absolute; width: 0; height: 0; }
+.fg-zhi { left: 0; top: 0; }
+.fg-zhi, .fg-zhi > img + img { animation: fg-yao var(--s) var(--d) ease-in-out infinite alternate; will-change: transform; }
+.fg-zhi { --a: .9deg; }
+.fg-zhi > img { position: absolute; max-width: none; }
+@keyframes fg-yao { from { transform: rotate(calc(0deg - var(--a))); } to { transform: rotate(var(--a)); } }
+/* 落梅：瓣与它的影子分开走 */
+.fg-ban { position: absolute; inset: 0; z-index: 1; overflow: clip; }          /* 飘的时候在诸卷上头 */
+.fg-ban > span { position: absolute; left: 0; top: 0; width: 1.25rem; height: 1.25rem; margin: -.625rem 0 0 -.625rem; }
+.fg-ban > span > * { position: absolute; inset: 0; background: center / contain no-repeat; }
+.fg-ban b { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3CradialGradient id='a' cx='.5' cy='1' r='1'%3E%3Cstop offset='.05' stop-color='%23a8434c'/%3E%3Cstop offset='.3' stop-color='%23dc9a98'/%3E%3Cstop offset='.75' stop-color='%23f0cdc6'/%3E%3Cstop offset='1' stop-color='%23f8e6de'/%3E%3C/radialGradient%3E%3Cpath fill='url(%23a)' d='M20 37C10 30 4 21 7 12c2-6 8-8 11.500-6.500L20 8l1.700-2.600C25 4 31 6 33 12c3 9-3 18-13 25z'/%3E%3Cpath fill='none' stroke='%23b8636a' stroke-opacity='.35' stroke-width='.8' d='M20 35V14M20 33C16 27 13 21 13 15M20 33c4-6 7-12 7-18'/%3E%3C/svg%3E"); }
+.fg-ban i { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cfilter id='b' x='-.3' y='-.3' width='1.600' height='1.600'%3E%3CfeGaussianBlur stdDeviation='1.800'/%3E%3C/filter%3E%3Cpath filter='url(%23b)' fill='%23120602' d='M20 37C10 30 4 21 7 12c2-6 8-8 11.500-6.500L20 8l1.700-2.600C25 4 31 6 33 12c3 9-3 18-13 25z'/%3E%3C/svg%3E"); }
+:is(.fg-zhu.jing, :root[data-motion='less'] .fg-zhu) :is(.fg-zhi, .fg-zhi > img + img) { animation: none; will-change: auto; }

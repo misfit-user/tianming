@@ -1071,7 +1071,14 @@ export async function settlements() {
 export function mapRegions() {
   const g = G();
   const P = w.P || {};
-  const map = (typeof w.peekMapSource === 'function' && w.peekMapSource()) || g.mapData || g.map || P.mapData || P.map;
+  const sheet = regionsOf((typeof w.peekMapSource === 'function' && w.peekMapSource()) || g.mapData || g.map || P.mapData || P.map);
+  // 主势力（玩家所属）：舆图上着缃黄（politics.js REALM_INKS[0]），不只天启的明朝廷
+  const pi = { ...(P.playerInfo || {}), ...(g.playerInfo || {}) };
+  return sheet && { ...sheet, primary: pi.factionName || '' };
+}
+
+// 一张剧本地图 → { mapId, regions, factions }；没有府州、没有经纬的给 null
+export function regionsOf(map) {
   if (!map || !Array.isArray(map.regions) || !map.regions.length) return null;
   const rt = w.TMShanheRuntime;
   const prof = rt && typeof rt.projection === 'function' ? (() => { try { return rt.projection(map); } catch (err) { console.warn('[newui] 地图投影不可用', err); return null; } })() : null;
@@ -1128,9 +1135,7 @@ export function mapRegions() {
       ...(rings.length > 1 ? { rings: rings.map((x) => x.map(toWorld)) } : {})
     });
   }
-  // 主势力（玩家所属）：舆图上着缃黄（politics.js REALM_INKS[0]），不只天启的明朝廷
-  const pi = { ...(P.playerInfo || {}), ...(g.playerInfo || {}) };
-  return { mapId: map.id, regions, factions, primary: pi.factionName || '' };
+  return { mapId: map.id, regions, factions };
 }
 
 // 舆图上的京城与省会（名）。省会：行政区划树里各省（区划根下一级）的首府 capitalChildId。

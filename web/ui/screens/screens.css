@@ -32,16 +32,13 @@
 .ce:hover, .ce.on { transform: translateY(-.25rem); }
 .ce.on { box-shadow: 0 .75rem 1.5rem rgba(10, 5, 2, .7), 0 0 0 2px rgba(236, 210, 154, .45); }
 
-/* 选卷：展卷里一册一行 */
+/* 展卷里挑人：一人一行（交部议） */
 .pick-list { display: grid; gap: .75rem; }
 .pick-item { display: grid; grid-template-columns: 4.75rem 1fr; gap: 1rem; align-items: start; padding: .75rem; border: 0; text-align: left; cursor: pointer; background: transparent;
   box-shadow: inset 0 0 0 1px rgba(120, 90, 50, .25); transition: background var(--t-2), box-shadow var(--t-2); color: var(--ink); font-family: var(--f-kai); }
-.pick-item:hover, .pick-item.on { background: rgba(163, 40, 27, .06); box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .45); }
-.pick-item .ce { pointer-events: none; }
+.pick-item:hover { background: rgba(163, 40, 27, .06); box-shadow: inset 0 0 0 1px rgba(163, 40, 27, .45); }
 .pick-item h4 { margin: 0 0 .25rem; font: 400 var(--fs-5)/1.3 var(--f-title); letter-spacing: .12em; }
 .pick-item .era { font-size: var(--fs-2); color: var(--verm); letter-spacing: .2em; }
-.pick-item p { margin: .375rem 0 0; font: var(--fs-3)/1.8 var(--f-kai); color: var(--ink-soft); }
-.pick-opts { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; align-items: center; margin-top: .25rem; font-size: var(--fs-3); }
 
 /* 开场：一卷开场白，右为身份小立轴与开局戏眼 */
 .opening { display: grid; grid-template-columns: 1fr 13rem; gap: 1.75rem; }

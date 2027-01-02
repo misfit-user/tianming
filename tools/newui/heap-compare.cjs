@@ -9,6 +9,7 @@
 const core = process.env.TM_PLAYWRIGHT_CORE || 'C:/Users/37814/AppData/Local/npm-cache/_npx/31e32ef8478fbf80/node_modules/playwright-core';
 const exe = process.env.TM_CHROMIUM || 'C:/Users/37814/AppData/Local/ms-playwright/chromium-1228/chrome-win64/chrome.exe';
 const { chromium } = require(core);
+const { enter, hush } = require('./start.cjs');
 const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const [ui, scnKey, turnsArg = '1'] = args;
 const SIDS = { 天启: 'sc-tianqi7-1627', 绍宋: 'sc-jianyan1-1127-shaosong', 晚唐: 'sc-tang840-840' };
@@ -93,16 +94,6 @@ const MOCK = JSON.stringify({
     [...byChain.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20).forEach(([k, v]) => console.log(`    ${MB(v).padStart(7)}  ${k.slice(0, 400)}`));
   };
   const click = (sel) => p.evaluate((s) => { const e = document.querySelector(s); if (!e) return false; e.click(); return true; }, sel);
-  // 最多点四十轮：遮罩老点不掉（或页面已崩、取不到）也不在这里干等
-  const settleVeils = async (rounds = 10, cap = 40) => {
-    for (let quiet = 0, n = 0; quiet < rounds && n < cap; n++) {
-      if (await p.evaluate(() => !!document.querySelector('.q-juan-veil'))) {
-        quiet = 0;
-        await p.evaluate(() => { const a = [...document.querySelectorAll('.q-juan-veil footer .q-yapai')].pop(); if (a) a.click(); });
-        await wait(1200);
-      } else { quiet++; await wait(1000); }
-    }
-  };
   console.log(`${ui === 'new' ? '新' : '旧'}界面 ${scnKey}（${sid}） 过回合 ${turns} 次，各时点静候 ${settle / 1000} 秒再量`);
   const tStart = Date.now();
   if (ui === 'new') {
@@ -111,17 +102,8 @@ const MOCK = JSON.stringify({
     await wait(settle);
     await measure('载入（启幕，未开局）');
     await startSampling();
-    await click('.board button.primary');
-    await wait(1500);
-    await p.evaluate((k) => { const it = [...document.querySelectorAll('.pick-list .pick-item')].find((x) => x.innerText.includes(k)); if (it) it.click(); }, scnKey);
-    await wait(500);
-    await click('.q-juan footer .q-yapai');
-    await p.waitForSelector('.opening', { timeout: 120000 });
-    await wait(1500);
-    await click('.q-juan footer .q-yapai');
-    await p.waitForSelector('.scr-desk.on', { timeout: 600000 });
-    await wait(6000);
-    await settleVeils();
+    await enter(p, scnKey, { timeout: 600000 });
+    await hush(p);
   } else {
     await p.goto('http://127.0.0.1:8794/index.html', { timeout: 180000 });
     await p.waitForFunction(() => typeof window.startGame === 'function' && typeof window.doActualStart === 'function' && typeof window._endTurnInternal === 'function' && window.GM && window.P, null, { timeout: 240000 });
@@ -168,7 +150,7 @@ const MOCK = JSON.stringify({
     await sampler;
     if (!res) { console.log(`  第${i}次推演十五分钟没完，不量了`); break; }
     console.log(`  第${i}次推演 ${res.ok ? '完成' : '出错 ' + res.err} ${Math.round((Date.now() - t0) / 1000)} 秒，到第 ${res.turn} 回合；推演当中堆峰值 ${MB(peak)}（第 ${peakAt} 秒）`);
-    if (ui === 'new') await settleVeils(6);
+    if (ui === 'new') await hush(p, 6);
     await wait(settle);
     await measure(`第${i}次推演后`);
     await reportSampling(`第${i}次推演后`);

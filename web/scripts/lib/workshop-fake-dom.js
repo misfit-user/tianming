@@ -221,7 +221,21 @@ function installDarkroom() {
   globalThis.fetch = async (url, init) => { const f = shelf.get(String(url)); return f === undefined ? ask(url, init) : f(); };
   return room;
 }
+// 一支笔：画布上写写画画的都应着，画成什么样不管（只要界面把该画的画得完）
+function installBrush() {
+  const make = document.createElement;
+  document.createElement = (t) => {
+    const el = make(t);
+    if (t !== 'canvas') return el;
+    // 量字给个十见方，调渐变给个接得住颜色的，别的动作应一声就是
+    const reply = { width: 10, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 10, actualBoundingBoxAscent: 10, actualBoundingBoxDescent: 0, addColorStop() {} };
+    const pen = new Proxy({}, { get: (o, k) => (k in o ? o[k] : () => reply), set: (o, k, v) => { o[k] = v; return true; } });
+    el.getContext = (kind) => (kind === '2d' ? pen : null);
+    el.toDataURL = () => 'data:image/png;base64,';
+    return el;
+  };
+}
 // 一份图文件：报得出大小（0 就是打不开的）
 const pictureFile = (w, h, type = 'image/png') => Object.assign(new Blob([w + 'x' + h], { type }), w ? { size0: [w, h] } : null);
 
-module.exports = { installFakeDom, installFakeIdb, installDarkroom, pictureFile, importClosure, copyModules };
+module.exports = { installFakeDom, installFakeIdb, installDarkroom, installBrush, pictureFile, importClosure, copyModules };

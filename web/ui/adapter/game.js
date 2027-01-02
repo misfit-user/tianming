@@ -1,6 +1,6 @@
 // 对界面的门面：新前端只经这里读状态、交动作、听变化。
 //   await game.boot()                       等内核就绪、装上表现函数的替身
-//   game.scenarios()                        剧本目录
+//   game.scenarios() / volume(sid) / fitFor(sid)   剧本目录；一卷先看的几样（开场时的天下、主角）、模型够不够用（adapter/volume.js）
 //   await game.newGame(sid, opts)           开新局（途中发 game:opening，界面演完调 begin()）
 //   await game.advance({ court })           过回合（推演）；进度走 game:advance-progress
 //   game.saves.list() / save(name) / load(key)
@@ -63,6 +63,7 @@ import * as fangzhi from './fangzhi.js';
 import * as yingzao from './yingzao.js';
 import * as ceming from './ceming.js';
 import { standing as standingOf } from './standing.js';
+import { volume, fitFor } from './volume.js';
 
 const w = window;
 const rehearse = () => w.TM?.Referee?.Rehearsal;
@@ -106,22 +107,23 @@ async function boot() {
   return ready;
 }
 
-// 剧本目录（官方剧本懒加载，目录元数据先就绪）。官方与否照剧本派生的目录认——玩过一局，那一卷的全文就换下了懒加载的占位；
-// seat：官方卷从哪儿开场，舆图世界坐标 [x, y]，也派生在目录里
+// 剧本目录（官方剧本懒加载，目录元数据先就绪），官方诸卷照目录的次序在前。官方与否照剧本派生的目录认——玩过一局，那一卷的全文就换下了懒加载的占位、挪到末尾
 function scenarios() {
-  const book = new Map(((w.TMOfficialScenarioManifest || {}).entries || []).map((e) => [e.id, e]));
+  const book = ((w.TMOfficialScenarioManifest || {}).entries || []).map((e) => e.id), at = (s) => (book.includes(s.id) ? book.indexOf(s.id) : book.length);
   return ((w.P && w.P.scenarios) || []).map((s) => ({
     id: s.id, name: s.name || '', era: s.era || '', role: s.role || '', background: String(s.background || ''),
-    official: book.has(s.id) || !!s._lazyOfficial || /官方/.test(s.name || ''), workshop: !!s._workshopPackId, nativeStart: !!s.nativeStart, seat: book.get(s.id)?.seat || null
-  }));
+    official: book.includes(s.id) || !!s._lazyOfficial || /官方/.test(s.name || ''), workshop: !!s._workshopPackId, nativeStart: !!s.nativeStart
+  })).sort((a, b) => at(a) - at(b));
 }
 
 // 等某个事件，或超时、或内核报错（toast）时失败
-function until(event, { timeoutMs = 120000, failOn = null } = {}) {
+// quit：等的当口出了这件事，回话 false
+function until(event, { timeoutMs = 120000, failOn = null, quit = '' } = {}) {
   return new Promise((resolve, reject) => {
     const offs = [];
     const done = (fn, v) => { offs.forEach((off) => off()); fn(v); };
     offs.push(bus.on(event, (p) => done(resolve, p)));
+    if (quit) offs.push(bus.on(quit, () => done(resolve, false)));
     if (failOn) offs.push(bus.on('kernel:toast', (t) => { if (failOn.test(t.text)) done(reject, new Error(t.text)); }));
     const timer = setTimeout(() => done(reject, new Error(`等 ${event} 超时`)), timeoutMs);
     offs.push(() => clearTimeout(timer));
@@ -129,7 +131,7 @@ function until(event, { timeoutMs = 120000, failOn = null } = {}) {
 }
 
 // 开新局。opts：difficulty、useMap（用剧本地图，默认是）、gameMode（yanyi 演义 / strict_hist 严格史实）、refText、saveName。
-// 与老界面开局弹窗一样先把选项放进内核约定的几处，再调内核 startGame；进入游戏（enterGame 之后）时兑现
+// 与老界面开局弹窗一样先把选项放进内核约定的几处，再调内核 startGame；进入游戏（enterGame 之后）时兑现；看完开场白又合上了（opening 的 leave()），回话 false
 async function newGame(sid, { difficulty, useMap = true, gameMode = 'yanyi', refText = '', saveName, rehearsal = false } = {}) {
   await boot();
   if (!rehearsal && rehearse()?.partition()) throw new Error('此窗口只供独立离线预演。普通开卷请用正常窗口。');
@@ -150,10 +152,11 @@ async function newGame(sid, { difficulty, useMap = true, gameMode = 'yanyi', ref
   if (w.GM) w.GM.saveName = name;
   w._pendingSaveName = name;
   if (rehearsal && !rehearse()?.expect(rehearsalLease)) throw new Error('预演开卷资格已失效。');
-  const entered = until('game:entered', { timeoutMs: 600000, failOn: /未找到|剧本错误|剧本加载失败|剧本校验失败|已取消/ });
+  const entered = until('game:entered', { timeoutMs: 600000, failOn: /未找到|剧本错误|剧本加载失败|剧本校验失败|已取消/, quit: 'game:opening-left' });
   try {
     await w.startGame(sid);
     const result = await entered;
+    if (result === false) return false;
     if (rehearsal && (perspective().previewing || !await rehearse()?.bind(rehearsalLease)))
       throw new Error('已开卷，但未能核定隔离的传统回合与本位，裁判预演未开启。');
     return result;
@@ -866,7 +869,7 @@ const dailyMeeting = {
 };
 
 export const game = {
-  boot, scenarios, newGame, advance, leave, saves, act, select, custody, refereeTrial, dailyMeeting, clock, config, edict, docket, letters, audience, satchel, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, seat, standing, setViewAs, observe, stopObserving, possess, canPossess,
+  boot, scenarios, volume, fitFor, newGame, advance, leave, saves, act, select, custody, refereeTrial, dailyMeeting, clock, config, edict, docket, letters, audience, satchel, offices, fiscal, court, army, guoshi, realm, social, archive, bio, mizhao, prison, endgame, fangzhi, yingzao, ceming, wenyuan, keju, gaizhi, turn, battle, keyi, wentian, gongwei, help, perspective, seat, standing, setViewAs, observe, stopObserving, possess, canPossess,
   // 书案显隐时告知内核「是否在局中的案前」（内核的 Esc 暂停、Ctrl+S 案卷等快捷键据此生效）
   setSurface: setGameSurface,
   get viewAs() { return viewAs; },

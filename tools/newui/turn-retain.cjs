@@ -12,6 +12,7 @@
 const core = process.env.TM_PLAYWRIGHT_CORE || 'C:/Users/37814/AppData/Local/npm-cache/_npx/31e32ef8478fbf80/node_modules/playwright-core';
 const exe = process.env.TM_CHROMIUM || 'C:/Users/37814/AppData/Local/ms-playwright/chromium-1228/chrome-win64/chrome.exe';
 const { chromium } = require(core);
+const { ready, enter, hush } = require('./start.cjs');
 const SIDS = { 天启: 'sc-tianqi7-1627', 绍宋: 'sc-jianyan1-1127-shaosong', 晚唐: 'sc-tang840-840' };
 const USAGE = '用法：node tools/newui/turn-retain.cjs <天启|绍宋|晚唐> [--turns=1] [--settle=20] [--watch=0] [--paths]';
 const scnKey = process.argv.slice(2).find((a) => !a.startsWith('--'));
@@ -43,32 +44,11 @@ const MOCK = JSON.stringify({
   const cdp = await ctx.newCDPSession(p);
   await cdp.send('HeapProfiler.enable');
   const gc = async () => { await cdp.send('HeapProfiler.collectGarbage'); await wait(500); await cdp.send('HeapProfiler.collectGarbage'); return (await cdp.send('Runtime.getHeapUsage')).usedSize; };
-  const click = (sel) => p.evaluate((s) => { const e = document.querySelector(s); if (!e) return false; e.click(); return true; }, sel);
-  const settleVeils = async (rounds, cap = 40) => {
-    for (let quiet = 0, n = 0; quiet < rounds && n < cap; n++) {
-      if (await p.evaluate(() => !!document.querySelector('.q-juan-veil'))) {
-        quiet = 0;
-        await p.evaluate(() => { const a = [...document.querySelectorAll('.q-juan-veil footer .q-yapai')].pop(); if (a) a.click(); });
-        await wait(1200);
-      } else { quiet++; await wait(1000); }
-    }
-  };
 
   console.log(`新界面 ${scnKey}（${SIDS[scnKey]}）过 ${turns} 回合，查回合后谁还攥着整局拷贝`);
-  await p.goto('http://127.0.0.1:8794/index.html?ui=new', { timeout: 180000 });
-  await p.waitForFunction(() => document.body.dataset.ready === '1', null, { timeout: 240000 });
-  await wait(2000);
-  await click('.board button.primary');
-  await wait(1500);
-  await p.evaluate((k) => { const it = [...document.querySelectorAll('.pick-list .pick-item')].find((x) => x.innerText.includes(k)); if (it) it.click(); }, scnKey);
-  await wait(500);
-  await click('.q-juan footer .q-yapai');
-  await p.waitForSelector('.opening', { timeout: 120000 });
-  await wait(1500);
-  await click('.q-juan footer .q-yapai');
-  await p.waitForSelector('.scr-desk.on', { timeout: 600000 });
-  await wait(6000);
-  await settleVeils(10);
+  await ready(p, 'http://127.0.0.1:8794/index.html?ui=new');
+  await enter(p, scnKey, { timeout: 600000 });
+  await hush(p);
   await wait(settle);
   console.log(`  进局（回收后）：堆实占 ${MB(await gc())}`);
 
@@ -260,7 +240,7 @@ const MOCK = JSON.stringify({
     polling = false;
     await poller;
     console.log(`  第${n}次推演${res.ok ? '完成' : '出错 ' + res.err} ${Math.round((Date.now() - t0) / 1000)} 秒，到第 ${res.turn} 回合；推演当中堆峰值 ${MB(peak)}（第 ${peakAt} 秒）`);
-    await settleVeils(6);
+    await hush(p, 6);
     await wait(settle);
     await report(`第${n}次推演后（回收后）`);
   }

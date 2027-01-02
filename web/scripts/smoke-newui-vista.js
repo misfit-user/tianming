@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // 启幕、选卷那幅望远的山川（ui/scene/vista.js）借的是局里的舆图：借去是什么样，还回来还是什么样；
-// 窗子窄了，立在两边的榜题也还在画里；镜头动着，榜题照着这一帧的镜头摆，不落后一帧。镜头与推拉用真的（three、scene/map/rig.js）
+// 窗子窄了，左右该看得见的也还在画里。镜头与推拉用真的（three、scene/map/rig.js）
 const assert = require('assert/strict');
 const fs = require('fs');
 const os = require('os');
@@ -47,9 +47,9 @@ Object.defineProperty(globalThis, 'performance', { value: { now: () => now }, co
     uniforms: { uFogColor: v({ x: .91, y: .87, z: .78 }), uLayer: v(1), uFocus: v(.5), uFogNear: v(0), uFogFar: v(0), uRelief: v(1.2), uCam: v(new THREE.Vector3()) },
     pose: rig.pose, setPose: rig.setPose, onFrame: (fn) => { hooks.add(fn); return () => hooks.delete(fn); },
     resize(w, h) { camera.aspect = w / h; camera.updateProjectionMatrix(); },
-    setInteractive: (x) => { said.interactive = x; }, setActive: (x) => { said.active = x; }, setBare: (x) => { said.bare = x; }, setLook: (x) => { said.look = x; }, select: (x) => { said.chosen = x; },
-    worldToScreen(x, y) { tmp.set(x, 2, y).project(camera); return [(tmp.x * .5 + .5) * size.w, (-tmp.y * .5 + .5) * size.h, tmp.z > 1]; }
+    setInteractive: (x) => { said.interactive = x; }, setActive: (x) => { said.active = x; }, setBare: (x) => { said.bare = x; }, setLook: (x) => { said.look = x; }, select: (x) => { said.chosen = x; }
   };
+  const spot = (x, y) => { tmp.set(x, 2, y).project(camera); return [(tmp.x * .5 + .5) * size.w, (-tmp.y * .5 + .5) * size.h, tmp.z > 1]; };   // 图上一处此刻在屏上哪里
   const frame = (dt = 1 / 60) => { now += dt * 1000; rig.update(dt, said.interactive); for (const fn of hooks) fn(0, camera, dt); };
   const eye = () => [...camera.projectionMatrix.elements, ...camera.position.toArray(), ...camera.quaternion.toArray()].map((x) => +x.toFixed(6));
   const window_ = (w, h) => { Object.assign(size, { w, h }); map.resize(w, h); };
@@ -70,14 +70,14 @@ Object.defineProperty(globalThis, 'performance', { value: { now: () => now }, co
   assert.ok(!vista.opened && !hooks.size && !on.pointermove && !said.bare && said.look === LOOK_QINGLV, '底下的诸件照旧，不再每帧来动镜头');
   assert.ok(map.scene.background === 'desk' && map.uniforms.uLayer.value === 1 && map.uniforms.uFocus.value === .5, '天色、看法与辖区的浓淡照旧');
 
-  // ———— 立在图上的 ————
+  // ———— 各样窗口 ————
   root.dataset.motion = 'less';
   const seats = [[1228, 541.8], [1215.6, 662.6], [1078.8, 654.6]];      // 京师、亳州、长安
   for (const [w, h] of [[1920, 1080], [2560, 1080], [1366, 768], [1024, 768], [844, 390]]) {
     window_(w, h);
     vista.open();
     frame();
-    const out = seats.map(([x, y]) => vista.spot(x, y)).filter(([x, y, behind]) => behind || x < w * .05 || x > w * .95 || y < h * .4 || y > h * .97);
+    const out = seats.map(([x, y]) => spot(x, y)).filter(([x, y, behind]) => behind || x < w * .05 || x > w * .95 || y < h * .4 || y > h * .97);
     assert.deepEqual(out, [], `${w}×${h}：三处都在画里`);
     vista.close();
   }
@@ -86,17 +86,13 @@ Object.defineProperty(globalThis, 'performance', { value: { now: () => now }, co
   root.dataset.motion = 'full';
   window_(1920, 1080);
   vista.open();
-  const lag = [];                                                        // 画的那一刻 three 自己会把镜头更新到底，拿那时的位置比
-  let seen = null;
-  vista.onFrame(() => { seen = vista.spot(...seats[0]); });
   const goal = { target: [1230, 0, 560], dist: 520, polar: 1.2, az: .4 };
   let landed = 0, last = null, leap = 0;
-  const flying = (sec, to) => { vista.fly(to, 2).then(() => { landed++; }); for (let i = 0; i < sec * 60; i++) { frame(); camera.updateMatrixWorld(); const p = vista.spot(...seats[0]); lag.push(Math.hypot(p[0] - seen[0], p[1] - seen[1])); if (last) leap = Math.max(leap, Math.abs(vista.pose.dist - last)); last = vista.pose.dist; } };
+  const flying = (sec, to) => { vista.fly(to, 2).then(() => { landed++; }); for (let i = 0; i < sec * 60; i++) { frame(); if (last) leap = Math.max(leap, Math.abs(vista.pose.dist - last)); last = vista.pose.dist; } };
   flying(1, goal);
   flying(2.1, { dist: 700 });                                            // 半路改了主意
   await null;
   assert.ok(Math.abs(vista.pose.dist - 700) < 1e-6 && leap < 12, `自半路接着飞，不回头也不跳（一帧最多走 ${leap.toFixed(1)}）`);
-  assert.ok(Math.max(...lag) < .01, `镜头动着，图上立的不落后（最多差 ${Math.max(...lag).toFixed(2)} 像素）`);
   assert.equal(landed, 1, '只有飞到了的那一趟算到');
   vista.lift(4);
   frame();

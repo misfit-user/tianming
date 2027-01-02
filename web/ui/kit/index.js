@@ -12,4 +12,7 @@ export { clock, lipai } from './components/clock.js';
 export { kewei } from './components/kewei.js';
 export { jing, menOn, tierOf } from './components/jing.js';
 export { xiang } from './components/xiang.js';
+export { juanshen, zhibei } from './components/juanshen.js';
+export { huaquan } from './components/huaquan.js';
 export { renxuan } from './components/renxuan.js';
+export { shuwen, shuzi } from './components/shuwen.js';

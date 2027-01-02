@@ -1184,6 +1184,7 @@
     return lines.join('\n');
   }
 
+  var MINDS = '【人物自己拿主意】这一局里有名有姓的人，平日要什么、站哪边、怎么看人、写什么信、办什么事，都由他本人定，办了的已经在案单上。你写他碰上了什么、事情办成怎样、旁人怎么应；要他知道一件事，调 message 送到他那里，往后他自己会应，不必替他起意、代他表态。忠诚、野心、立场、志向、亲疏、改投，只在这段日子的事真把他逼到那一步时才动，动了他本人会知道。没名没姓的众人照旧由你写。';
   function buildPerspectiveBlock(game) {
     if (TM.PerspectiveInfer && typeof TM.PerspectiveInfer.buildPromptBlock === 'function') {
       try {
@@ -1241,6 +1242,7 @@
     sections.push(buildOfficialRuleIndexBlock());
     sections.push(buildScenarioBlock(game, cfg));
     sections.push(buildPerspectiveBlock(game));
+    if (TM.Actors && TM.Actors.on(game)) sections.push(MINDS); // 人物自己动（演5d）
 
     var dirBlock = buildDirectivesBlock(game);
     if (dirBlock) sections.push(dirBlock);

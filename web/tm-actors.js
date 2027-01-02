@@ -228,7 +228,8 @@
     if (str(ch.officialTitle) && items.some(function (x) { return x.kind === '交办' || x.kind === '详文'; })) basis.push({ type: 'char_in_office', charId: str(ch.id), name: ch.name, position: str(ch.officialTitle) });
     var put = TM.Timeline.schedule(G, { kind: 'due', day: from + (rankOf(items) >= 3.5 ? LIMITS.easy : LIMITS.land), shichen: SLOTS - 1, title: ch.name + '拿主意', basis: TM.Timeline.checkBasis(G, basis).ok ? basis : basis.slice(0, 1), payload: { handler: 'actor-land', flight: id }, visibility: 'hidden', autoPause: false, source: { volume: 'actors' } });
     if (!put.ok) return null;
-    var f = { id: id, who: str(ch.id), day: day, from: from, entry: put.id, items: items };
+    // aims：志1、志2 是哪几个；fates：这回给他看的是哪几桩心思的变化。想的当口推演改了，照起算时的认（演5d）
+    var f = { id: id, who: str(ch.id), day: day, from: from, entry: put.id, items: items, aims: M().goals(ch).map(function (g) { return str(g.id); }), fates: M().fresh(p).map(function (x) { return x.id; }) };
     b.flights.push(f);
     b.quota.push({ day: day, who: str(ch.id), from: items.map(function (x) { return str(x.from && x.from.id); }).filter(function (x, i, all) { return x && all.indexOf(x) === i; }), ring: b.cast && b.cast.near && b.cast.near.indexOf(str(ch.id)) >= 0 ? '近' : '远', soul: how.soul || undefined, over: how.over || undefined });
     p.flight = id;
@@ -403,7 +404,7 @@
     });
     // 看过没回的信留在他手上，往后想回还回得了，只是不再催
     held.forEach(function (x) { var l = letterOf(G, x); if (l && l._heldUntilDay == null && TM.CourierLetters.canReply(G, l, ch)) TM.CourierLetters.hold(G, l.id, null, '看过了，没有作复'); });
-    var mind = M().settle(G, ch, reply, f.id);
+    var mind = M().settle(G, ch, reply, f.id, f);
     p = M().of(G, ch);
     p.landed = day;
     if (G.actors.floor) Object.keys(G.actors.floor.woke).forEach(function (k) { arr(G.actors.floor.woke[k]).forEach(function (w) { if (w.who === str(ch.id)) w.done = true; }); });

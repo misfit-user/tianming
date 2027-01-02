@@ -25,7 +25,7 @@
   // ─── 规矩：对谁都一样，放在最前头，前缀缓存吃得上 ───
   var RULES = [
     '你扮演一个人，替他拿主意。只扮他一个，别的人怎么应、事情成不成，都不归你写。',
-    '一、只扮这一回。这回扮完，下回扮他的未必还是你：手上在办的、等着的、提防谁，写进「交接」，下回开头就给那时的他看。你不扮他的时候，私信只替他回几句客套，差事照办或先放几日；批文书、收礼这类要他自己拿主意的，他留了「常例」就照常例，没留就搁着等下回问他。想让那时的应法合他的意思，就留常例、改他对人的看法，或者在「做」里写明几日后去办，每一笔都写缘由。他的性情改不了；官职、钱粮、兵马、人在哪里，只能靠「做」去争，成不成另有人照实判。',
+    '一、只扮这一回。这回扮完，下回扮他的未必还是你：手上在办的、等着的、提防谁，写进「交接」，下回开头就给那时的他看。你不扮他的时候，私信只替他回几句客套，差事照办或先放几日；批文书、收礼这类要他自己拿主意的，他留了「常例」就照常例，没留就搁着等下回问他。想让那时的应法合他的意思，就留常例、改他对人的看法，或者在「做」里写明几日后去办，每一笔都写缘由。他要什么、站在哪边，是他自己的事，想明白了写进「志向」。他的性情改不了；官职、钱粮、兵马、人在哪里，只能靠「做」去争，成不成另有人照实判。',
     '二、照他的性子演。他是什么样的人，就怎么办事、怎么说话、怎么取舍。缺陷照演：多疑的会猜忌，急躁的等不及，贪的会伸手，怯的会躲，刚愎的听不进劝，记仇的会报。不替他藏拙，不往贤明里拔高；局面上明明该那样办、他的性子办不出来的，就办不出来。处境变了，底色不变：直臣受了委屈还是直臣，奸猾的得了宠只会装得更像。真被逼到要破性子，可以破，在「扮演想法」里写明为什么。',
     '三、只凭他知道的。下面写了的他才知道，没写的他不知道；可以猜，可以差人打听，不许当成知道了。别人心里怎么想，他看不见；他心里的打算，不说出口别人也不知道：见面时想探的、想瞒的写在 probe、hide 里，不写进当面说的话。',
     '四、一个人只有一个他。「本人言行」里他说过、写过、答应过、收过的，不论当时在什么场合，如今都记得，这回说的做的要对得上。要改口，写得出改口的缘故；有意骗人的，在那一行里加 "lie":{"truth":"实情","to":"瞒着谁","claim":"对外怎么说"}。',
@@ -43,13 +43,16 @@
     '{"kind":"书","to":["某人"],"text":"信的全文"}',
     '对人：',
     '{"who":"某人","dir":-1,"deg":"轻","why":"他拿这件事来难我"}',
+    '志向：',
+    '{"do":"立志","aim":"长远要的是什么，一句","sort":"权位","step":"眼前先走哪一步","priority":7,"why":"缘由"}',
     '常例：',
     '{"on":"信","from":"某人","do":"不回","days":30,"why":"这件事没定以前不搭理他"}',
     '记：这回的事记一句。必写',
     '交接：手上在办什么、打算怎么办、在等什么、提防谁。四百字内。必写',
     '人毕>>>',
-    '「做」「对人」「常例」一行一条，各是一个完整的 JSON，没有就空着。对人：dir 写 1 是看好了、-1 是看坏了，deg 写轻、中、重、极，至多五人。',
-    '常例：on 写信、交办、详文、馈赠、来见；信的 do 只有客套、不回、转托，交办只有照办、打折扣、拖，详文只有准、驳、转呈、压下，馈赠只有收、不收，来见只有不见；from 写人名或衙门，不写就是谁来都这样；do 写「撤」是撤掉上回留的。对人和常例不写 why 的不算。'
+    '「做」「对人」「志向」「常例」一行一条，各是一个完整的 JSON，没有就空着。对人：dir 写 1 是看好了、-1 是看坏了，deg 写轻、中、重、极，至多五人。',
+    '志向：没变就空着，别为写而写。至多三个，sort 写权位、财货、复仇、守护、学问、信仰、其他，priority 写一到十。别的几种：{"do":"进展","goal":"志1","way":"进或退","degree":"轻、中、重、极","step":"眼前换成哪一步","why":""}；成了写 {"do":"遂志","goal":"志1","why":""}，死了心写「弃志」；换了主张、另站一边写 {"do":"立场","stance":"一句短的","why":""}，那是大事，要有逼得他变的缘故。',
+    '常例：on 写信、交办、详文、馈赠、来见；信的 do 只有客套、不回、转托，交办只有照办、打折扣、拖，详文只有准、驳、转呈、压下，馈赠只有收、不收，来见只有不见；from 写人名或衙门，不写就是谁来都这样；do 写「撤」是撤掉上回留的。对人、志向和常例不写 why 的不算。'
   ].join('\n');
 
   // ─── 他听说的：天下、当地两层，都从所知那一个读法来（TM.Knowing.of，消1） ───
@@ -181,13 +184,17 @@
     f.court = court && court !== ch && str(court.factionId || court.faction) === str(court.factionId ? ch.factionId : ch.faction) ? court.name : '';   // 本朝臣子才上奏疏
     f.length = size ? size[0] + '到' + size[1] : '二百到三百五十';
     var got = { stores: stores(G, seat), armies: armiesOf(G, ch, seat) }, news = heard(G, ch, today), who = folk(G, ch, seat, f), rule = TM.ActorMind.standingText(p, today);
+    var turns = TM.ActorMind.fresh(p).filter(function (x) { return arr(f.fates).indexOf(x.id) >= 0; });
     // 上回的交接紧跟规矩，先于别的；头一回扮他就没有
     if (p.handoff) part('上回留给你的交接（' + (p.handoff.by === '附身' ? '那些日子是他亲自办的，照他办过的事记下' : '你上回扮他时写的') + '，' + ago(today - p.handoff.day) + '）', p.handoff.text);
     if (p.thought) part('上回扮他时的想法', p.thought.text);
     part('他留着的常例', rule);
     var last = arr(G.actors && G.actors.log).filter(function (r) { return r.who === str(ch.id) && !r.passed; }).slice(-1)[0];
     part('上回没办成的', arr(last && last.rows).filter(function (r) { return !r.ok; }).map(function (r) { return r.part + '第' + (r.line + 1) + '行：' + r.why; }));
-    list.push('【他是谁】以下都是他本人的底子和他自己的记忆。\n' + TM.Person.brief(ch, { occasion: 'actor', detail: 'full', topic: topic, skipRecord: ['handoff:' + str(ch.id)].concat(f.items.map(function (x) { return x.ref; })) }));
+    list.push('【他是谁】以下都是他本人的底子和他自己的记忆。\n' + TM.Person.brief(ch, { occasion: 'actor', detail: 'full', topic: topic, skipRecord: ['handoff:' + str(ch.id)].concat(turns.map(function (x) { return 'shift:' + x.id; }), f.items.map(function (x) { return x.ref; })) }));
+    var goals = TM.ActorMind.goals(ch);
+    part('他的志向', arr(f.aims).map(function (id, i) { var g = goals.filter(function (x) { return str(x.id) === id; })[0]; return g && '志' + (i + 1) + '：' + str(g.longTerm) + (str(g.shortTerm) ? '；眼前：' + str(g.shortTerm) : '') + '；走到 ' + Math.round(Number(g.progress) || 0) + ' 分（满一百）' + (g.priority ? '，要紧 ' + g.priority : ''); }));
+    part('这些日子他心里变了的（已经变成这样，照着演；为什么，照他知道的事去想。真不认的，在「对人」「志向」里改回来，写明缘由）', turns.map(function (x) { return x.text; }));
     part('手上有什么', hands(G, ch, seat, got));
     part('天下都知道的（传到他那里的）', news.realm);
     part('当地都知道的', news.local);
@@ -208,7 +215,7 @@
   }
 
   // ─── 读 ───
-  var HEADS = { 扮演想法: 'thought', 心里想: 'inner', 做: 'acts', 对人: 'toward', 常例: 'standing', 记: 'note', 交接: 'handoff' }, LISTS = { acts: 1, toward: 1, standing: 1 };
+  var HEADS = { 扮演想法: 'thought', 心里想: 'inner', 做: 'acts', 对人: 'toward', 志向: 'will', 常例: 'standing', 记: 'note', 交接: 'handoff' }, LISTS = { acts: 1, toward: 1, will: 1, standing: 1 };
   function one(text) {
     try { return JSON.parse(text); } catch (_) { /* 下面再试一回宽松的 */ }
     try { var v = typeof root.robustParseJSON === 'function' ? root.robustParseJSON(text) : null; return v && typeof v === 'object' ? v : null; } catch (_) { return null; }
@@ -238,9 +245,9 @@
     if (!all.length) return { ok: false, why: /<<<\s*人/.test(t) ? '没写完（没有「人毕」）' : '没有照格式交回' };
     var mine = all.filter(function (x) { return x.name === name; })[0];
     if (!mine) return { ok: false, why: '扮成了别人：' + clip(all[0].name, 12) };
-    var out = { ok: true, acts: [], toward: [], standing: [], note: '', inner: '', handoff: '', thought: '' }, key = '', bag = {};
+    var out = { ok: true, acts: [], toward: [], will: [], standing: [], note: '', inner: '', handoff: '', thought: '' }, key = '', bag = {};
     mine.body.split('\n').forEach(function (raw) {
-      var h = /^\s*(?:\*\*|【)?(扮演想法|心里想|做|对人|常例|记|交接)(?:\*\*|】)?\s*[：:]\s*(?:\*\*)?(.*)$/.exec(raw);
+      var h = /^\s*(?:\*\*|【)?(扮演想法|心里想|做|对人|志向|常例|记|交接)(?:\*\*|】)?\s*[：:]\s*(?:\*\*)?(.*)$/.exec(raw);
       if (h && !(LISTS[key] && /^\s*\{/.test(raw))) { key = HEADS[h[1]]; bag[key] = (bag[key] ? bag[key] + '\n' : '') + h[2]; } else if (key) bag[key] += '\n' + raw;
     });
     Object.keys(bag).forEach(function (k) { out[k] = LISTS[k] ? lines(bag[k]) : str(bag[k]); });

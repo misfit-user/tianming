@@ -849,7 +849,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-data-model.js?v=20260928-release1353"></script>
 <!-- R135 (2026-04-25) tm-utils 拆分 → utils + ai-infra -->
 <script src="tm-start-contracts.js?v=20260928-release1353"></script>
-<script src="tm-utils.js?v=20261223-speaker-view"></script>
+<script src="tm-utils.js?v=20270102-actor-persons"></script>
 <script src="tm-faction-books.js?v=20261231-referee-verdict4"></script>
 <!-- 2026-07-04 起居注单一写口(gm:qijuHistory 收口)·须在所有写手之前 -->
 <script src="tm-qiju-ledger.js?v=20260928-release1353"></script>
@@ -932,7 +932,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-referee-journal.js?v=20261228-referee-movers1"></script><!-- 推演日志（推演两分·推1d）·每一轮的回答与回执存本机 IndexedDB（只留一份，不存提示词与密钥）·中途关了游戏重开时世界指纹对得上就能续办·推1d 起还没有地方调它 -->
 <script src="tm-referee-delegate.js?v=20261231-referee-verdict4"></script><!-- 分办与子裁判（推演两分·推1e）·同一个循环、同一份系统词和工具清单·只办分给它的几件·交回每件的着落与结案摘要·调用期取用循环·推1e 起还没有地方调它 -->
 <script src="tm-referee-loop.js?v=20261231-referee-verdict4"></script><!-- 裁判的循环 TM.Referee.createRun·发收办记、收工闸、3.12 的停法、到水位才腾上下文、停下后三选（继续、就此收束、撤回整次）、写推演日志与续办·每条对话记着看过的（先看后写用）·调用期取用多轮调法与 AgentKernel·推1b 起还没有地方调它 -->
-<script src="tm-referee-writes.js?v=20270102-actor-knowing"></script><!-- 裁判的写口·架子（推演两分·推2-1）·一类事一个工具、参数定死·折成那一类字段的一条经现有落账代码单独落·整笔一次原子写·回执写谁、哪一方、原来、现在·认不出的给近似候选·落了的记在它办的那件下·写前闸（推2-4）：按来处开关、数得是有限数、同件同向先不落（写明是另一笔才落）、先看后写·现值另有人的「所在」（在哪、正往哪、约剩几日、下狱被俘等；执者记的是编号的照名号写）、人的「功名」（出身、功名几阶、近期功绩）、人的「目标」（记着的目标：编号、哪类、长志、近步、进展、要紧；只记一句的旧档那句）、「物品」（持有者、玩家已得没有）·推2 起还没有地方调它 -->
+<script src="tm-referee-writes.js?v=20270102-actor-persons"></script><!-- 裁判的写口·架子（推演两分·推2-1）·一类事一个工具、参数定死·折成那一类字段的一条经现有落账代码单独落·整笔一次原子写·回执写谁、哪一方、原来、现在·认不出的给近似候选·落了的记在它办的那件下·写前闸（推2-4）：按来处开关、数得是有限数、同件同向先不落（写明是另一笔才落）、先看后写·现值另有人的「所在」（在哪、正往哪、约剩几日、下狱被俘等；执者记的是编号的照名号写）、人的「功名」（出身、功名几阶、近期功绩）、人的「目标」（记着的目标：编号、哪类、长志、近步、进展、要紧；只记一句的旧档那句）、「物品」（持有者、玩家已得没有）·推2 起还没有地方调它 -->
 <script src="tm-referee-paths.js?v=20261231-referee-verdict4"></script><!-- 裁判：局里的东西怎么找、怎么指、哪些是算出来的 -->
 <script src="tm-referee-write-death.js?v=20261231-referee-verdict4"></script><!-- 裁判的写口「生死」（推演两分·推2-1）·死、诈死·各方的人都认·过严格预检再走唯一的死亡落账·同名的不落·推2 起还没有地方调它 -->
 <script src="tm-referee-write-faction.js?v=20261231-referee-verdict4"></script><!-- 裁判的写口「势力」（推演两分·推2b-3）·继承、立国、灭亡、消长、和战（关系、宣战、讲和、盟约、封臣）：换首领、立新势力、灭一个势力、实力财力升降、两方交好交恶、宣战（背约要写明）、讲和、立约毁约、称臣脱离改贡·各经落账器在一次原子写里落回写里抽出的那段（游戏里还没有地方调，推3 接） -->
@@ -958,7 +958,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-referee-world.js?v=20261231-referee-verdict7"></script><!-- 给裁判看的底：剧本自己的规矩、开卷那一刻的天下 -->
 <script src="tm-referee-orders.js?v=20261231-referee-verdict7"></script><!-- 裁判：玩家的令怎么立案，一道一件、认矛盾、归并案头、写回诏令簿 -->
 <script src="tm-referee-read-tools.js?v=20261229-referee-reach1"></script><!-- 裁判：只读工具集与先看后写闭环（M2） -->
-<script src="tm-referee-prompt.js?v=20261231-referee-verdict4"></script><!-- 裁判：系统词、模块化规矩包与心得记要（M2） -->
+<script src="tm-referee-prompt.js?v=20270102-actor-persons"></script><!-- 裁判：系统词、模块化规矩包与心得记要（M2） -->
 <script src="tm-referee-casebook.js?v=20261231-referee-verdict7"></script><!-- 裁判：通用案单、五必审面与会话装配（M2） -->
 <script src="tm-referee-movers.js?v=20261230-actor-merge"></script><!-- 各方的动议：别的势力、有名有姓的人这一段自己要做什么，立进案单交裁判判 -->
 <script src="tm-referee-historian.js?v=20261231-referee-verdict4"></script><!-- 裁判的史官：按回执写史，单独一次调用，写完对账 -->
@@ -1123,8 +1123,8 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-endturn-ai-sc1-budget.js?v=20260928-release1353"></script>
 <script src="tm-endturn-ai.js?v=20261215-referee-proof4"></script>
 <script src="tm-faction-war-events.js?v=20261213-ledger-audit"></script>
-<script src="tm-endturn-apply.js?v=20270102-actor-knowing"></script>
-<script src="tm-endturn-apply-stages.js?v=20270102-actor-knowing"></script><!-- apply解构S2·stages须紧随origin(运行时ns.stages解析·writeBack dispatcher调用期取)·勿动位置 -->
+<script src="tm-endturn-apply.js?v=20270102-actor-persons"></script>
+<script src="tm-endturn-apply-stages.js?v=20270102-actor-persons"></script><!-- apply解构S2·stages须紧随origin(运行时ns.stages解析·writeBack dispatcher调用期取)·勿动位置 -->
 <script src="tm-endturn-followup-helpers.js?v=20270102-actor-knowing"></script><!-- 第十九拆·helpers须在origin之前(填TM.__etFollowupParts bucket·origin顶alias回绑)·勿动位置 -->
 <script src="tm-endturn-followup.js?v=20270102-actor-knowing"></script>
 <script src="tm-endturn-record.js?v=20260928-release1353"></script>
@@ -1439,10 +1439,10 @@ console.log('天命游戏脚本开始加载...');
 <!-- 推演按视角内核（换人·换3，2026-12-06）：世界层与视角层两分、上场两圈、三档词表、皇帝AI粗办与年谱邸报 -->
 <script src="tm-perspective-infer.js?v=20261206-perspective-phase3"></script>
 <script src="tm-actor-log.js?v=20261229-actor-kernel"></script><!-- 演员日志的本机存处(推演两分·演2) -->
-<script src="tm-actor-mind.js?v=20270102-actor-meet"></script><!-- 演员线·他心里的东西:交接、扮演想法、常例、对人的看法 -->
+<script src="tm-actor-mind.js?v=20270102-actor-persons"></script><!-- 演员线·他心里的东西:交接、扮演想法、常例、对人的看法 -->
 <script src="tm-actor-inbox.js?v=20270102-actor-powers"></script><!-- 演员线·今天有什么到了谁手里 -->
-<script src="tm-actors.js?v=20270102-actor-powers"></script><!-- 演员内核(推演两分·演2)·挂在日拍上·须在时间线、行动单、驿递、按视角推演之后 -->
-<script src="tm-actor-model.js?v=20270102-actor-powers"></script><!-- 演员调模型(推演两分·演3)·拼他的请求、读他交回的主意 -->
+<script src="tm-actors.js?v=20270102-actor-persons"></script><!-- 演员内核(推演两分·演2)·挂在日拍上·须在时间线、行动单、驿递、按视角推演之后 -->
+<script src="tm-actor-model.js?v=20270102-actor-persons"></script><!-- 演员调模型(推演两分·演3)·拼他的请求、读他交回的主意 -->
 <script src="tm-actor-meet.js?v=20270102-actor-meet"></script><!-- NPC 之间的见(推演两分·演4)·说完了的整理一份纪要·须在演员调模型之后 -->
 <script src="tm-circuit-governance.js?v=20260928-release1353"></script>
 <script src="tm-circuit-governor-effects.js?v=20260928-release1353"></script>

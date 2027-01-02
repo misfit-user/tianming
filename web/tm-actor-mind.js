@@ -1,4 +1,4 @@
-// tm-actor-mind.js — 演员线·他心里的东西：交接、扮演想法、常例、对人的看法、演员日志（推演两分·演2，tuiyan-liangfen.md 5.12）
+// tm-actor-mind.js — 演员线·他心里的东西：交接、扮演想法、常例、对人的看法、志向和立场、演员日志（推演两分·演2、演5d，tuiyan-liangfen.md 5.12、5.20）
 //
 // 扮一个人只扮这一回。这回扮完交接，下回开扮先读：换一次调用、换本地判断、换玩家附身，接着的都是同一个人。
 //
@@ -12,8 +12,8 @@
   var TM = root.TM = root.TM || {};
   if (TM.ActorMind) return;
 
-  // 〔初值〕交接 400 字、扮演想法 600 字、常例 8 条管 90 日、一回改 5 个人的看法、日志留 30 日
-  var LIMITS = { handoff: 400, thought: 600, standing: 8, days: 90, toward: 5, logDays: 30 };
+  // 〔初值〕交接 400 字、扮演想法 600 字、常例 8 条管 90 日、一回改 5 个人的看法、日志留 30 日；志向一句 40 字、立场 30 字，心思怎么变的记 12 笔
+  var LIMITS = { handoff: 400, thought: 600, standing: 8, days: 90, toward: 5, logDays: 30, aim: 40, stance: 30, shifts: 12 };
   // 例行的应法：常例只能从这里选，本地判断也只会这几样（5.7 那张表）
   var HOWS = {
     信: ['客套', '不回', '转托'],
@@ -95,12 +95,81 @@
     return { ok: true, what: '对' + other.name + (by > 0 ? '好了' : '坏了') + Math.abs(by) + '分', by: by };
   }
 
+  // ─── 志向和立场（演5d）：他自己定。落的是人身上那一份，和裁判写的同一处、走同一段落法（tm-endturn-apply.js） ───
+  var SORTS = { 权位: 'power', 财货: 'wealth', 复仇: 'revenge', 守护: 'protect', 学问: 'knowledge', 信仰: 'faith', 其他: 'custom' };
+  /** 他记着的志向，照记的先后；只记一句的旧档当一个（编号 goal_0，和落法那段一样） */
+  function goals(ch) {
+    var list = arr(ch.personalGoals).filter(obj);
+    return list.length || !str(ch.personalGoal) ? list : [{ id: 'goal_0', longTerm: ch.personalGoal, progress: 0, priority: 5 }];
+  }
+  function will(G, ch, raw, ref, was) {
+    var apply = TM.Endturn && TM.Endturn.AI && TM.Endturn.AI.apply, what = str(raw && raw['do']), why = str(raw && raw.why), at = /^志?([1-9])$/.exec(str(raw && raw.goal)), g = at && was[at[1] - 1], row = { characterId: ch.id, name: ch.name, own: true }, aim, got, said, step = clip(raw && raw.step, LIMITS.aim), rank = Number(raw && raw.priority), by;
+    if (!why) return { ok: false, why: '缺缘由' };
+    if (!apply || !apply.landGoalUpdate || !apply.landCharUpdate || root.GM !== G) return { ok: false, why: '志向那本账没装上' };
+    if (what === '立场') {
+      aim = clip(raw.stance, LIMITS.stance);
+      if (!aim || aim === str(ch.stance)) return { ok: false, why: aim ? '本来就是这个立场' : '立场要写 stance' };
+      got = apply.landCharUpdate({ characterId: ch.id, name: ch.name, new_stance: aim }, { referee: true }); said = '立场改成「' + aim + '」';
+    } else {
+      if (['立志', '进展', '遂志', '弃志'].indexOf(what) < 0) return { ok: false, why: '志向只有立志、进展、遂志、弃志、立场' };
+      if (rank >= 1 && rank <= 10) row.priority = Math.round(rank);
+      if (what === '立志') {
+        aim = clip(raw.aim, LIMITS.aim);
+        if (!aim) return { ok: false, why: '立志要写 aim' };
+        if (goals(ch).some(function (x) { return str(x.longTerm) === aim; })) return { ok: false, why: '已经有这个志向' };
+        Object.assign(row, { action: 'add', goalId: 'goal_' + ref, longTerm: aim, type: SORTS[str(raw.sort)] || 'custom', shortTerm: step }); said = '立志「' + aim + '」';
+      } else {
+        if (!g) return { ok: false, why: '写明是哪一个志向（志1、志2……）' };
+        row.goalId = str(g.id); aim = row.goalText = g.longTerm;
+        if (what === '进展') {
+          by = (DEGREES[str(raw.degree)] || 0) * (str(raw.way) === '退' ? -1 : 1);
+          if (!by && !step && !row.priority) return { ok: false, why: '进展要写走了多远（way、degree）、眼前一步 step 或者 priority' };
+          row.action = 'update'; if (step) row.shortTerm = step;
+          if (by) row.progress = Math.max(0, Math.min(100, (Number(g.progress) || 0) + by));
+          said = '「' + clip(aim, 20) + '」' + (by ? '走到' + row.progress + '分' : '') + (step ? '，眼前「' + step + '」' : '');
+        } else { row.action = what === '遂志' ? 'complete' : 'abandon'; said = '「' + clip(aim, 20) + '」' + (what === '遂志' ? '遂了愿' : '放下了'); }
+      }
+      got = apply.landGoalUpdate(row, { referee: true });
+    }
+    if (got !== true) return { ok: false, why: str(got) || '没落下' };
+    shift(G, ch, { id: ref, text: said + '，因为' + clip(why, 60) });
+    return { ok: true, what: said };
+  }
+  // 心思怎么变的：自己改的带缘由；裁判替他定的只写结果（缘由是它全看得见写下的，他未必知道）
+  function shift(G, ch, row) { var p = of(G, ch); row.day = today(G); p.shifts = arr(p.shifts).filter(function (x) { return x.id !== row.id; }).concat(row).slice(-LIMITS.shifts); }
   /**
-   * 这回扮完，把他心里的落下：对人、常例、记、交接、扮演想法。做的那几张行动单不在这里办。
+   * 裁判动了谁的心思（忠诚、野心、立场、志向、亲疏、改投）：照落，不拦（〇章 0.3）。告诉本人，下回扮他认得出来，不至于一边变了心、一边不知道。
+   * landed 是写口真落下的批 [{field,row}]；回动到了谁
+   */
+  function fated(G, landed, ref) {
+    var out = [];
+    function tell(who, text) {
+      var ch = TM.Acts.person(G, who);
+      if (!text || !ch || !TM.ActorInbox.free(G, ch)) return;
+      shift(G, ch, { id: 'fate:' + (G.turn || 1) + ':' + ref + ':' + out.length, by: '推演', text: text });
+      out.push(ch.name);
+    }
+    function drift(what, by) { return by ? what + (by > 0 ? '长了' : '减了') + Math.abs(by) + '分' : ''; }
+    arr(landed).forEach(function (l) {
+      var r = l.row || {}, me = { id: r.characterId, name: r.name || r.character }, aim = '「' + clip(r.longTerm || r.goalText, LIMITS.aim) + '」';
+      if (l.field === 'char_updates') tell(me, [drift('对主上的忠心', r.loyalty_delta), drift('野心', r.ambition_delta), r.new_stance ? '立场成了「' + r.new_stance + '」' : ''].filter(Boolean).join('，'));
+      else if (l.field === 'goal_updates') tell(me, r.action === 'add' ? '有了志向' + aim : r.action === 'complete' ? aim + '遂了愿' : r.action === 'abandon' ? aim + '放下了' : aim + '有了进退');
+      else if (l.field === 'allegiance_changes') tell({ id: r.character, name: r.character }, '改投了别家');
+      else if (l.field === 'affinity_changes') { tell({ id: r.aId, name: r.a }, drift('和' + r.b + '的交情', r.delta)); tell({ id: r.bId, name: r.b }, drift('和' + r.a + '的交情', r.delta)); }
+    });
+    return out;
+  }
+  function fresh(p) { return arr(p && p.shifts).filter(function (x) { return x.by === '推演' && !x.told; }); }
+
+  /**
+   * 这回扮完，把他心里的落下：对人、常例、志向、记、交接、扮演想法。做的那几张行动单不在这里办。
    * 回每一行落没落、为什么；缺了必交的，照记「缺某样」，下回扮他时提醒。
    */
-  function settle(G, ch, reply, ref) {
-    var p = of(G, ch), day = today(G), rows = [], lost = [];
+  function settle(G, ch, reply, ref, f) {
+    // f 是这一回：请求里给他看过哪几桩心思的变化（fates），志1、志2 是哪几个（aims）——想的当口推演改过，照当时的编号认
+    var p = of(G, ch), day = today(G), rows = [], lost = [], now = goals(ch), was = f && f.aims ? arr(f.aims).map(function (id) { return now.filter(function (g) { return str(g.id) === id; })[0]; }) : now.slice();
+    arr(p.shifts).forEach(function (x) { if (f && arr(f.fates).indexOf(x.id) >= 0) x.told = true; });
+    arr(reply.will).forEach(function (r, i) { var got = will(G, ch, r, ref + ':志' + i, was); rows.push({ part: '志向', line: i, ok: got.ok, what: got.what || '', why: got.why || '' }); });
     arr(reply.toward).forEach(function (r, i) {
       var got = i < LIMITS.toward ? toward(G, ch, r, ref + ':对人' + i) : { ok: false, why: '一回至多改' + LIMITS.toward + '个人' };
       rows.push({ part: '对人', line: i, ok: got.ok, what: got.what || '', why: got.why || '' });
@@ -156,6 +225,7 @@
     if (!p) return out;
     arr(G.actors.log).forEach(function (r) { if (r.who === id && str(r.inner)) out.push({ ref: 'mind:' + r.id, layer: 'mind', day: r.day, mine: true, head: '心里想', text: r.inner }); });
     var rule = standingText(p, day);
+    arr(p.shifts).forEach(function (r) { out.push({ ref: 'shift:' + r.id, layer: 'mind', day: r.day, mine: true, head: r.by ? '心里变了' : '拿定了', text: r.text }); });
     if (p.handoff || rule.length) out.push({ ref: 'handoff:' + id, layer: 'mind', pin: true, day: p.handoff ? p.handoff.day : day, mine: true, head: '自己记着要办的', text: [p.handoff ? p.handoff.text : ''].concat(rule).filter(Boolean).join('；') });
     return out;
   }
@@ -171,6 +241,6 @@
 
   TM.ActorMind = {
     LIMITS: LIMITS, HOWS: HOWS, DEGREES: DEGREES, book: book, peek: peek, of: of, today: today,
-    standing: standing, addStanding: addStanding, standingText: standingText, toward: toward, settle: settle, log: log, tidy: tidy, enter: enter, leave: leave
+    standing: standing, addStanding: addStanding, standingText: standingText, toward: toward, goals: goals, will: will, fated: fated, fresh: fresh, settle: settle, log: log, tidy: tidy, enter: enter, leave: leave
   };
 })(typeof window !== 'undefined' ? window : globalThis);

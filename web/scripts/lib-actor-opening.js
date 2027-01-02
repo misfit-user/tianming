@@ -115,9 +115,9 @@ function model(c, answer, minutes) {
 }
 /** 一整块「人」；行是对象的写成 JSON，是字串的原样（好写坏行） */
 function block(name, more) {
-  const m = Object.assign({ thought: '照他的性子演', inner: '且看', acts: [], toward: [], standing: [], note: '记下了', handoff: '等下文' }, more), list = (x) => x.map((r) => '\n' + (typeof r === 'string' ? r : JSON.stringify(r))).join('');
+  const m = Object.assign({ thought: '照他的性子演', inner: '且看', acts: [], toward: [], will: [], standing: [], note: '记下了', handoff: '等下文' }, more), list = (x) => x.map((r) => '\n' + (typeof r === 'string' ? r : JSON.stringify(r))).join('');
   const line = (head, v) => (v == null ? '' : head + '：' + v + '\n');
-  return '<<<人 ' + name + '\n' + line('扮演想法', m.thought) + line('心里想', m.inner) + '做：' + list(m.acts) + '\n对人：' + list(m.toward) + '\n常例：' + list(m.standing) + '\n' + line('记', m.note) + line('交接', m.handoff) + '人毕>>>';
+  return '<<<人 ' + name + '\n' + line('扮演想法', m.thought) + line('心里想', m.inner) + '做：' + list(m.acts) + '\n对人：' + list(m.toward) + '\n志向：' + list(m.will) + '\n常例：' + list(m.standing) + '\n' + line('记', m.note) + line('交接', m.handoff) + '人毕>>>';
 }
 
 module.exports = { OPENINGS, open, who, day, player, walk, reload, letter, delay, actors, plain, go, model, block };

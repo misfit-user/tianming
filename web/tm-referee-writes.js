@@ -999,6 +999,8 @@
       // （免得好好落了的一笔被当成有毛病、这件结不了案），也改不了这笔动了什么（免得重落查不出）。
       // 字段照落账器真落下的头一批记：一个写口按种落不同的字段（和战：关系、宣战、讲和各是一个），登记的只是它头一种
       lines.push('记在 ' + matter.id + (matter.title ? '「' + matter.title + '」下。' : ' 下。'));
+      var minds = TM.Actors && TM.Actors.on(world()) ? TM.ActorMind.fated(world(), landed, matter.id + ':' + str(ctx.receiptId)) : []; // 动了谁的心思，告诉他本人（演5d）
+      if (minds.length) lines.push(minds.join('、') + '的心思平日由他自己拿：这笔照落，他往后自己认不认、改不改由他。');
       var own = { matter: matter.id, tool: kind.name, field: landed.length ? landed[0].field : kind.field, receipt: str(ctx.receiptId), round: ctx.round };
       var row = Object.assign({}, own, out.entry || {}, own);
       delete row.slip; delete row.landed; delete row.moves; delete row.again;

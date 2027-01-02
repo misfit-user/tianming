@@ -625,7 +625,7 @@
       var _loyClamp = (typeof _getModeParams === 'function') ? _getModeParams().loyaltyClamp : 20;
       var _loyDelta = clamp(parseInt(cu.loyalty_delta)||0, -_loyClamp, _loyClamp);
       if (typeof adjustCharacterLoyalty === 'function') {
-        adjustCharacterLoyalty(ch, _loyDelta, cu.reason || '', { source:'ai-char-updates', ai:true, defaultReason:'AI\u63A8\u6F14', maxAbs:_loyClamp });
+        adjustCharacterLoyalty(ch, _loyDelta, cu.reason || '', { source:'ai-char-updates', ai:true, defaultReason:'AI\u63A8\u6F14', maxAbs:_loyClamp, memory: !(how.referee && global.TM.Actors && global.TM.Actors.on(GM)) }); // 人物自己动：裁判的缘由不抄给本人，变成怎样由演员线告诉他
       } else if (cu.reason) {
         ch.loyalty = clamp(((typeof ch.loyalty === 'number' && isFinite(ch.loyalty)) ? ch.loyalty : 50) + _loyDelta, 0, 100);
         if (Math.abs(cu.loyalty_delta) >= 5) recordChange('characters', name, 'loyalty', oldL, ch.loyalty, cu.reason || 'AI推演');
@@ -1114,7 +1114,7 @@
         if (gu.context != null) g.context = String(gu.context);
       } else {
         list.splice(list.indexOf(g), 1);
-        addEB('目标', ch.name + (action === 'complete' ? '达成：' : '放弃：') + g.longTerm);
+        if (!gu.own) addEB('目标', ch.name + (action === 'complete' ? '达成：' : '放弃：') + g.longTerm); // own：他自己心里改的，不上大事记
       }
     } else return '不认得的 action';
     ch.personalGoals = list;

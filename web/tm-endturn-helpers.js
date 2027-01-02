@@ -145,6 +145,11 @@ function _officeReviewLandingOn() {
   } catch (e) { return false; }
 }
 
+function _recordAnnualReview(row) {
+  if (!GM._annualReviewHistory) GM._annualReviewHistory = [];
+  GM._annualReviewHistory.push(row);
+  if (GM._annualReviewHistory.length > 5) GM._annualReviewHistory = GM._annualReviewHistory.slice(-5);
+}
 function runAnnualReview() {
   // 每年执行一次（根据剧本设定的回合时间长度动态计算）
   var _yearInterval = (typeof turnsForDuration === 'function') ? turnsForDuration('year') : 12;
@@ -223,9 +228,7 @@ function runAnnualReview() {
       });
     });
     var _pick = function(list, dir) { return list.slice().sort(function(a, b) { return dir * (a.score - b.score); }).slice(0, 8).map(function(r) { return { name: r.name, score: r.score, of: r.of }; }); };
-    if (!GM._annualReviewHistory) GM._annualReviewHistory = [];
-    GM._annualReviewHistory.push({ turn: GM.turn, excellent: results.excellent.length, adequate: results.adequate.length, poor: results.poor.length, promotions: [], demotions: [], best: _pick(results.excellent, -1), worst: _pick(results.poor, 1) });
-    if (GM._annualReviewHistory.length > 5) GM._annualReviewHistory = GM._annualReviewHistory.slice(-5);
+    _recordAnnualReview({ turn: GM.turn, excellent: results.excellent.length, adequate: results.adequate.length, poor: results.poor.length, promotions: [], demotions: [], best: _pick(results.excellent, -1), worst: _pick(results.poor, 1) });
     return results;
   }
 
@@ -294,15 +297,13 @@ function runAnnualReview() {
     });
 
     // 存储考课结果供AI参考
-    if (!GM._annualReviewHistory) GM._annualReviewHistory = [];
-    GM._annualReviewHistory.push({
+    _recordAnnualReview({
       turn: GM.turn,
       excellent: results.excellent.length,
       poor: results.poor.length,
       promotions: results.promotions.map(function(r){return r.name;}),
       demotions: results.demotions.map(function(r){return r.name;})
     });
-    if (GM._annualReviewHistory.length > 5) GM._annualReviewHistory = GM._annualReviewHistory.slice(-5);
   }
 
   return results;

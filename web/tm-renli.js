@@ -1171,6 +1171,11 @@
     }).slice(0, MI_CAP);
     severeList.forEach(function (c) {
       var lid = 'renli-mi-' + c.rid;
+      // 人物自己动的：当地真有这么一位看见了实情的，由他自己定要不要密启、怎么写（推演两分·演5b）；没有的，照旧由程序写
+      var acts = typeof window !== 'undefined' && GM === window.GM && window.TM && window.TM.Actors && window.TM.Actors.on(GM) ? window.TM.Actors : null;
+      var told = acts && GM.renli.reported && GM.renli.reported[c.rid], wit = acts && acts.witnessOf(GM, c.name, (told && told.governor) || govMap[c.rid]);
+      if (wit && acts.hand(GM, { id: wit.id, name: wit.name }, { id: 'renli-mi:' + wit.id + ':' + num(GM.turn, 0), title: '你在当地亲眼看见的，和有司奏报的不一样', text: c.name + '：役负实在约' + Math.round(c.corveeRate * 100) + '%'
+        + (c.deficit > 0 ? '，粮缺约' + Math.round(c.deficitRatio * 100) + '%' : '') + (c.fleeRatio > 0.03 ? '，流亡约' + Math.round(c.fleeRatio * 100) + '%' : '') + (told ? '；有司奏报上写的是役负约' + Math.round(num(told.corveeRate, 0) * 100) + '%、流移约' + Math.round(num(told.fugitiveRate, 0) * 100) + '%' : '') + '。说不说、跟谁说，你自己定。' })) return;
       var lbody = '密启者：' + c.name + '实情远非有司奏报所言。役负实约' + Math.round(c.corveeRate * 100) + '%，'
         + (c.deficit > 0 ? ('粮缺约' + Math.round(c.deficitRatio * 100) + '%，') : '')
         + (c.fleeRatio > 0.03 ? ('流亡约' + Math.round(c.fleeRatio * 100) + '%，') : '')

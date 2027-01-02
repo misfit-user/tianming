@@ -162,6 +162,15 @@
     return hit ? TM.Acts.person(G, hit) : null;
   }
 
+  /** 一处地方的实情谁看在眼里：人就在那一省、不是主官 boss 的本朝人，和玩家最亲近的一位；没有回 null */
+  function witnessOf(G, region, boss) {
+    var me = TM.Player && TM.Player.getCharacter ? TM.Player.getCharacter(G) : null, D = TM.NPC && TM.NPC.DailyActivities, skip = TM.Acts.person(G, boss);
+    if (!me || !TM.Knowing) return null;
+    return arr(G.chars).filter(function (c) {
+      return TM.ActorInbox.free(G, c) && c !== skip && !c._travelTo && str(c.factionId || c.faction) === str(c.factionId ? me.factionId : me.faction) && str(c.location) && TM.Knowing.sameProvince(G, c.location, region);
+    }).map(function (c) { return { c: c, n: D && D.relation ? Number(D.relation(c, me, G)) || 0 : 0 }; }).sort(function (a, b) { return b.n - a.n || (str(a.c.id) < str(b.c.id) ? -1 : 1); }).map(function (x) { return x.c; })[0] || null;
+  }
+
   // 例行一想：赋予人格的每 10 日；最强几方之主每 30 日；别的首领和要紧的人，谁最久没动过谁先，隔两日叫一个
   function routine(G, b, day, opts) {
     arr(G.ensouled).forEach(function (r) {
@@ -538,6 +547,6 @@
 
   TM.Actors = {
     version: 1, LIMITS: LIMITS, FLOORS: FLOORS, on: on, day: day, resume: resume, launch: launch, whenIdle: whenIdle, setThinker: function (fn) { _think = typeof fn === 'function' ? fn : null; },
-    ensoul: ensoul, unsoul: unsoul, estimate: estimate, possessed: possessed, hand: hand, chargeOf: chargeOf, taken: taken, usage: usage, floors: floors
+    ensoul: ensoul, unsoul: unsoul, estimate: estimate, possessed: possessed, hand: hand, chargeOf: chargeOf, witnessOf: witnessOf, taken: taken, usage: usage, floors: floors
   };
 })(typeof window !== 'undefined' ? window : globalThis);

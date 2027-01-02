@@ -169,7 +169,7 @@
     receipt.suspense = split(sheet);
     // open：结果一样没落，等裁判。旧档里没有这个记号的「动」是当场办过了的，不再办第二遍
     if (receipt.suspense.length) { receipt.open = true; receipt.facts = kind.facts ? arr(kind.facts(G, sheet, { ch: who, seat: seat })).map(str).filter(Boolean) : []; }
-    receipt.news = sheet.secret ? [] : arr(kind.news(sheet));
+    receipt.news = sheet.secret ? [] : arr(kind.news(sheet, { ch: who, seat: seat }));
     sheet.with.forEach(function (w) { knows(sheet, w, '同谋共知'); });
     if (receipt.give) knows(sheet, sheet.to[0], '送到他手里');
     arr(sheet.said).forEach(function (s) { knows(sheet, s, '当面'); });

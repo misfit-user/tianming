@@ -199,6 +199,10 @@
     peek(G).news.forEach(function (n) { arr(n.first).forEach(function (id) { out.push({ id: n.id, to: id, from: null, day: n.day, text: n.text }); }); });
     return out;
   }
+  /** 一件还没进消息册的事（某人殁了），传没传到他那里：回 {day, at} 或 null */
+  function heardOf(G, ch, n, today) { return reached(G, Object.assign({ reach: '天下' }, n), stays(G, ch), today != null ? today : now(G), str(ch.id)); }
+  /** 两处地方在不在同一省 */
+  function sameProvince(G, a, b) { var x = spot(G, a), y = spot(G, b); return near(a, b) || !!(x.top && x.top === y.top); }
   // 知情账里有他的那几条，是他的亲历：哪个场合扮他都读得到
   function ownKnown(G, ch) {
     return peek(G).known.map(function (r) {
@@ -223,5 +227,5 @@
   }
   if (TM.Referee && TM.Referee.Writes && typeof TM.Referee.Writes.setMessageSink === 'function') TM.Referee.Writes.setMessageSink(fromReferee);
 
-  TM.Knowing = { LIMITS: LIMITS, publish: publish, learn: learn, day: day, of: of, told: told };
+  TM.Knowing = { LIMITS: LIMITS, publish: publish, learn: learn, day: day, of: of, told: told, heardOf: heardOf, sameProvince: sameProvince };
 })(typeof window !== 'undefined' ? window : globalThis);

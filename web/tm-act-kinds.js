@@ -44,9 +44,10 @@
   function letterOf(G, ref) { var id = str(ref).replace(/^letter:/, ''); return arr(G.letters).filter(function (l) { return l && str(l.id) === id; })[0] || null; }
   function reader(G, t) { var ch = charOf(G, t); return !living(ch) ? no(t.name + '已不在人世') : OK; }
   // 寄一封：因哪封来信而写的，照回信办，来信那头跟着算复了
+  var URGENT = { 急: 'urgent', 特急: 'extreme' };
   function mail(G, sheet, ctx, to, text, how) {
     var CL = TM.CourierLetters, cause = /^letter:/.test(sheet.cause || '') ? letterOf(G, sheet.cause) : null, res;
-    var spec = { fromChar: ctx.ch, toChar: to, content: text, letterType: how.type, urgency: sheet.urgency || how.urgency || 'normal', replyExpected: how.reply };
+    var spec = { fromChar: ctx.ch, toChar: to, content: text, letterType: how.type, urgency: URGENT[sheet.urgency] || sheet.urgency || how.urgency || 'normal', replyExpected: how.reply, subjectLine: how.subject };
     if (cause && str(cause.fromId) === str(to.id) && CL.canReply(G, cause, ctx.ch)) res = CL.submitReply(G, cause.id, Object.assign({ actor: ctx.ch }, spec));
     else res = CL.dispatch(G, spec);
     if (!res.ok) return res;
@@ -72,7 +73,7 @@
       if (to.some(function (t) { return sameId(t, sheet.who); })) return no('不能寄给自己');
       return !sheet.text ? no('信里没有话') : bad || OK;
     },
-    act: function (G, sheet, ctx) { return mailAll(G, sheet, ctx, sheet.text, { type: 'personal', what: '寄出', reply: true }); },
+    act: function (G, sheet, ctx) { return mailAll(G, sheet, ctx, sheet.text, { type: 'personal', what: '寄出', reply: true, subject: sheet.title }); },
     leave: function () { return []; },
     news: function () { return []; },
     title: function (s) { return '致' + names(s) + '书'; }
@@ -340,6 +341,12 @@
     return !!d && (!d.need || d.need.some(function (k) { return sheet.amounts[k] > 0; }));
   }
 
+  // 体裁、缘起写中文，照文苑的记法存；名单外的照原样
+  var GENRES = { 诗: 'shi', 词: 'ci', 曲: 'qu', 赋: 'fu', 歌行: 'ge', 文: 'wen', 记: 'ji', 祭文碑铭: 'ritual', 序跋: 'paratext' };
+  var MOTIVES = { 自抒: ['self_express', 'mood'], 送别: ['farewell', 'social'], 酬答: ['response', 'social'], 哀悼: ['mourning', 'private'], 讽谕: ['critique', 'times'], 颂扬: ['celebration', 'times'], 干谒: ['flattery', 'career'], 应制: ['duty', 'duty'], 纪念: ['memorial', 'private'] };
+  // 谁的文章传得远：名望在外的传一省、一国〔初值〕
+  function renown(ch) { var n = Number(ch && ch.resources && ch.resources.fame) || 0; return n >= 60 ? '大' : n >= 30 ? '中' : '小'; }
+
   // ─── 作：诗文题记。存进文苑，赠人的照「书」送去；刺没刺、刺谁，由作者自己标，代码不读字眼 ───
   register('作', {
     who: function () { return OK; },                    // 下狱、丁忧、贬谪照样写
@@ -350,12 +357,13 @@
     act: function (G, sheet, ctx) {
       var land = TM.Endturn && TM.Endturn.AI && TM.Endturn.AI.apply && TM.Endturn.AI.apply.landCulturalWork, a = sheet.args || {};
       if (typeof land !== 'function') return no('文苑没装上');
-      var work = land(Object.assign({}, a, { title: sheet.title, content: sheet.text, location: sheet.at, dedicatedTo: people(sheet).map(function (t) { return t.name; }), satireTarget: sheet.thorn ? str(sheet.thorn) : '' }), ctx.ch, { id: 'work:' + sheet.id });
+      var why = MOTIVES[str(a.motive)] || [], learned = Number(ctx.ch.scholarship) || Number(ctx.ch.intelligence) || 0;
+      var work = land(Object.assign({}, a, { genre: GENRES[sheet.sub] || sheet.sub, motivation: why[0], triggerCategory: why[1], narrativeContext: str(a.about), quality: learned, politicalRisk: sheet.thorn ? 'high' : 'low', title: sheet.title, content: sheet.text, location: sheet.at, dedicatedTo: people(sheet).map(function (t) { return t.name; }), satireTarget: sheet.thorn ? str(sheet.thorn) : '' }), ctx.ch, { id: 'work:' + sheet.id });
       var sent = people(sheet).filter(function (t) { return !sameId(t, sheet.who) && living(charOf(G, t)); }).length ? mailAll(G, sheet, ctx, '《' + sheet.title + '》：' + sheet.text, { type: 'personal', what: '寄赠', reply: false }) : { did: [], arrivals: [] };
       return { ok: true, did: [{ what: '存进文苑', ref: 'work:' + work.id }].concat(sent.did), arrivals: sent.arrivals };
     },
     leave: function (s) { return s.thorn ? [{ from: '众人', title: '《' + s.title + '》' + (typeof s.thorn === 'string' ? '刺' + s.thorn : '语带讥刺') + '，旁人怎么看、会不会因言获罪', keys: ['work:work:' + s.id] }] : []; },
-    news: function (s) { return local(s, s.who.name + '作《' + s.title + '》，有人传诵'); },
+    news: function (s, ctx) { return local(s, s.who.name + '作《' + s.title + '》，有人传诵', renown(ctx && ctx.ch)); },
     title: function (s) { return '作《' + s.title + '》'; }
   });
 

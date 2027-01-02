@@ -11,7 +11,7 @@
   if (TM.ActorInbox) return;
 
   // 〔初值〕同一条账 120 日后不再记着；压力过 80 算心里憋屈；开着演员以前早有的交办不回头补问
-  var KEEP_SEEN = 120, DESK_DAYS = 3, STRAIN = 80, VOW_DAYS = 15, DONE = /^(completed|failed|cancelled|superseded)$/;
+  var KEEP_SEEN = 120, DESK_DAYS = 3, STRAIN = 80, TIE = 40, CARE = 3, GRIEF = 90, VOW_DAYS = 15, DONE = /^(completed|failed|cancelled|superseded)$/;
   // 先后（5.4）：冲着他来的 1，眼前的大事 2，到期的 3，保底 3.5，例行 4
   var RANK = { 信: 1, 交办: 1, 详文: 1, 馈赠: 1, 来见: 1, 奉命: 1, 拟议: 1, 眼前: 2, 场合: 2, 到期: 3, 保底: 3.5, 例行: 4 };
 
@@ -159,15 +159,18 @@
     });
   }
   // 场合：官职、所在、心绪和上回看时不一样了。只看用得上的那几十个人
+  // 他自己的处境：状态写在人身上，不从字句里认
+  var PLIGHTS = [['_imprisoned', '你下了狱', '你出了狱'], ['_exiled', '你被流放', '你得赦回来了'], ['_mourning', '你丁忧，在家守丧', '你服满了'], ['_retired', '你致仕归田', '你重新出来做事']];
   function occasions(G, day, watch, each) {
     var b = TM.ActorMind.book(G), was = b.marks || {}, now = {};
     watch.forEach(function (ch) {
-      var id = str(ch.id), m = now[id] = [title(ch), str(ch._travelTo) ? (was[id] ? was[id][1] : str(ch.location)) : str(ch.location), Number(ch.stress) >= STRAIN ? 1 : 0], w = was[id];
+      var id = str(ch.id), m = now[id] = [title(ch), str(ch._travelTo) ? (was[id] ? was[id][1] : str(ch.location)) : str(ch.location), Number(ch.stress) >= STRAIN ? 1 : 0, PLIGHTS.map(function (x) { return ch[x[0]] ? 1 : 0; }).join('')], w = was[id];
       if (!w) return;
       var said = [];
       if (w[0] !== m[0]) said.push(!m[0] ? '你已不再任' + w[0] : !w[0] ? '你新任' + m[0] : '你由' + w[0] + '改任' + m[0]);
       if (w[1] !== m[1]) said.push('你已从' + (w[1] || '别处') + '到了' + (m[1] || '别处'));
       if (!w[2] && m[2]) said.push('这些日子的事一件件压着你，心里憋屈得很');
+      if (w[3]) PLIGHTS.forEach(function (x, i) { if (w[3][i] !== m[3][i]) said.push(m[3][i] === '1' ? x[1] : x[2]); });
       if (said.length) each(ch, { id: 'mark:' + id + ':' + day, ref: 'mark:' + id, kind: '场合', day: day, from: { id: '', name: '', office: '' }, title: '境遇变了', text: said.join('；'), thread: 'mark:' + id });
     });
     b.marks = now;
@@ -187,12 +190,56 @@
     });
   }
 
+  // 有交情的人出了事，他才放在心上：同族的，或彼此亲近到〔初值〕40 分的
+  function tie(G, ch, other) {
+    var D = TM.NPC && TM.NPC.DailyActivities, r = D && D.relation ? Number(D.relation(ch, other, G)) || 0 : 0;
+    return ch !== other && (r >= TIE || (str(ch.family) && ch.family === other.family && ch.faction === other.faction)) ? Math.max(r, TIE) : 0;
+  }
+  // 送别、亡故（5.2 的场合）。同在一地的人要动身，当日就知道；谁殁了，消息传到他那里才知道
+  function partings(G, day, watch, find, each) {
+    var b = TM.ActorMind.book(G), begun = !!b.road, road = {}, gone = b.gone || {};
+    b.losses = arr(b.losses).filter(function (x) { return day - x.day <= GRIEF; });
+    arr(G.chars).forEach(function (c) {
+      var id = str(c && c.id);
+      if (!id) return;
+      if (!alive(c)) {
+        if (!gone[id] && begun) b.losses.push({ id: id, name: c.name, title: title(c), at: str(c.location), side: str(c.factionId), day: day });
+        gone[id] = 1;
+        return;
+      }
+      var to = str(c._travelTo);
+      if (to) road[id] = to;
+      if (!to || !begun || (b.road[id] || '') === to) return;
+      watch.filter(function (ch) { return !ch._travelTo && str(ch.location) && ch.location === c.location; }).map(function (ch) { return { ch: ch, n: tie(G, ch, c) }; }).filter(function (x) { return x.n; }).sort(function (x, y) { return y.n - x.n; }).slice(0, CARE).forEach(function (x) {
+        each(x.ch, { id: 'bye:' + id + ':' + day, ref: 'bye:' + id, kind: '场合', day: day, from: { id: '', name: '', office: '' }, title: c.name + '要走了', text: c.name + (title(c) ? '（' + title(c) + '）' : '') + '要动身往' + to + '去。你们素有交情。' });
+      });
+    });
+    b.road = road; b.gone = gone;
+    b.losses.forEach(function (x) {
+      var late = find(x.id);
+      if (late) watch.forEach(function (ch) {
+        if (!tie(G, ch, late) || !TM.Knowing || !TM.Knowing.heardOf(G, ch, { at: x.at, side: x.side, day: x.day }, day)) return;
+        each(ch, { id: 'loss:' + x.id, ref: 'loss:' + x.id, kind: '场合', day: day, from: { id: '', name: '', office: '' }, title: '你得知' + x.name + '殁了', text: x.name + (x.title ? '（' + x.title + '）' : '') + '殁于' + (x.at || '任所') + '。你们' + (str(ch.family) && ch.family === late.family ? '是一家人。' : '素有交情。') });
+      });
+    });
+  }
+  // 打完一仗，两边领兵的人都在场
+  function fights(G, day, find, each, first) {
+    arr(G.battleHistory).forEach(function (r) {
+      if (!r || !str(r.battleId)) return;
+      ['attacker', 'defender'].forEach(function (k, i, all) {
+        var army = r[k + 'ArmyId'] && arr(G.armies).filter(function (a) { return a && str(a.id) === str(r[k + 'ArmyId']); })[0], ch = army && find(army.commanderId, army.commander), won = army && (r.winner === army.name || r.winner === army.faction), lost = army && (r.loser === army.name || r.loser === army.faction);
+        if (ch) each(ch, { id: 'fight:' + r.battleId + ':' + k, ref: 'fight:' + r.battleId, kind: '场合', day: day, from: { id: '', name: '', office: '' }, title: won ? '你打了胜仗' : lost ? '你吃了败仗' : '你打完一仗，胜负未分', text: '你统带的' + army.name + '和' + str(r[all[1 - i]]) + '交战，折了 ' + (Math.round(Number(r[k + 'Loss'])) || 0) + ' 人，对面折了 ' + (Math.round(Number(r[all[1 - i] + 'Loss'])) || 0) + ' 人。' }, first);
+      });
+    });
+  }
+
   function collect(G, day, ctx) {
     var b = TM.ActorMind.book(G), seen = b.seen = b.seen || {}, find = roster(G), out = [], first = b.since == null;
     if (first) b.since = day;
     Object.keys(seen).forEach(function (k) { if (day - seen[k] > KEEP_SEEN) delete seen[k]; });
     function each(ch, item, past) {
-      var key = item.id + (/^(visit|gift|due|vow|told):/.test(item.id) && ch ? '|' + str(ch.id) : '');
+      var key = item.id + (/^(visit|gift|due|vow|told|loss|bye):/.test(item.id) && ch ? '|' + str(ch.id) : '');
       if (!ch || seen[key] != null || !free(G, ch)) return;
       seen[key] = day;
       if (!past) out.push({ ch: ch, item: item });
@@ -204,7 +251,10 @@
     told(G, day, find, each);
     duties(G, day, find, each, first);
     fallout(G, day, find, each, ctx && ctx.timeline);
-    occasions(G, day, arr(ctx && ctx.watch).filter(function (c) { return free(G, c); }), each);
+    var watch = arr(ctx && ctx.watch).filter(function (c) { return free(G, c); });
+    occasions(G, day, watch, each);
+    partings(G, day, watch, find, each);
+    fights(G, day, find, each, first);
     return out;
   }
 

@@ -30,7 +30,8 @@
     '三、只凭他知道的。下面写了的他才知道，没写的他不知道；可以猜，可以差人打听，不许当成知道了。别人心里怎么想，他看不见；他心里的打算，不说出口别人也不知道：见面时想探的、想瞒的写在 probe、hide 里，不写进当面说的话。',
     '四、一个人只有一个他。「本人言行」里他说过、写过、答应过、收过的，不论当时在什么场合，如今都记得，这回说的做的要对得上。要改口，写得出改口的缘故；有意骗人的，在那一行里加 "lie":{"truth":"实情","to":"瞒着谁","claim":"对外怎么说"}。',
     '五、做得具体：找谁、写什么、办哪件、用多少、几日后。加强戒备、继续观望这种空话不写。没有理由动就不动，「做」空着就是。一回至多六行，要紧的写在前头。只写他打算做、动手做的，不写成已经办成了。下的令、送的礼、见的面，当天只是话说出去了、单子立了，成不成、钱粮动没动，过些日子才见分晓；「本人言行」里写着「还没见分晓」的，不要再办一遍。',
-    '六、书信公文写全文，八十到三百字，照他的口气，合双方的名分；用当时公私文书的说法，不写后世的词。'
+    '六、书信公文写全文，八十到三百字，照他的口气，合双方的名分；用当时公私文书的说法，不写后世的词。',
+    '七、奏疏一疏一事：为什么事上，情形、数目、前例怎样，末了请上头怎么办。专管进言的直说，管钱粮的列数目，带兵的说军情地势，近臣说得婉转；文采深浅、引不引经典，照他的学识和性子。上一疏被驳了，要么引着驳他的话再争，要么换个说法，要么不提了，看他是什么人。'
   ].join('\n');
   var SHAPE = [
     '交回的格式（照抄标记，标记之外不写别的话）：',
@@ -169,7 +170,9 @@
   /** 他眼下能做的几种，各要填哪几格。做不了的不写；写了做不成的，回执里照样会说缺什么 */
   function able(seat, got, f) {
     var ch = (seat && seat.channels) || {}, open = function (k) { return !ch[k] || ch[k].open; }, has = function (k) { return f.items.some(function (x) { return x.kind === k; }); }, out = [];
-    if (open('shu')) out.push('{"kind":"书","to":["人名"],"text":"全文"} 私信，按路程走', '{"kind":"文","sub":"奏疏、呈文、咨文之类","title":"题目","to":["人名"],"text":"全文"} 公文');
+    if (open('shu')) out.push('{"kind":"书","to":["人名"],"text":"全文"} 私信，按路程走', '{"kind":"文","sub":"呈文、咨文、札付之类","title":"题目","to":["人名"],"text":"全文"} 公文');
+    if (open('shu') && f.court) out.push('{"kind":"文","sub":"政务、军务、民生、经济、人事、弹劾、乞休、密奏之一","title":"题目","to":["' + f.court + '"],"text":"全文，' + f.length + '字"} 上奏疏；密奏别人看不到');
+    if (has('拟议')) out.push('{"kind":"文","sub":"拟议","on":"件1","text":"一句，照你的意思说该怎么批"} 给递到御前的奏疏拟怎么批，附在上头；一道一行，不想说话的不拟');
     out.push('{"kind":"文","sub":"告示","title":"题目","to":[{"type":"place","name":"贴在哪里"}],"text":"全文"} 贴给众人看，信不信另判');
     if (f.items.some(function (x) { return x.kind === '详文'; })) out.push('{"kind":"批","on":"件1","verdict":"准、驳、转呈、压下之一","text":"批语","after":10} 批下头递上来的文书；转呈的加 "to":["人名"]，压下的用 after 写几日后再议');
     if (has('来见')) out.push('{"kind":"见","sub":"应见","cause":"件1","text":"当面答他的话，写全","probe":"想探他什么，可不写","hide":"瞒着他什么，可不写"} 见门上那位；不想见的 sub 写「不见」，text 写托辞，那他要说的话你就当没听见');
@@ -193,6 +196,9 @@
     var P = root.P || {}, today = TM.ActorMind.today(G), p = TM.ActorMind.peek(G, ch) || {}, seat = null, list = [], topic = f.items.map(function (x) { return x.title + ' ' + clip(x.text, 80); }).join(' ');
     function part(head, body) { body = Array.isArray(body) ? body.filter(Boolean).map(function (x) { return '· ' + x; }).join('\n') : str(body); if (body) list.push('【' + head + '】\n' + body); }
     try { seat = TM.Seat && TM.Seat.of(str(ch.id), G); } catch (err) { quiet(err, 'seat'); }
+    var court = TM.ActorInbox.court(G), size = typeof root._getCharRange === 'function' ? root._getCharRange('memNormal') : null;
+    f.court = court && court !== ch && str(court.factionId || court.faction) === str(court.factionId ? ch.factionId : ch.faction) ? court.name : '';   // 本朝臣子才上奏疏
+    f.length = size ? size[0] + '到' + size[1] : '二百到三百五十';
     var got = { stores: stores(G, seat), armies: armiesOf(G, ch, seat) }, news = heard(G, ch, today), who = folk(G, ch, seat, f), rule = TM.ActorMind.standingText(p, today);
     // 上回的交接紧跟规矩，先于别的；头一回扮他就没有
     if (p.handoff) part('上回留给你的交接（' + (p.handoff.by === '附身' ? '那些日子是他亲自办的，照他办过的事记下' : '你上回扮他时写的') + '，' + ago(today - p.handoff.day) + '）', p.handoff.text);

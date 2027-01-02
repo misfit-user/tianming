@@ -18,7 +18,7 @@
   var LIMITS = { quota: 24, days: 30, keep: 8, parallel: 3, land: 3, easy: 8, early: 3, pair: 3, souls: 6, soulDays: 10, leadDays: 30, leads: 3, turnDays: 2, local: 6, acts: 6, inbox: 12, watch: 40, patient: 10 };
   // 该他自己拿主意的，本地不替他定，留在他手上等下一回问他：等满几日就过了时候；0 是跟着差事走，差事了结才不再提。
   // 详文和礼有常例的照常例，不等。没列的：信和交办本地有应法；例行、保底是代码自己催的，误了就算
-  var WAITS = { 详文: 30, 馈赠: 30, 奉命: 0, 到期: 0, 来见: 30, 眼前: 30, 场合: 30 };
+  var WAITS = { 拟议: 10, 详文: 30, 馈赠: 30, 奉命: 0, 到期: 0, 来见: 30, 眼前: 30, 场合: 30 };
   var FLOORS = { 奏疏: 2, 文事: 0, 来信: 0, 求见: 0 };
   var SLOTS = 12;
 
@@ -139,6 +139,28 @@
   function fresh(p) { return arr(p.inbox).some(function (x) { return !x.waited; }); }
   function rankOf(items) { return items.reduce(function (n, x) { return Math.min(n, TM.ActorInbox.RANK[x.kind] || 4); }, 9); }
   function nudge(kind, id, day, title, text, more) { return Object.assign({ id: id, ref: id, kind: kind, day: day, from: { id: '', name: '', office: '' }, title: title, text: text, thread: id }, more || {}); }
+
+  /**
+   * 引擎账上积下来、该某位管的事，交到他手里，报不报、怎么办由他自己定（演5a，5.2「眼前出的事」）。
+   * x：{ id, title, text }；同一个 id 再来的并在一件里。回 true 是他接着了，程序不必再替他出面写；没开、没模型、没有这么一位的回 false，照旧
+   */
+  function hand(G, ref, x) {
+    var ch = on(G) && hasModel() ? TM.Acts.person(G, ref) : null, had;
+    if (!ch || !TM.ActorInbox.free(G, ch)) return false;
+    had = arr(M().of(G, ch).inbox).filter(function (y) { return y.id === x.id; })[0];
+    if (!had) put(G, ch, nudge('眼前', x.id, M().today(G), x.title, str(x.text)));
+    else if (had.text.indexOf(str(x.text)) < 0) had.text += '\n' + str(x.text);
+    return true;
+  }
+  /** 一处地方归谁管：从行政区划往下数，最近的那位有名有姓的主官 */
+  function chargeOf(G, region) {
+    var div = TM.FieldPipes ? TM.FieldPipes.resolveDivision(G, region).div : null, hit = '';
+    if (!div) return null;
+    Object.keys(G.adminHierarchy || {}).some(function (k) {
+      return (function walk(list, boss) { return arr(list).some(function (d) { var b = d && d.governor || boss; if (d === div) hit = b; return d && (d === div || walk(d.children, b) || walk(d.divisions, b)); }); })(G.adminHierarchy[k] && G.adminHierarchy[k].divisions, '');
+    });
+    return hit ? TM.Acts.person(G, hit) : null;
+  }
 
   // 例行一想：赋予人格的每 10 日；最强几方之主每 30 日；别的首领和要紧的人，谁最久没动过谁先，隔两日叫一个
   function routine(G, b, day, opts) {
@@ -285,8 +307,9 @@
   // 东西还在他手上没有：信真送到了、没换过字、还没回；礼还等着他收
   function stillHis(G, ch, item) {
     var l = letterOf(G, item), row;
-    if (/^letter:/.test(item.ref)) return !!l && l.status === 'delivered' && str(l.content) === item.text && TM.CourierLetters.canReply(G, l, ch);
+    if (/^letter:/.test(item.ref)) return !!l && l.status === 'delivered' && str(l.content) === (item.said != null ? item.said : item.text) && TM.CourierLetters.canReply(G, l, ch);
     if (item.kind === '来见') return !!TM.Acts.atDoor(G, item.ref, ch);
+    if (item.kind === '拟议') return TM.ActorInbox.onDesk(G).some(function (m) { return 'memorial:' + m.id === item.ref && !m._fuchenNiyi; });
     if (item.kind !== '馈赠') return true;
     row = TM.Acts.get(G, item.ref);
     return !!row && row.receipt.give.state === '待收';
@@ -346,6 +369,8 @@
       delete raw.said;   // 别人说了什么由别人自己说，不许替他写
       if (raw.on) raw.on = deref(f.items, raw.on);
       if (raw.cause) raw.cause = deref(f.items, raw.cause);
+      // 手上只有一道疏要拟的，没写是哪一道就是它
+      if (raw.kind === '文' && str(raw.sub) === '拟议' && !raw.on) { var desk = held.filter(function (x) { return x.kind === '拟议'; }); if (desk.length === 1) raw.on = desk[0].ref; }
       // 写给来信那个人的，就是回他那封
       if (!raw.cause && (raw.kind === '书' || raw.kind === '文')) {
         var to = [].concat(raw.to || []).map(function (t) { var c = TM.Acts.person(G, t); return c ? str(c.id) : ''; });
@@ -512,6 +537,6 @@
 
   TM.Actors = {
     version: 1, LIMITS: LIMITS, FLOORS: FLOORS, on: on, day: day, resume: resume, launch: launch, whenIdle: whenIdle, setThinker: function (fn) { _think = typeof fn === 'function' ? fn : null; },
-    ensoul: ensoul, unsoul: unsoul, estimate: estimate, possessed: possessed, taken: taken, usage: usage, floors: floors
+    ensoul: ensoul, unsoul: unsoul, estimate: estimate, possessed: possessed, hand: hand, chargeOf: chargeOf, taken: taken, usage: usage, floors: floors
   };
 })(typeof window !== 'undefined' ? window : globalThis);

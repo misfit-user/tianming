@@ -91,6 +91,7 @@ const quietDown = (c) => { c.P.conf.actorFloors = { 奏疏: 0, 文事: 0, 来信
       return { d, seen };
     };
     const two = await run({ 奏疏: 2, 文事: 0, 来信: 0, 求见: 0 });
+    two.seen = two.seen.filter((s) => !/拟议/.test(s[2]));       // 疏到御前，首席要拟一句（演5a），那是另一件事
     assert.deepEqual(two.seen.map((s) => s[2]), ['保底', '保底']); assert.ok(two.seen.every((s) => s[0] >= 20 && s[3] === '奏疏'));
     assert.notEqual(two.seen[0][1], two.seen[1][1]); assert.equal(two.d.TM.Actors.usage(two.d.GM).over, 0);
     assert.equal(two.d.GM.memorials.filter((m) => m.title === '陈时政').length + (two.d.GM._pendingMemorialDeliveries || []).filter((m) => m.title === '陈时政').length, 2, '真递上来了');

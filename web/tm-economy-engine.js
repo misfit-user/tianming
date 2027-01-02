@@ -720,7 +720,8 @@
 
   function _tickCrisisEvents(ctx, mr) {
     var E = global.GM.environment;
-    if (!E) return;
+    var S = global.TM && global.TM.Referee && global.TM.Referee.Signs;
+    if (!E || S && S.on()) return; // 裁判开着：决不决堤、旱不旱、震不震，由裁判判；地力的账照算，条件见 tm-region-enrich.js 的 signs
     CRISIS_EVENTS.forEach(function(ev) {
       // 触发检测——每月仅一次机会
       if (ev.random) {

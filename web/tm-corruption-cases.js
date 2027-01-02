@@ -427,6 +427,20 @@
   }
 
   // 案件过期处理（玩家不理）
+  /** 贪案到期没人办：民心、皇威、吏治各伤一点，记一笔 */
+  function _leftToRot(c) {
+    // 不处理的后果：民心 -2，皇威 -1，腐败略升
+    _mxApply(-2, '贪案悬而不决·民怨积');
+    if (global.AuthorityEngines && global.AuthorityEngines.adjustHuangwei) {
+      global.AuthorityEngines.adjustHuangwei('idleGovern', -1, '贪案悬而不决');
+    } else if (GM.huangwei) GM.huangwei.index = Math.max(0, GM.huangwei.index - 1); // 沙箱回退
+    if (c.dept && GM.corruption.subDepts[c.dept]) {
+      GM.corruption.subDepts[c.dept].true = Math.min(100, GM.corruption.subDepts[c.dept].true + 3);
+    }
+    if (typeof addEB === 'function') {
+      addEB('朝代', '「' + c.name + '」久未处置，民心离散', { credibility: 'medium' });
+    }
+  }
   function expireOldCases() {
     if (!GM.corruption || !GM.corruption.activeCases) return;
     var active = GM.corruption.activeCases;
@@ -436,19 +450,9 @@
       if (c.expireTurn && GM.turn > c.expireTurn) {
         c.status = 'expired';
         c.resolvedTurn = GM.turn;
-        // 不处理的后果：民心 -2，皇威 -1，腐败略升
-        _mxApply(-2, '贪案悬而不决·民怨积');
-        if (global.AuthorityEngines && global.AuthorityEngines.adjustHuangwei) {
-          global.AuthorityEngines.adjustHuangwei('idleGovern', -1, '贪案悬而不决');
-        } else if (GM.huangwei) GM.huangwei.index = Math.max(0, GM.huangwei.index - 1); // 沙箱回退
-        if (c.dept && GM.corruption.subDepts[c.dept]) {
-          GM.corruption.subDepts[c.dept].true = Math.min(100, GM.corruption.subDepts[c.dept].true + 3);
-        }
+        if (!CorruptionEngine.byReferee()) _leftToRot(c); // 裁判开着：悬着不办伤什么，由裁判判；到期只归档
         GM.corruption.history.exposedCases.push(c);
         if (GM.corruption.history.exposedCases.length > 160) GM.corruption.history.exposedCases = GM.corruption.history.exposedCases.slice(-160);
-        if (typeof addEB === 'function') {
-          addEB('朝代', '「' + c.name + '」久未处置，民心离散', { credibility: 'medium' });
-        }
       } else {
         remaining.push(c);
       }
@@ -709,6 +713,9 @@
 
     // 过期案件处理
     try { expireOldCases(); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'corruption-p2] expireOldCases:') : console.error('[corruption-p2] expireOldCases:', e); }
+
+    // 裁判开着：发什么案、传什么话、谁密报什么，由裁判判（规划稿 0.7）；没结的旧案、各司贪墨见 tm-corruption-engine.js 的 signs
+    if (CorruptionEngine.byReferee()) { decayRecentAppointments(); snapshotCorruptionHistory(); return; }
 
     // 概率生成新案件（月概率 × 回合月数）
     try {

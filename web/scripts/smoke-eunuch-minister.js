@@ -24,7 +24,7 @@ for (let i = src.indexOf('{', fnStart); i < src.length; i++) {
 const sandbox = {};
 sandbox.global = sandbox;
 sandbox._OFF_TENURE_RETIRE_RE = /致仕|乞骸|休致|归田|丁忧|守制/;
-const mk = new Function('global', '_OFF_TENURE_RETIRE_RE', 'return (' + src.slice(fnStart, fnEnd) + ')');
+const mk = new Function('global', '_OFF_TENURE_RETIRE_RE', 'function _byReferee(){ return false; } return (' + src.slice(fnStart, fnEnd) + ')');
 
 function run(chars, opts) {
   opts = opts || {};

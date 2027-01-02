@@ -24,6 +24,9 @@
   //  E1 · 明君回路（正反馈）
   // ═══════════════════════════════════════════════════════════════════
 
+  // 裁判开着：世道算盛算衰由裁判断（规划稿 0.7），这里只照势加减，不下断语
+  function _byReferee() { var S = global.TM && global.TM.Referee && global.TM.Referee.Signs; return !!(S && S.on()); }
+
   /** 明君回路：皇威↑ × 皇权良 × 民心↑ × 腐败↓ → 循环加强 */
   function _checkEnlightenedLoop(ctx, mr) {
     var G = global.GM;
@@ -54,7 +57,7 @@
     if (G.guoku && G._taxEfficiencyMult && G._taxEfficiencyMult > 0.8) {
       G.guoku.money += Math.floor((G.guoku.annualIncome || 10000000) * 0.002 * mr / 12);
     }
-    if (G._enlightenedStreak === 6 && global.addEB) global.addEB('明君回路', '四海归心，文治武功，明君气象');
+    if (G._enlightenedStreak === 6 && global.addEB && !_byReferee()) global.addEB('明君回路', '四海归心，文治武功，明君气象');
   }
 
   /** 末世崩溃链：皇威崩 + 皇权弱 + 民心溃 + 腐败爆 → 加速恶化 */
@@ -77,7 +80,7 @@
     if (G.corruption && typeof G.corruption === 'object') { G.corruption.trueIndex = Math.min(100, corr + 0.5 * mr); G.corruption.overall = G.corruption.trueIndex; }
     // 帑廪流失
     if (G.guoku) G.guoku.money = Math.max(0, G.guoku.money - Math.floor((G.guoku.annualIncome || 10000000) * 0.003 * mr / 12));
-    if (G._collapseStreak === 3 && global.addEB) global.addEB('末世', '风雨飘摇，气数将尽');
+    if (G._collapseStreak === 3 && global.addEB && !_byReferee()) global.addEB('末世', '风雨飘摇，气数将尽');
   }
 
   /** 腐败×皇威×帑廪漏损三角（暴君段 + 腐败高 + 帑廪紧缺 → 官僚蚕食加速） */

@@ -168,6 +168,9 @@
   //  升迁判定 checkPromotion
   // ═══════════════════════════════════════════════════════════════════
 
+  // 裁判开着：哪里生态坏了、谁该升品，由裁判判（规划稿 0.7）；伤得重的地方见 tm-economy-engine.js 的 signs，够资历的见 tm-promotion.js 的 signs
+  function _byReferee() { var S = global.TM && global.TM.Referee && global.TM.Referee.Signs; return !!(S && S.on()); }
+
   function checkPromotion(char) {
     var G = global.GM;
     if (!char || char.alive === false) return null;
@@ -244,7 +247,7 @@
 
   function _checkRegionalCrises(ctx) {
     var G = global.GM;
-    if (!G.environment || !G.year) return;
+    if (!G.environment || !G.year || _byReferee()) return;
     if (!G._regionalCrisisApplied) G._regionalCrisisApplied = {};
     REGIONAL_CRISIS_PRESETS.forEach(function(preset) {
       if (G.year < preset.triggerYear) return;
@@ -351,7 +354,7 @@
     try { _checkRegionalCrises(ctx); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'phaseF6] regionalCrisis:') : console.error('[phaseF6] regionalCrisis:', e); }
     // 升迁扫描（年度）
     try {
-      if ((G.month || 1) === 1 && G.turn > 0 && G.chars) {
+      if (!_byReferee() && (G.month || 1) === 1 && G.turn > 0 && G.chars) {
         G.chars.forEach(function(c) {
           if (c.alive !== false && c.rank && c.rank > 1 && Math.random() < 0.05) checkPromotion(c);
         });

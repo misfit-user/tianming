@@ -34,6 +34,9 @@
     return (typeof global.turnsForMonths === 'function') ? global.turnsForMonths(months) : months;
   }
 
+  // 裁判开着：疫、乱、捐、迁这些出不出，由裁判判（规划稿 0.7）；算账的步骤照走
+  function _byReferee() { var S = global.TM && global.TM.Referee && global.TM.Referee.Signs; return !!(S && S.on()); }
+
   function _isMonthIntervalTurn(turn, months) {
     var t = Number(turn || 0);
     if (!isFinite(t) || t <= 0) return false;
@@ -187,7 +190,7 @@
     if (!G.population || !G.population.byClass.merchant) return;
     var m = G.population.byClass.merchant;
     // 帑廪短缺时触发捐纳
-    if (G.guoku && G.guoku.money < 50000 && _isYearBoundaryTurn(G.turn)) {
+    if (!_byReferee() && G.guoku && G.guoku.money < 50000 && _isYearBoundaryTurn(G.turn)) {
       var donated = Math.min(m.wealth || 0, 100000);
       if (donated > 0) {
         G.guoku.money += donated;
@@ -234,7 +237,7 @@
 
   function _checkQiaozhiTrigger(ctx) {
     var G = global.GM;
-    if (!G.population) return;
+    if (!G.population || _byReferee()) return;
     QIAOZHI_HISTORICAL.forEach(function(e) {
       if (G.population._qiaozhi_triggered && G.population._qiaozhi_triggered[e.id]) return;
       var year = _yearFromTurn(ctx.turn || G.turn || 1);
@@ -377,9 +380,16 @@
   //  B7 · 徭役民变触发
   // ═══════════════════════════════════════════════════════════════════
 
+  /** 苗头：役死过三成的大役 */
+  function signs(G) {
+    return (G && G.population && G.population.largeCorveeActive || []).filter(function(a) { return a && a.status === 'ongoing' && a.totalDeaths > a.laborDemand * 0.3; }).map(function(a) {
+      return '大役「' + a.name + '」征了 ' + a.laborDemand + ' 丁，已死 ' + Math.round(a.totalDeaths);
+    });
+  }
+
   function _checkCorveeRevolt(ctx) {
     var G = global.GM;
-    if (!G.population || !G.population.largeCorveeActive) return;
+    if (!G.population || !G.population.largeCorveeActive || _byReferee()) return;
     G.population.largeCorveeActive.forEach(function(a) {
       if (a.status !== 'ongoing') return;
       if (a.totalDeaths > a.laborDemand * 0.3 && !a._revolted) {
@@ -599,7 +609,7 @@
       G.population.military.imperialControlLevel = G.population.military.imperialControlLevel * 0.7 + avgLoyalty * 0.3;
     }
     // 低于 0.4 → 藩镇化风险
-    if (G.population.military.imperialControlLevel < 0.4 && !G.population.military._warlordWarned) {
+    if (G.population.military.imperialControlLevel < 0.4 && !G.population.military._warlordWarned && !_byReferee()) { // 裁判开着：数见 tm-authority-complete.js 的 signs
       G.population.military._warlordWarned = true;
       if (global.addEB) global.addEB('兵权', '兵权旁落，将领离心');
     }
@@ -702,7 +712,7 @@
 
   function _checkCropRevolution(ctx) {
     var G = global.GM;
-    if (!G.population) return;
+    if (!G.population || _byReferee()) return;
     if (!G.population.cropRevolutions) G.population.cropRevolutions = [];
     var year = _yearFromTurn(ctx.turn || G.turn || 1);
     CROP_REVOLUTIONS.forEach(function(c) {
@@ -729,7 +739,7 @@
 
   function _tickPlague(ctx, mr) {
     var G = global.GM;
-    if (!G.population) return;
+    if (!G.population || _byReferee()) return;
     if (!G.population.plagueEvents) G.population.plagueEvents = [];
     var year = _yearFromTurn(ctx.turn || G.turn || 1);
     PLAGUE_CYCLES.forEach(function(p) {
@@ -796,8 +806,9 @@
   //  F-II AI 赋能（8 项）
   // ═══════════════════════════════════════════════════════════════════
 
-  /** F2.1 AI 主动奏疏 — 按阈值触发 */
+  /** F2.1 AI 主动奏疏 — 按阈值触发。裁判开着不替谁上疏：由头跟 tm-edict-complete.js 的重，在那边的 signs 里摆一回 */
   function _aiGenerateMemorials(ctx) {
+    if (_byReferee()) return;
     var G = global.GM;
     if (!G._pendingMemorials) G._pendingMemorials = [];
     var triggers = [
@@ -944,6 +955,7 @@
   global.HujiDeepFill = {
     init: init,
     tick: tick,
+    signs: signs,
     dispatchTroops: dispatchTroops,
     computeCorveeDeathRate: computeCorveeDeathRate,
     computeEscapeRate: computeEscapeRate,

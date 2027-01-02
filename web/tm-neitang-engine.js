@@ -712,7 +712,7 @@
           GM.corruption.subDepts.imperial.true = Math.min(100,
             GM.corruption.subDepts.imperial.true + 0.5 * mr);
         }
-        if (Math.random() < 0.05 * mr && typeof addEB === 'function') {
+        if (!_byReferee() && Math.random() < 0.05 * mr && typeof addEB === 'function') {
           addEB('朝代', '内帑空竭，宫人盗窃成风', { credibility: 'high' });
         }
       }
@@ -727,10 +727,24 @@
     }
   }
 
+  // 裁判开着：宫里闹不闹窃、谁来议罪缴银、宗室夺不夺民产，由裁判判（规划稿 0.7）；收支照算。条件见 signs
+  function _byReferee() { var S = global.TM && global.TM.Referee && global.TM.Referee.Signs; return !!(S && S.on()); }
+
+  /** 苗头：内帑见底几个月了；宗禄压不压得住 */
+  function signs(G) {
+    var n = G && G.neitang, rows = [];
+    if (!n) return rows;
+    if (n.crisis && n.crisis.active) rows.push('内帑见底约 ' + Math.max(1, Math.round(n.crisis.consecutiveMonths || 0)) + ' 个月，宫里用度不够');
+    var rules = n.neicangRules && n.neicangRules.royalClanPressure, clan = n._royalClan, grain = G.guoku && G.guoku.ledgers && G.guoku.ledgers.grain;
+    if (rules && rules.collapseTrigger && clan && clan.population * (rules.stipendPerCapita || 50) > (grain && grain.stock || 0) * 0.3) rows.push('宗室 ' + Math.round(clan.population) + ' 口，宗禄一年就要吃掉仓里的三成以上');
+    return rows;
+  }
+
   function triggerCrisisEvent() {
     if (typeof addEB === 'function') {
       addEB('朝代', '内帑不足以赡宫廷，皇家体面难维', { credibility: 'high' });
     }
+    if (_byReferee()) return; // 伤不伤皇威由裁判判
     // 连锁：皇威下降 + 皇家地位减损
     if (global.AuthorityEngines && global.AuthorityEngines.adjustHuangwei) {
       global.AuthorityEngines.adjustHuangwei('familyScandal', -5, '内帑匮乏·皇家体面难维');
@@ -1159,6 +1173,8 @@
 
   global.NeitangEngine = {
     supportsExplicitFlow: true,
+    signs: signs,
+    byReferee: _byReferee,
     isExplicit: explicitFiscalActive,
     fixedExpenseRan: _fixedExpenseRan,
     getBudgetView: getBudgetView,
@@ -1293,7 +1309,7 @@
         }
       } else if (mode === 'event_driven') {
         // 由事件触发，这里只做小概率被动触发（简化）
-        if (Math.random() < tickProb * 0.5) {
+        if (!NeitangEngine.byReferee() && Math.random() < tickProb * 0.5) {
           var range3 = src.amountRange || tpl.defaultRange;
           income = Math.round(rng(range3[0], range3[1]));
         }
@@ -1560,7 +1576,7 @@
       var grainStock = (GM.guoku && GM.guoku.ledgers && GM.guoku.ledgers.grain && GM.guoku.ledgers.grain.stock) || 0;
       var threshold = grainStock * 0.3;
       var annualCost = rc.population * stipendPerCapita;
-      if (annualCost > threshold && Math.random() < 0.02 * mr) {
+      if (annualCost > threshold && !NeitangEngine.byReferee() && Math.random() < 0.02 * mr) {
         triggerRoyalClanBankruptcy();
       }
     }

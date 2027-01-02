@@ -97,8 +97,8 @@
   ];
 
   function _checkQiaozhiEvents(ctx) {
-    var G = global.GM;
-    if (!G || !G.year) return;
+    var G = global.GM, S = global.TM && global.TM.Referee && global.TM.Referee.Signs;
+    if (!G || !G.year || S && S.on()) return; // 裁判开着：到了那一年迁不迁、迁多少，由裁判判（规划稿 0.7）
     if (!G._qiaozhiDone) G._qiaozhiDone = {};
     QIAOZHI_EVENTS.forEach(function(e) {
       if (G._qiaozhiDone[e.id]) return;
@@ -424,7 +424,8 @@
       var assess = global.PhaseB.assessMilitaryPower(G);
       G._militaryPowerStructure = assess;
       // 若兵权归藩镇，触发风险事件
-      if (assess.holder === 'warlords' && assess.risk > 0.8 && Math.random() < 0.02) {
+      var S = global.TM && global.TM.Referee && global.TM.Referee.Signs; // 裁判开着不下断语，兵权握得住几成见 tm-authority-complete.js 的 signs
+      if (!(S && S.on()) && assess.holder === 'warlords' && assess.risk > 0.8 && Math.random() < 0.02) {
         if (global.addEB) global.addEB('兵权', '藩镇跋扈，恐生兵变');
       }
     }

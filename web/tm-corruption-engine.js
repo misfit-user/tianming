@@ -698,7 +698,25 @@
     }
   }
 
+  // 裁判开着：哪桩案子发了、牵出谁，由裁判判（规划稿 0.7）；贪墨多重、谁操守差见 signs
+  function _byReferee() { var S = global.TM && global.TM.Referee && global.TM.Referee.Signs; return !!(S && S.on()); }
+
+  /** 苗头：各司贪墨多重、监察跟不跟得上；在任的人里操守差的，最差的在前 */
+  function signs(G) {
+    var c = G && G.corruption;
+    if (!c || !c.subDepts) return [];
+    var n = function(v) { return Math.round(Number(v) || 0); }, rows = [];
+    var bad = ['central','provincial','military','fiscal','judicial','imperial'].filter(function(k) { return c.subDepts[k] && c.subDepts[k].true > 40; })
+      .sort(function(a, b) { return c.subDepts[b].true - c.subDepts[a].true; });
+    if (bad.length) rows.push('贪墨重的：' + bad.map(function(k) { return _deptName(k) + ' ' + n(c.subDepts[k].true); }).join('、') + '；监察 ' + n(c.supervision && c.supervision.level) + '。发不发案、牵出谁，由你判');
+    (c.activeCases || []).forEach(function(x) { rows.push('没结的旧案：' + x.text + '（' + _deptName(x.dept) + '，' + Math.max(0, (G.turn || 0) - (x.turn || 0)) + ' 期了）'); });
+    var low = (G.chars || []).filter(function(x) { return x && x.alive !== false && !x.isPlayer && x.officialTitle && typeof x.integrity === 'number' && x.integrity < 30; }).sort(function(a, b) { return a.integrity - b.integrity; });
+    if (low.length) rows.push('在任而操守差的 ' + low.length + ' 人：' + low.slice(0, 8).map(function(x) { return x.name + ' ' + n(x.integrity); }).join('、') + (low.length > 8 ? '……' : ''));
+    return rows;
+  }
+
   function _maybeGenerateExposure(mr) {
+    if (_byReferee()) return;
     mr = mr || getMonthRatio();
     var sup = safe(GM.corruption.supervision.level, 0);
     var maxDeptCorr = 0;
@@ -1148,6 +1166,8 @@
   // ─── 导出到全局 ───
   global.CorruptionEngine = {
     tick: tick,
+    signs: signs,
+    byReferee: _byReferee,
     ensureModel: ensureCorruptionModel,
     updatePerceived: updatePerceived,
     syncIndexFromSubDepts: syncIndexFromSubDepts,

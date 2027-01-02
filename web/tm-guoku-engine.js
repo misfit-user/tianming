@@ -1240,21 +1240,39 @@
     return ((GM.turn || 0) % 12) + 1;
   }
   // 灾种季节权重(通用物候)：春夏旱·盛夏洪·夏秋蝗·冬春疫·震极罕
-  function _dsimPickCategory(m, rnd) {
-    var w = [
+  function _dsimWeights(m) {
+    return [
       ['drought', (m >= 3 && m <= 7) ? 3 : 1],
       ['flood', (m >= 6 && m <= 8) ? 3 : (m === 5 || m === 9) ? 1.5 : 0.5],
       ['locust', (m >= 6 && m <= 9) ? 2.5 : 0.3],
       ['plague', (m <= 3 || m >= 11) ? 2 : 1],
       ['quake', 0.25]
     ];
-    var tot = 0; w.forEach(function (x) { tot += x[1]; });
+  }
+  function _dsimPickCategory(m, rnd) {
+    var w = _dsimWeights(m), tot = 0; w.forEach(function (x) { tot += x[1]; });
     var t = rnd * tot;
     for (var i = 0; i < w.length; i++) { t -= w[i][1]; if (t <= 0) return w[i][0]; }
     return 'drought';
   }
+  // 裁判开着：哪里出什么灾、漕船翻不翻，由裁判判（规划稿 0.7）；灾到期平息、赈了平得快照算。条件见 signs
+  function _byReferee() { var S = global.TM && global.TM.Referee && global.TM.Referee.Signs; return !!(S && S.on()); }
+
+  /** 苗头：天时、有准灾的地方；漕运折耗 */
+  function signs(G) {
+    if (!G) return [];
+    var rows = [], now = _dsimMonth(), due = _dsimWeights(now).filter(function (x) { return x[1] >= 2; }).map(function (x) { return _disasterCatCN(x[0]); });
+    var air = { little_ice_age: '，年景偏寒，灾比平年多', medieval_warm: '，年景偏暖，灾比平年少' }[G.environment && G.environment.climatePhase] || '';
+    rows.push('天时：这个月份' + (due.length ? '容易出' + due.join('、') : '没有特别容易出的灾') + air + '。出不出、在哪、多重，由你判');
+    var ill = _dsimRegions().filter(function (r) { return r.disasterLevel >= 0.3; }).sort(function (a, b) { return b.disasterLevel - a.disasterLevel; });
+    if (ill.length) rows.push('地里已经不对劲的：' + ill.slice(0, 6).map(function (r) { return r.name + ' ' + Math.round(r.disasterLevel * 10) + ' 成'; }).join('、'));
+    var loss = calcCaoyunLossRate();
+    if (loss >= 0.25) rows.push('漕粮路上折耗约 ' + Math.round(loss * 10) + ' 成');
+    return rows;
+  }
+
   function simulateDisasterGenesis() {
-    if (typeof GM === 'undefined' || !GM) return null;
+    if (typeof GM === 'undefined' || !GM || _byReferee()) return null;
     var _pc = (typeof P !== 'undefined' && P && P.conf) || {};
     if (_pc.disasterSimEnabled === false) return null;             // 默认开启，保留显式关闭。
     var now = GM.turn || 0;
@@ -2169,7 +2187,7 @@
 
   function maybeTriggerCaoyunIncident(mr) {
     var lossRate = calcCaoyunLossRate();
-    if (lossRate < 0.25) return;
+    if (lossRate < 0.25 || _byReferee()) return;
     var prob = (lossRate - 0.25) * 0.1 * mr;
     if (Math.random() > prob) return;
     var events = [
@@ -2617,6 +2635,7 @@
     finishOpeningFiscal: finishOpeningFiscal,
     pendingOutflows: pendingOutflows,
     tick: tick,
+    signs: signs,
     syncBattleCasualtyBonus: syncBattleCasualtyBonus,
     ensureModel: ensureGuokuModel,
     getMonthRatio: getMonthRatio,

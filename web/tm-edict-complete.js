@@ -57,8 +57,12 @@
       drafter:'户部尚书', typeKey:'tax_reform', subject:'本年赋役总纲奏' }
   ];
 
+  // 裁判开着：谁上疏、说什么，由裁判和人物自己定（规划稿 0.7）；够得上说话的由头见 signs
+  function _byReferee() { var S = global.TM && global.TM.Referee && global.TM.Referee.Signs; return !!(S && S.on()); }
+
   function _checkMemorialTriggers(ctx) {
     var G = global.GM;
+    if (_byReferee()) return;
     if (!G._pendingMemorials) G._pendingMemorials = [];
     MEMORIAL_TRIGGERS.forEach(function(t) {
       try {
@@ -416,6 +420,7 @@
 
   global.EdictComplete = {
     tick: tick,
+    signs: signs,
     openEdictHelp: openEdictHelp,
     openMemorialsPanel: openMemorialsPanel,
     _checkProjectCompletion: _checkProjectCompletion,
@@ -428,6 +433,23 @@
     VERSION: 1
   };
 
+  /** 苗头：照旧例够得上有人上疏的由头，了结了的工程，该造册的年头，不服的土司。since：上一回推演在哪一期 */
+  function signs(G, since) {
+    if (!G) return [];
+    var rows = [];
+    var why = MEMORIAL_TRIGGERS.filter(function (t) { try { return t.test(G); } catch (_e) { return false; } }).map(function (t) { return t.subject; });
+    if (global.PhaseF5 && global.PhaseF5.proactiveIssues) global.PhaseF5.proactiveIssues(G).forEach(function (x) { if (x.type === 'burden_critical') why.push(x.content); }); // 别的几样跟上面重
+    if (why.length) rows.push(why.join('；') + '（照旧例够得上有人上疏；谁说、说不说、怎么说，看人）');
+    (G._activeCorveeProjects || []).forEach(function (p) {
+      if (p && p._endedTurn > (since || 0)) rows.push('工程' + (p.status === 'completed' ? '完工' : '中辍') + '：' + p.name + '，役死 ' + (p.deaths || 0) + ' 人');
+    });
+    var meta = G.population && G.population.meta, last = meta && meta.lastRegistrationTurn || 0;
+    if (meta && (G.turn || 0) - last > _turnsForMonthsLocal(120)) rows.push('户口册子十年没有重造了');
+    var cold = (G.population && G.population.jimiHoldings || []).filter(function (h) { return h && h.loyalty < 30; });
+    if (cold.length) rows.push('羁縻、土司里心不服的 ' + cold.length + ' 处：' + cold.slice(0, 4).map(function (h) { return h.name + ' ' + Math.round(h.loyalty); }).join('、'));
+    return rows;
+  }
+
   function _checkProjectCompletion(ctx) {
     var G = global.GM;
     if (!G._activeCorveeProjects) return;
@@ -435,6 +457,8 @@
       if (p._completionFired) return;
       if (p.status === 'completed' || p.status === 'abandoned') {
         p._completionFired = true;
+        p._endedTurn = ctx.turn || G.turn || 0;
+        if (_byReferee()) return; // 报不报上来、怎么说由裁判定；了结的事见 signs
         if (!G._pendingMemorials) G._pendingMemorials = [];
         G._pendingMemorials.push({
           id: 'proj_complete_' + p.id,
@@ -453,7 +477,7 @@
 
   function _checkHuangceCycle(ctx) {
     var G = global.GM;
-    if (!G.population || !G.population.meta) return;
+    if (!G.population || !G.population.meta || _byReferee()) return;
     var lastReg = G.population.meta.lastRegistrationTurn || 0;
     if ((ctx.turn - lastReg) > _turnsForMonthsLocal(120)) {
       G.population.meta.lastRegistrationTurn = ctx.turn;
@@ -473,7 +497,7 @@
 
   function _checkGaituEscalation(ctx) {
     var G = global.GM;
-    if (!G.population || !G.population.jimiHoldings) return;
+    if (!G.population || !G.population.jimiHoldings || _byReferee()) return;
     var lowLoyalty = G.population.jimiHoldings.filter(function(h) { return h.loyalty < 30; });
     if (lowLoyalty.length >= 3 && !G._gaituEscalated) {
       G._gaituEscalated = true;

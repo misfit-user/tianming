@@ -16,7 +16,7 @@ function settler(scenario, TURNS) {
     const n = typeof turns === 'function' ? turns(c) : turns || TURNS;
     for (let i = 0; i < n; i++) { if (!turns) G.month = 8; await c._endTurn_updateSystems(1 / 12, '', { silent: true }); } // 八月：夏秋风季，从前海寇来得最多的时候
     const made = {}; [...G.evtLog].slice(wrote).forEach((e) => { if (MADE_UP.includes(e.type)) made[e.type] = (made[e.type] || 0) + 1; });
-    return { c, G, made, n: from, newArmies: names(G.armies).filter((x) => !had.armies.includes(x)), newFacs: names(G.facs).filter((x) => !had.facs.includes(x)), newWars: (G.activeWars || []).length - had.wars, revolts: [...((G.minxin || {}).revolts || [])].filter((r) => r.status === 'ongoing') };
+    return { c, G, made, n: from, wrote, newArmies: names(G.armies).filter((x) => !had.armies.includes(x)), newFacs: names(G.facs).filter((x) => !had.facs.includes(x)), newWars: (G.activeWars || []).length - had.wars, revolts: [...((G.minxin || {}).revolts || [])].filter((r) => r.status === 'ongoing') };
   };
 }
 module.exports = { settler, MADE_UP };

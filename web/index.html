@@ -921,8 +921,8 @@ console.log('天命游戏脚本开始加载...');
 <!-- 2026-04-30 Phase 4.5 标准外部记忆适配器（XML/JSON/DSL 入口） -->
 <script src="tm-memory-adapter.js?v=20260928-release1353"></script>
 <!-- R128 (2026-04-25) tm-mechanics.js 拆分 → mechanics + mechanics-world -->
-<script src="tm-mechanics.js?v=20270102-settle-signs6"></script>
-<script src="tm-mechanics-memory.js?v=20270102-settle-signs6"></script>
+<script src="tm-mechanics.js?v=20270102-settle-signs8"></script>
+<script src="tm-mechanics-memory.js?v=20270102-settle-signs8"></script>
 <script src="tm-mechanics-world.js?v=20261228-own-record"></script>
 <!-- S2 (2026-06-18) 按需取数 agent 工具层：包现有检索 API 为 LLM 可调用工具·供 SC_RECALL agent 分支（开关 P.conf.agentRecallEnabled 默认关） -->
 <script src="tm-agent-kernel.js?v=20260928-release1353"></script>
@@ -937,7 +937,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-referee-write-faction.js?v=20261231-referee-verdict4"></script><!-- 裁判的写口「势力」（推演两分·推2b-3）·继承、立国、灭亡、消长、和战（关系、宣战、讲和、盟约、封臣）：换首领、立新势力、灭一个势力、实力财力升降、两方交好交恶、宣战（背约要写明）、讲和、立约毁约、称臣脱离改贡·各经落账器在一次原子写里落回写里抽出的那段（游戏里还没有地方调，推3 接） -->
 <script src="tm-referee-write-army.js?v=20261231-referee-verdict4"></script><!-- 裁判的写口「军」（推演两分·推2b-3 军务一）·一支军的事：调往（有地块的照行军那本立行军令，逐块走）、换帅、改隶·各方的军一样对待·经落账器 army_changes 那段在一次原子写里落·要经军令承接的军这几种先不落（游戏里还没有地方调，推3 接） -->
 <script src="tm-referee-write-person.js?v=20261231-referee-verdict4"></script><!-- 裁判的写口「人物」（推演两分·推2b-3 人物一至八）·一个人的事：心性（忠诚、野心、压力、才具、正统往哪边动、动多少）、立场、行止（去哪：两头都在舆图上的上路、约几日到，同一块地里的直接到）、改投（投哪一方、怎么改投：改所属，对新主的忠诚照怎么改投的重置；玩家所扮的人、一方之主不落，官位军队被俘没跟着动的列在回执）、爵位（封、夺、晋、袭：晋爵只去写明的旧爵，外方封夺的忠诚不动，袭爵袭已殁之人身上的爵、一爵一人袭）、功名（授出身、加衔：出身只升不降、原有的荣衔照留；记功进近期功绩，记过照失职表减功名、到 0 为止）、目标（立志、进展、遂志、弃志：至多三个、满了不立，旧档只记一句的先记成目标不抹，同号的照长志原话认，玩家所扮的人不落）、俘还（赎还、放还、逃归、救回：落账只走放还那本，赎金从国库或内帑出、入执者的库，别方的人要写去处、别方出钱赎人不落，不记记忆）·各方的人一样对待·经落账器在一次原子写里落回写里抽出的那段（游戏里还没有地方调，推3 接） -->
-<script src="tm-referee-write-office.js?v=20270102-settle-signs6"></script><!-- 裁判的写口「官职」（推2-3）：任命、兼任、罢免，各方官册认准那一座，落完读回来核 -->
+<script src="tm-referee-write-office.js?v=20270102-settle-signs8"></script><!-- 裁判的写口「官职」（推2-3）：任命、兼任、罢免，各方官册认准那一座，落完读回来核 -->
 <script src="tm-referee-write-treasury.js?v=20261231-referee-verdict4"></script><!-- 裁判的写口「钱粮」（推2-2）：一次性的支出、收入、调拨，各方的库都认，落完读回来核 -->
 <script src="tm-referee-write-item.js?v=20261229-referee-trim1"></script><!-- 裁判的写口「物品」（推演两分·推2b-3 人物九）·一件物品的事：易手（落到谁手里、落到哪里：人照认对象认，处所照字记）·玩家已得跟着持有者走（落到玩家所扮的人手里是已得）·各方一样对待·经落账器在一次原子写里落回写里抽出的那段（游戏里还没有地方调，推3 接） -->
 <script src="tm-referee-write-affinity.js?v=20261229-referee-trim1"></script><!-- 裁判人物关系首切：既有双人亲疏账，先看后写；推3接管线 -->
@@ -951,15 +951,15 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-referee-ledgers.js?v=20261231-referee-verdict4"></script><!-- 裁判自立的册子：名册、清单，随存档走 -->
 <script src="tm-referee-write-timeline.js?v=20261229-referee-trim1"></script><!-- 裁判：排未来通用写口（M1） -->
 <script src="tm-referee-write-message.js?v=20261231-referee-verdict4"></script><!-- 裁判：发消息通用写口（M1） -->
-<script src="tm-referee-write-rising.js?v=20270102-settle-signs6"></script><!-- 裁判的写口：起事、自立、成势、了结，京师陷落后君上的去向 -->
+<script src="tm-referee-write-rising.js?v=20270102-settle-signs8"></script><!-- 裁判的写口：起事、自立、成势、了结，京师陷落后君上的去向 -->
 <script src="tm-referee-write-event.js?v=20261229-referee-trim1"></script><!-- 裁判的写口：剧本埋的事发生了 -->
 <script src="tm-referee-write-edit.js?v=20270101-button-orders3"></script><!-- 裁判的写口「改账」：局里有的都能改，先看后写，走引擎自己的落账 -->
 <script src="tm-referee-write-fallback.js?v=20261229-referee-reach1"></script><!-- 裁判：登记新量与报缺口（M1） -->
-<script src="tm-referee-signs.js?v=20270102-settle-signs6"></script><!-- 苗头：程序算得出的条件，摆给裁判看 -->
-<script src="tm-referee-world.js?v=20270102-settle-signs6"></script><!-- 给裁判看的底：剧本自己的规矩、开卷那一刻的天下 -->
+<script src="tm-referee-signs.js?v=20270102-settle-signs8"></script><!-- 苗头：程序算得出的条件，摆给裁判看 -->
+<script src="tm-referee-world.js?v=20270102-settle-signs8"></script><!-- 给裁判看的底：剧本自己的规矩、开卷那一刻的天下 -->
 <script src="tm-referee-orders.js?v=20270101-button-orders3"></script><!-- 裁判：玩家的令怎么立案，一道一件、认矛盾、归并案头、写回诏令簿 -->
 <script src="tm-referee-read-tools.js?v=20261229-referee-reach1"></script><!-- 裁判：只读工具集与先看后写闭环（M2） -->
-<script src="tm-referee-prompt.js?v=20270102-settle-signs6"></script><!-- 裁判：系统词、模块化规矩包与心得记要（M2） -->
+<script src="tm-referee-prompt.js?v=20270102-settle-signs8"></script><!-- 裁判：系统词、模块化规矩包与心得记要（M2） -->
 <script src="tm-referee-casebook.js?v=20270101-button-orders3"></script><!-- 裁判：通用案单、五必审面与会话装配（M2） -->
 <script src="tm-referee-movers.js?v=20261230-actor-merge"></script><!-- 各方的动议：别的势力、有名有姓的人这一段自己要做什么，立进案单交裁判判 -->
 <script src="tm-referee-historian.js?v=20261231-referee-verdict4"></script><!-- 裁判的史官：按回执写史，单独一次调用，写完对账 -->
@@ -999,7 +999,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-office-holder-state.js?v=20260929-political-actions"></script>
 <script src="tm-faction-offices.js?v=20261213-read"></script>
 <script src="tm-office-action-evidence.js?v=20270101-button-orders3"></script>
-<script src="tm-office-system.js?v=20270102-settle-signs6"></script>
+<script src="tm-office-system.js?v=20270102-settle-signs8"></script>
 <script src="tm-region-magnate.js?v=20260928-release1353"></script>
 <script src="tm-era-language-pack.js?v=20260928-release1353"></script>
 <script src="tm-ai-narrative-guards.js?v=20260928-release1353"></script>
@@ -1030,7 +1030,7 @@ console.log('天命游戏脚本开始加载...');
   <script src="tm-npc-local-ai.js?v=20261230-actor-review"></script>
   <script src="tm-npc-daily-ui.js?v=20260929-local-npc"></script>
 <!-- R111+R127 拆分 tm-game-engine.js → launch + player-settings + player-core + hongyan-office + game-loop -->
-<script src="tm-promotion.js?v=20270102-settle-signs6"></script>
+<script src="tm-promotion.js?v=20270102-settle-signs8"></script>
 <script src="tm-gongming.js?v=20260928-release1353"></script>
 <script>window.TMStartupPhases.transition('world', { boundary: 'tm-launch' });</script>
 <script src="tm-launch.js?v=20260928-release1353"></script>
@@ -1047,7 +1047,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-map-system.js?v=20260928-release1353"></script>
 <script src="tm-map-locations.js?v=20260928-release1353"></script>
 <!-- R134 (2026-04-25) tm-dynamic-systems 拆分 → dynamic + save-manager + help-social -->
-<script src="tm-dynamic-systems.js?v=20270102-settle-signs6"></script>
+<script src="tm-dynamic-systems.js?v=20270102-settle-signs8"></script>
 <script src="tm-save-manager.js?v=20261229-referee-limits1"></script>
 <script src="tm-resume-point.js?v=20260928-release1353"></script><!-- 残局接演·发布 payload 构造（Wave4 slice-1·存档→resume 工坊包） -->
 <script src="tm-help-social.js?v=20260929-local-npc"></script>
@@ -1055,15 +1055,15 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-economy.js?v=20260928-release1353"></script>
 <script src="tm-military.js?v=20261228-actor-acts"></script>
 <script src="tm-battle-contract.js?v=20261213-war-records"></script>
-<script src="tm-vassal-ledger.js?v=20270102-settle-signs6"></script>
+<script src="tm-vassal-ledger.js?v=20270102-settle-signs8"></script>
 <script src="tm-feudal.js?v=20270101-button-orders3"></script>
 <script src="tm-feudal-warfare.js?v=20270101-button-orders3"></script>
 <script src="tm-event-system.js?v=20260928-release1353"></script>
 <script src="tm-storage.js?v=20260928-release1353"></script>
-<script src="tm-endturn-helpers.js?v=20270102-settle-signs6"></script>
+<script src="tm-endturn-helpers.js?v=20270102-settle-signs8"></script>
 <script src="tm-border-risk.js?v=20261213-observer"></script><!-- P1-A1a 边境风险结算·激活死字段 borderRisk·A4 消费 defenseBonus -->
-<script src="tm-border-invasion.js?v=20270102-settle-signs6"></script><!-- 批二刀2·威胁→侵攻确定性接点·flag borderInvasionEnabled 默认开·高压3回合具象化入侵军 -->
-<script src="tm-coastal-raid.js?v=20270102-settle-signs6"></script><!-- P1-A3b 沿海袭击结算·激活死字段 coastalDefense -->
+<script src="tm-border-invasion.js?v=20270102-settle-signs8"></script><!-- 批二刀2·威胁→侵攻确定性接点·flag borderInvasionEnabled 默认开·高压3回合具象化入侵军 -->
+<script src="tm-coastal-raid.js?v=20270102-settle-signs8"></script><!-- P1-A3b 沿海袭击结算·激活死字段 coastalDefense -->
 <script src="tm-office-vacancy.js?v=20260928-release1353-vacancy"></script><!-- P1-C1 地方官缺写口·激活死字段 officeVacancy·A4 消费 officialSupply -->
 <script src="tm-custom-build-agent.js?v=20260928-release1353"></script>
 <script src="tm-building-orders.js?v=20260928-release1353"></script><!-- 自拟营建 agent·A1-A4·A5 多步(inspect/recall)+谏官对抗审·全走次要API -->
@@ -1075,7 +1075,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-renwu-ui.js?v=20260928-release1353"></script>
 <script src="tm-shiji-qiju-ui.js?v=20260928-release1353"></script>
 <script src="tm-court-meter.js?v=20260928-release1353"></script>
-<script src="tm-conspiracy.js?v=20270101-button-orders3"></script>
+<script src="tm-conspiracy.js?v=20270102-settle-signs8"></script>
 <script src="tm-globalrules.js?v=20260928-release1353"></script><!-- 全局持续规则册（国是·风气）·B1·建筑/事件可立间接全局之制+配套阻力 -->
 <script src="tm-dianzhang.js?v=20260928-release1353"></script><!-- 典章/祖制建构轴·制度熬过考验著为成宪·累积塑造王朝（Wave5·地基） -->
 <script src="tm-world-digest.js?v=20260928-release1353"></script><!-- 天下牵动·因果综述·W1a·把割裂的系统反应重组成连贯因果注入推演 -->
@@ -1264,8 +1264,8 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-chaoyi.js?v=20270101-button-orders3"></script>
 <script src="tm-official-scenario-seeder.js?v=20260928-release1353"></script>
 <script src="tm-electron.js?v=20260928-release1353"></script>
-<script src="tm-keju-runtime.js?v=20270102-settle-signs6"></script>
-<script src="tm-keju-runtime-keyi.js?v=20270102-settle-signs6"></script>
+<script src="tm-keju-runtime.js?v=20270102-settle-signs8"></script>
+<script src="tm-keju-runtime-keyi.js?v=20270102-settle-signs8"></script>
 <script src="tm-chaoyi-tinyi.js?v=20270101-button-orders3"></script>
 <script src="tm-chaoyi-yuqian.js?v=20270101-button-orders3"></script>
 <script src="tm-chaoyi-changchao-adapter.js?v=20270101-button-orders3"></script>
@@ -1290,14 +1290,14 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-shell-extras.js?v=20270101-button-orders3"></script>
 <script src="tm-houguong.js?v=20270101-button-orders3"></script>
 <script src="tm-shizheng-panel.js?v=20261228-actor-acts"></script>
-<script src="tm-corruption-engine.js?v=20260928-release1353"></script>
-<script src="tm-corruption-cases.js?v=20260928-release1353"></script>
-<script src="tm-corruption-extras.js?v=20260928-release1353"></script>
+<script src="tm-corruption-engine.js?v=20270102-settle-signs8"></script>
+<script src="tm-corruption-cases.js?v=20270102-settle-signs8"></script>
+<script src="tm-corruption-extras.js?v=20270102-settle-signs8"></script>
 <script src="tm-lizhi-panel.js?v=20270101-button-orders3"></script>
 <!-- R9 done (2026-05-04) tm-guoku-p2/p4/p5/p6 已全部 inline 入 engine·5 文件 → 1 -->
-<script src="tm-guoku-engine.js?v=20260928-release1353"></script>
+<script src="tm-guoku-engine.js?v=20270102-settle-signs8"></script>
 <script src="tm-guoku-panel.js?v=20270101-button-orders3"></script>
-<script src="tm-neitang-engine.js?v=20260928-release1353"></script>
+<script src="tm-neitang-engine.js?v=20270102-settle-signs8"></script>
 <script src="tm-neitang-panel.js?v=20270101-button-orders3"></script>
 <script src="tm-char-economy-engine.js?v=20261214-merit-goal-fix"></script>
 <script src="tm-char-historical-profiles.js?v=20260928-release1353"></script>
@@ -1317,14 +1317,14 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-ceming.js?v=20260928-release1353"></script>
 <script src="tm-char-economy-ui.js?v=20270101-button-orders3"></script>
 <script src="tm-char-full-schema.js?v=20260928-release1353"></script>
-<script src="tm-economy-engine-currency.js?v=20270101-button-orders3"></script><!-- 立项拆分：§A CurrencyUnit+§B CurrencyEngine 两整IIFE·紧挨 economy-engine 之前保序·勿动位置 -->
-<script src="tm-economy-engine.js?v=20270101-button-orders3"></script>
-<script src="tm-central-local-engine.js?v=20260928-release1353"></script>
+<script src="tm-economy-engine-currency.js?v=20270102-settle-signs8"></script><!-- 立项拆分：§A CurrencyUnit+§B CurrencyEngine 两整IIFE·紧挨 economy-engine 之前保序·勿动位置 -->
+<script src="tm-economy-engine.js?v=20270102-settle-signs8"></script>
+<script src="tm-central-local-engine.js?v=20270102-settle-signs8"></script>
 <script src="tm-huji-engine.js?v=20261215-referee-population"></script>
 <script src="tm-edict-parser.js?v=20270101-button-orders3"></script>
-<script src="tm-huji-deep-fill.js?v=20260928-release1353"></script>
+<script src="tm-huji-deep-fill.js?v=20270102-settle-signs8"></script>
 <script src="tm-huji-runtime-bridge.js?v=20270101-button-orders3"></script>
-<script src="tm-edict-complete.js?v=20270101-button-orders3"></script>
+<script src="tm-edict-complete.js?v=20270102-settle-signs8"></script>
 <script src="tm-env-recovery-fill.js?v=20270101-button-orders3"></script>
 <script src="tm-authority-engines.js?v=20270101-button-orders3"></script>
 <script src="tm-building-works.js?v=20260928-release1353"></script><!-- A4 活字段+S6 生命周期(灾损/修缮/维护分档)+S7 营造可观测账 buildingLedger -->
@@ -1337,33 +1337,33 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-renli.js?v=20270101-button-orders3"></script>
 <script src="tm-reported-view.js?v=20260928-release1353"></script><!-- 奏报失真层核心引擎(S1·真值vs据奏·纯推导不落库·严格史实+开关双gate·docs/design-reported-view-2026-07.md) -->
 <script src="tm-social-foundation.js?v=20260928-release1353"></script>
-<script src="tm-authority-complete.js?v=20270101-button-orders3"></script>
-<script src="tm-revolt-cases.js?v=20270102-settle-signs6"></script><!-- 民变重做·民1：州民心跌破35立苗头案·四样实账×地方官算起事机会·只判只记(GM.revoltCases)·不生民变 -->
-<script src="tm-revolt-rising.js?v=20270102-settle-signs6"></script><!-- 民变重做·民2a：案掷中即起一股真民变·首领先在档里挑草莽、挑不到按出身新生·人数从本州逃户拨(populationDetail.rebels)·定级2游击 -->
+<script src="tm-authority-complete.js?v=20270102-settle-signs8"></script>
+<script src="tm-revolt-cases.js?v=20270102-settle-signs8"></script><!-- 民变重做·民1：州民心跌破35立苗头案·四样实账×地方官算起事机会·只判只记(GM.revoltCases)·不生民变 -->
+<script src="tm-revolt-rising.js?v=20270102-settle-signs8"></script><!-- 民变重做·民2a：案掷中即起一股真民变·首领先在档里挑草莽、挑不到按出身新生·人数从本州逃户拨(populationDetail.rebels)·定级2游击 -->
 <script src="tm-revolt-guerrilla.js?v=20261114-minbian2c"></script><!-- 民变重做·民2c：游击的连带·地块「某股盘踞」(征收打折)·驿路阻断·户口逃散·本州民心 -->
-<script src="tm-revolt-band.js?v=20270102-settle-signs6"></script><!-- 民变重做·民2d-1/收口/成势：民变的军与账·起事即立一支军·剿抚由推演判(战果写口、revolt_suppress/amnesty)·军打没了溃散了即了结·人数落账·各股实情给推演看·打赢占城即立成势力 -->
-<script src="tm-capital-fall.js?v=20270102-settle-signs6"></script><!-- 民变重做·成势：京师陷落·京城所在的地块归了朝廷以外的势力就破京(谁攻下的都一样)·定命交AI·死亡只走玩家之死裁决器 -->
+<script src="tm-revolt-band.js?v=20270102-settle-signs8"></script><!-- 民变重做·民2d-1/收口/成势：民变的军与账·起事即立一支军·剿抚由推演判(战果写口、revolt_suppress/amnesty)·军打没了溃散了即了结·人数落账·各股实情给推演看·打赢占城即立成势力 -->
+<script src="tm-capital-fall.js?v=20270102-settle-signs8"></script><!-- 民变重做·成势：京师陷落·京城所在的地块归了朝廷以外的势力就破京(谁攻下的都一样)·定命交AI·死亡只走玩家之死裁决器 -->
 <script src="tm-party-inference.js?v=20260928-release1353"></script><!-- 批乙·党派/阶层演绎层(AI主导)·forgeIdentity立身份+tickInference逐回合党派行动(联名/清议/杯葛/结盟交恶/议程转向/倒阁/煽动阶层)·宪法闸落账·flag partyInferenceEnabled默认ON·AI缺席模板兜底 -->
 <script src="tm-captive-court.js?v=20261214-release-opts"></script><!-- 批七·悬朝演绎层(北狩残局朝廷侧)·君被虏朝廷AI当一等演员(观望/监国/立新君)·归銮后复辟旨即夺门谋划·随revoltEntityEnabled -->
 <script src="tm-historical-presets.js?v=20260928-release1353"></script>
-<script src="tm-prophecy.js?v=20270101-button-orders3"></script>
-<script src="tm-region-enrich.js?v=20260928-release1353"></script>
-<script src="tm-audit.js?v=20260928-release1353"></script>
-<script src="tm-feedback-loops.js?v=20270101-button-orders3"></script>
-<script src="tm-event-bus.js?v=20260928-release1353"></script>
-<script src="tm-class-mobility.js?v=20270101-button-orders3"></script>
-<script src="tm-authority-deep.js?v=20270101-button-orders3"></script>
-<script src="tm-player-tools.js?v=20270101-button-orders3"></script>
-<script src="tm-ledger-paper.js?v=20260928-release1353"></script>
+<script src="tm-prophecy.js?v=20270102-settle-signs8"></script>
+<script src="tm-region-enrich.js?v=20270102-settle-signs8"></script>
+<script src="tm-audit.js?v=20270102-settle-signs8"></script>
+<script src="tm-feedback-loops.js?v=20270102-settle-signs8"></script>
+<script src="tm-event-bus.js?v=20270102-settle-signs8"></script>
+<script src="tm-class-mobility.js?v=20270102-settle-signs8"></script>
+<script src="tm-authority-deep.js?v=20270102-settle-signs8"></script>
+<script src="tm-player-tools.js?v=20270102-settle-signs8"></script>
+<script src="tm-ledger-paper.js?v=20270102-settle-signs8"></script>
 <script src="tm-authority-ui.js?v=20260928-release1353"></script>
-<script src="tm-ethnic-religion.js?v=20260928-release1353"></script>
-<script src="tm-edict-thresholds.js?v=20270101-button-orders3"></script>
+<script src="tm-ethnic-religion.js?v=20270102-settle-signs8"></script>
+<script src="tm-edict-thresholds.js?v=20270102-settle-signs8"></script>
 <script src="tm-fiscal-ui.js?v=20260928-release1353"></script>
 <script src="tm-integration-bridge.js?v=20261231-referee-verdict4"></script>
 <script src="tm-public-treasury.js?v=20261215-referee-intake7"></script>
 <script src="tm-military-arrears.js?v=20270101-button-orders3"></script>
 <script src="tm-command-authority.js?v=20270101-button-orders3"></script>
-<script src="tm-char-economy-ledger.js?v=20270102-settle-signs6"></script>
+<script src="tm-char-economy-ledger.js?v=20270102-settle-signs8"></script>
 <script src="tm-fiscal-statements.js?v=20260928-release1353"></script>
 <script src="tm-fiscal-engine.js?v=20261214-referee-territory-verified"></script>
 <script src="tm-fiscal-army-pay.js?v=20261214-referee-territory-verified"></script><!-- 第二十八拆·军饷按户头出账·须紧随 origin(origin 装载期填 TM.__fiscalParts·本片捕获后回填·fixedCollect 调用期取)·两片同戳·勿动位置 -->

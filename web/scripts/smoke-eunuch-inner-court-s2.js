@@ -88,6 +88,7 @@ console.log('— §b · 政柄耦合 —');
     var ctx = { global: { GM: G, addEB: function () {} }, Math: Math, Number: Number, console: console };
     ctx.window = ctx;
     vm.createContext(ctx);
+    ctx._byReferee = function () { return false; };
     vm.runInContext(code, ctx, { filename: 'pmtick-slice.js' });
     ctx._tickPowerMinister({ turn: 10 }, 1);
     return pm.controlLevel;
@@ -116,6 +117,7 @@ console.log('— §c · 劫主废立+籍没追赃 —');
     }, Math: Math, Number: Number, console: console };
     ctx.window = ctx;
     vm.createContext(ctx);
+    ctx._byReferee = function () { return false; };
     vm.runInContext(code, ctx, { filename: 'pmend-slice.js' });
     return { ctx: ctx, log: log, G: G };
   }

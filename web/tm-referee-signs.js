@@ -9,14 +9,22 @@
   var TM = global.TM = global.TM || {};
   var Referee = TM.Referee = TM.Referee || {};
 
-  var TOP = 3, MAX = 16; // 开卷给前几条、调卷给多少条〔初值〕
+  var TOP = 2, MAX = 16; // 开卷给前几条、调卷给多少条〔初值〕
   // 上一回推演在哪一期：一年一度、几年一度的例行事，钟走着的时候到了期、裁判还没见过的，照这个认
   function since(g) { var h = Array.isArray(g.shijiHistory) ? g.shijiHistory[g.shijiHistory.length - 1] : null; return h && Number(h.turn) || 0; }
+  // 引擎自己的 signs(g, 上一回推演在哪一期)；给几个名字就接成一串，有的挂在全局上，有的挂在 TM 下
+  function of() {
+    var names = [].slice.call(arguments);
+    return function(g) { return [].concat.apply([], names.map(function(n) { var E = global[n] || TM[n]; return E && E.signs ? E.signs(g, since(g)) : []; })); };
+  }
   function call(name) { return function(g) { return typeof global[name] === 'function' ? global[name](g, since(g)) : []; }; }
   // [哪一面, 叫什么, 从哪里取]；取回来的每条是一句话，要紧的在前
   var SOURCES = [
     ['facet-military', '边境', function(g) { return TM.BorderInvasion && TM.BorderInvasion.signs && TM.BorderInvasion.signs(g); }],
     ['facet-military', '海路', function(g) { return global.CoastalRaid && global.CoastalRaid.signs && global.CoastalRaid.signs(g); }],
+    ['facet-military', '军心', of('PhaseF3')],
+    ['facet-fiscal', '贪墨、欠解', of('CorruptionEngine', 'PhaseF2', 'NeitangEngine', 'PhaseA', 'CentralLocalEngine')],
+    ['facet-local', '天时、地力、疫、役', of('GuokuEngine', 'PhaseB', 'HujiDeepFill')],
     ['facet-court', '京师', function(g) { return TM.CapitalFall && TM.CapitalFall.signs && TM.CapitalFall.signs(g); }],
     ['facet-local', '快闹起来的地方', function(g) { return TM.RevoltCases && TM.RevoltCases.signs && TM.RevoltCases.signs(g); }],
     ['facet-local', '在闹的', function(g) { return TM.RevoltBand && TM.RevoltBand.signs && TM.RevoltBand.signs(g); }],
@@ -25,7 +33,11 @@
     ['facet-court', '考课', call('annualReviewSigns')],
     ['facet-court', '升降', function(g) { return global.TMPromotion && global.TMPromotion.signs && global.TMPromotion.signs(g); }],
     ['facet-court', '年高求去', call('officeAgeSigns')],
-    ['facet-court', '待铨', call('kejuWaitingSigns')]
+    ['facet-court', '待铨', call('kejuWaitingSigns')],
+    ['facet-court', '异心', of('ConspiracyEngine')],
+    ['facet-court', '由头', of('EdictComplete')],
+    ['facet-court', '君权', of('AuthorityComplete')],
+    ['facet-court', '许过的', of('PhaseF4')]
   ];
 
   /** 这会儿是不是裁判说了算：各步骤动手以前问这一句 */

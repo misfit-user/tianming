@@ -388,8 +388,6 @@
   TM.Char.autogen = _buildWindowRefGroup('Char.autogen', {
     aiGenerateCompleteCharacter: 'aiGenerateCompleteCharacter',
     edictRecruitCharacter: 'edictRecruitCharacter',
-    parseEdictRecruitPatterns: 'parseEdictRecruitPatterns',
-    handleEdictTextForRecruit: 'handleEdictTextForRecruit',
     crystallizePendingCharacter: 'crystallizePendingCharacter',
     addPendingCharacter: 'addPendingCharacter',
     scanMentionedCharacters: 'scanMentionedCharacters',
@@ -415,7 +413,7 @@
   //   - 4 sub-ns·parser (R12b inline 后 v2)·complete (v1)·lifecycle·thresholds
   //   - sub-ns 强隔离·EDICT_TYPES 两版本不同 (parser 17 详定义 / lifecycle 11 大类)
   //   - HTML inline-callable (openEdictHelp/openMemorialsPanel/openFuyiSchemeComparison
-  //     /_processAbduction/classifyEdict 等) 留 window·Phase 6 才动 (Q4 决议)
+  //     /_processAbduction 等) 留 window·Phase 6 才动 (Q4 决议)
   //   - tm-edict-thresholds 历史命名 PhaseG3·alias 入 .thresholds·命名清晰
   // ═══════════════════════════════════════════════════════════════════
   _defineWindowAlias(TM.Edict, 'parser', 'EdictParser');
@@ -426,17 +424,14 @@
     EDICT_STAGES: 'EDICT_STAGES',
     REFORM_PHASES: 'REFORM_PHASES',
     RESISTANCE_SOURCES: 'RESISTANCE_SOURCES',
-    classifyEdict: 'classifyEdict',
     calcEdictMultiplier: 'calcEdictMultiplier',
     estimateResistance: 'estimateResistance',
-    generateEdictForecast: 'generateEdictForecast',
     daysToTurns: 'daysToTurns',
     getEdictLifecycleTurns: 'getEdictLifecycleTurns',
     getReformPhaseTurns: 'getReformPhaseTurns',
     formatLifecycleForScript: 'formatLifecycleForScript'
   });
   TM.Edict.legacy = _buildWindowRefGroup('Edict.legacy', {
-    PhaseC: 'PhaseC',                          // R12b defensive shim·init 是 no-op
     TM_THRESHOLDS: 'TM_THRESHOLDS'             // scenario JSON config·留 window 也保 alias
   });
 
@@ -516,8 +511,7 @@
     PhaseG1: 'PhaseG1',                                                // tm-authority-ui
     _adjAuthority: '_adjAuthority',                                    // helper alias
     applyTyrantExecutionAmplification: 'applyTyrantExecutionAmplification',
-    filterQueryOptionsByPhase: 'filterQueryOptionsByPhase',
-    checkDecreeRealtime: 'checkDecreeRealtime'
+    filterQueryOptionsByPhase: 'filterQueryOptionsByPhase'
   });
 
   // ─── TM.Corruption·R9 p2/p4 merged·single engine ───

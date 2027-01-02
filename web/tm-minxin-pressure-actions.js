@@ -472,7 +472,7 @@
     return result;
   }
 
-  function findIssue(root, linkedIssue, text) {
+  function findIssue(root, linkedIssue) {
     var store = ensureStore(root);
     var id = String(linkedIssue || '').trim();
     if (id) {
@@ -481,29 +481,7 @@
       });
       if (found) return found;
     }
-    var hay = normalizeName(text || '');
-    if (!hay) return null;
-    return store.items.find(function(x) {
-      if (!x || x.status === 'resolved') return false;
-      var row = normalizeName([x.regionName, x.className, x.reason, x.demandText].join(' '));
-      return row && hay.indexOf(row) >= 0 || (x.regionName && hay.indexOf(normalizeName(x.regionName)) >= 0 && x.className && hay.indexOf(normalizeName(x.className)) >= 0);
-    }) || null;
-  }
-
-  function linkedIssueFromHints(root, payload) {
-    payload = payload || {};
-    var actor = normalizeName(payload.actor || payload.from || payload.personName || payload.target || payload.to || '');
-    var text = normalizeName([payload.text, payload.reply, payload.content, payload.target, payload.to].map(textOf).join(' '));
-    var hints = toArray(root._minxinWenduiHints).concat(toArray(root._minxinLetterHints));
-    var hit = hints.find(function(h) {
-      if (!h || h.status === 'resolved') return false;
-      var people = normalizeName([h.personName, h.to, h.personId].map(textOf).join(' '));
-      var issueText = normalizeName([h.regionName, h.className, h.question, h.subject, h.prompt, h.bodyHint].map(textOf).join(' '));
-      return (actor && people && (actor.indexOf(people) >= 0 || people.indexOf(actor) >= 0))
-        || (text && issueText && text.indexOf(issueText) >= 0)
-        || (text && h.regionName && text.indexOf(normalizeName(h.regionName)) >= 0 && h.className && text.indexOf(normalizeName(h.className)) >= 0);
-    });
-    return hit && hit.linkedIssue || '';
+    return null; // 只按编号对；话里提到哪个地方、哪些人，不当作在办那件民情
   }
 
   function responseDelta(payload) {
@@ -536,8 +514,8 @@
     payload = payload || {};
     options = options || {};
     var text = compact(payload.text || payload.reply || payload.content || payload.reason || payload.decision || '', 220);
-    var linked = payload.linkedIssue || payload.issueId || payload._minxinPressureActionId || linkedIssueFromHints(root, payload);
-    var item = findIssue(root, linked, [text, payload.actor, payload.target, payload.to, payload.topic].join(' '));
+    var linked = payload.linkedIssue || payload.issueId || payload._minxinPressureActionId;
+    var item = findIssue(root, linked);
     if (!item) return { ok: false, reason: 'no-matching-minxin-pressure' };
     var store = ensureStore(root);
     var channel = compact(payload.channel || payload.kind || 'response', 40) || 'response';

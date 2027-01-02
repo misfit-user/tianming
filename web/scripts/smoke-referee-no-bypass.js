@@ -127,24 +127,23 @@ let fails = 0;
     for (const text of ['诏令：下拨' + place + '银5000两赈济水灾。', '减免' + place + '田赋三成。', '发行宝钞一百万贯。']) {
       const letter = { id: 'lt-' + text.length, from: '玩家', to: to.name, content: text, letterType: 'formal_edict', status: 'delivered' };
       (G.letters = G.letters || []).push(letter);
-      c._ltApplyFormalPolicyOnDelivery(letter);
+      c._ltMarkFormalDelivered(letter);
       assert.equal(look() === was, true, '「' + text + '」一送到就动了账');
     }
     console.log('PASS ' + name);
   } catch (e) { fails++; console.error('FAIL ' + name + '\n' + String(e && e.message || e).slice(0, 400)); }
-  const small = scenario + '·按了案头的按钮，不另找小模型改阶层党派，也不立户籍的差事';
+  const small = scenario + '·按了案头的按钮，不另找小模型改阶层党派';
   try {
-    const c = await T.start(scenario), G = c.GM, look = () => JSON.stringify(flat({ classes: G.classes, parties: G.parties, rel: G.partyClassRelations, huji: G._hujiGovernanceLoop }, 0, []));
+    const c = await T.start(scenario), G = c.GM, look = () => JSON.stringify(flat({ classes: G.classes, parties: G.parties, rel: G.partyClassRelations }, 0, []));
     Object.assign(c.P.ai, { key: 'offline', url: 'http://127.0.0.1:9/v1/messages', model: 'stub' });
     let asked = 0;
     for (const k of ['callAI', 'callAIMessages']) c[k] = async () => { asked++; return JSON.stringify({ class_updates: [{ name: G.classes[0].name, satisfaction_delta: -9, reason: '加派' }] }); };
     c.P.conf.refereeModeEnabled = true;
-    c.TM.HujiGovernanceLoop.snapshot(G); const was = look(), press = { source: 'desk', kind: 'edict', action: 'edict', text: '清查隐户，编保甲，招抚流民，募兵五千。', immediate: true, force: true };
+    const was = look(), press = { source: 'desk', kind: 'edict', action: 'edict', text: '清查隐户，编保甲，招抚流民，募兵五千。', immediate: true, force: true };
     await c.TM.PartyClassLlmCalibrator.notifyPlayerAction(press);
     await c.TM.PartyClassLlmCalibrator.flushBeforeSubmit({ force: true });
-    c.TM.HujiGovernanceLoop.ingestPlayerSignals(G, {}); c.TM.HujiGovernanceLoop.tick(G, { monthRatio: 1 });
     assert.equal(asked, 0, '小模型被问了 ' + asked + ' 回');
-    assert.equal(look() === was, true, '阶层、党派或户籍的差事动了');
+    assert.equal(look() === was, true, '阶层、党派动了');
     c.P.conf.refereeModeEnabled = false; // 对照：关掉裁判，同一按就会问，证明上面拦的是这条路
     await c.TM.PartyClassLlmCalibrator.notifyPlayerAction(press);
     assert(asked > 0, '对照不成立：关掉裁判也没问小模型');
@@ -170,13 +169,15 @@ let fails = 0;
     c.P.conf.refereeModeEnabled = true;
     const was = look(); press();
     assert.equal(look() === was, true, '皇威、民心、民情的差事或人和阶层的交情动了');
-    c.P.conf.refereeModeEnabled = false; press(); // 对照：关掉裁判，同样按下去就会动，证明上面拦的是这条路
-    assert(look() !== was, '对照不成立：关掉裁判也没动');
+    c.P.conf.refereeModeEnabled = false; press(); // 关掉裁判：诏、批、信里的字也不动世界（认字的那几段删了）；朝上议过的那件牵着谁、哪一层，是写明的，照旧改交情
+    const edges = JSON.parse(look()), old = JSON.parse(was);
+    assert(JSON.stringify(edges.pop()) !== JSON.stringify(old.pop()), '对照不成立：关掉裁判，写明的朝议也没改交情');
+    assert.equal(JSON.stringify(edges), JSON.stringify(old), '关掉裁判，皇威、民心、民情的差事还照字眼动');
     G.turn++; c.P.conf.refereeModeEnabled = true; // 诏令里写了「罪己」，月底结皇威民心时不许自己扣、自己加
     const blame = () => { TM.PlayerActionSignals.record(G, { source: 'desk', kind: 'edict', action: 'edict', text: '朕躬有罪，下罪己诏。', topic: '诏' }); c.AuthorityEngines.tick({ turn: G.turn, monthRatio: 1 }); return G.huangwei._selfBlameLastTurn; };
     assert.equal(blame(), undefined, '照「罪己」二字扣了皇威、加了民心');
     c.P.conf.refereeModeEnabled = false;
-    assert.equal(blame(), G.turn, '对照不成立：关掉裁判，写了罪己也没动');
+    assert.equal(blame(), undefined, '关掉裁判，还照「罪己」二字动皇威民心');
     console.log('PASS ' + desk);
   } catch (e) { fails++; console.error('FAIL ' + desk + '\n' + String(e && e.message || e).slice(0, 400)); }
   console.log('\nsmoke-referee-no-bypass: ' + (fails ? fails + ' failed' : '全过'));

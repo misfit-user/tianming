@@ -429,20 +429,14 @@
     return clone(root._minxinResponsibilityMaintenance);
   }
 
-  function findCommitment(root, id, text) {
+  function findCommitment(root, id) {
     var items = toArray(root && root._minxinCommitments && root._minxinCommitments.items);
     var sid = String(id || '').trim();
     if (sid) {
       var hit = items.find(function(x) { return x && (String(x.id || '') === sid || String(x.linkedIssue || '') === sid); });
       if (hit) return hit;
     }
-    var hay = normalizeName(text || '');
-    if (!hay) return null;
-    return items.find(function(x) {
-      if (!x) return false;
-      var row = normalizeName([x.regionName, x.className, x.executor && x.executor.name, x.text, x.linkedIssue].map(textOf).join(' '));
-      return row && (hay.indexOf(row) >= 0 || (x.regionName && hay.indexOf(normalizeName(x.regionName)) >= 0));
-    }) || null;
+    return null; // 只按编号对，不照话里的地名认
   }
 
   function recordPlayerIntervention(root, payload, options) {
@@ -450,7 +444,7 @@
     root = pickRoot(root);
     payload = payload || {};
     options = options || {};
-    var item = findCommitment(root, payload.linkedCommitment || payload.commitmentId || payload.linkedIssue, [payload.text, payload.target, payload.to, payload.actor].map(textOf).join(' '));
+    var item = findCommitment(root, payload.linkedCommitment || payload.commitmentId || payload.linkedIssue);
     if (!item) return { ok: false, reason: 'no-matching-commitment' };
     var store = ensureStore(root);
     assign(root, item, options);

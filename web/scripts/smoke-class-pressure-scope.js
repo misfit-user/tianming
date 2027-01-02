@@ -4,7 +4,7 @@ const fs=require('fs'),path=require('path'),vm=require('vm'),assert=require('ass
 const web=path.resolve(__dirname,'..'),repo=path.resolve(web,'..');
 const c={console,Math,JSON,Date,RegExp,Error,Array,Object,String,Number,Boolean,parseInt,parseFloat,isFinite,isNaN};
 c.window=c;c.globalThis=c;vm.createContext(c);
-for(const file of ['tm-engine-constants.js','tm-class-engine.js','tm-party-class-ecology.js','tm-social-political-signals.js','tm-class-minxin-bridge.js']) {
+for(const file of ['tm-engine-constants.js','tm-class-engine.js','tm-social-political-signals.js','tm-class-minxin-bridge.js']) {
   vm.runInContext(fs.readFileSync(path.join(web,file),'utf8'),c,{filename:file});
 }
 const copy=x=>JSON.parse(JSON.stringify(x));
@@ -37,25 +37,11 @@ assert(!scan(military).kinds.includes('military-wage-arrears'),'cleared arrears 
   const g={turn:1,playerFaction:'明朝廷',classes:copy(sc.classes),parties:[],corruption:{trueIndex:92}};
   const signal=scan(g).signals.find(x=>x.kind==='corruption-high');
   assert.deepStrictEqual(names(signal),['士大夫','缙绅','商人','工匠'].sort(),'religious background and foreign classes must not give clergy or outer polities domestic corruption pressure');
-  const relief=c.TM.SocialPoliticalSignals.recordTurnResult(g,{turnSummary:'肃贪问责，惩贪清查腐败'},{source:'scope-turn-result',turn:1}).signals.find(x=>x.kind==='turn-result-corruption-pressure');
-  assert.deepStrictEqual(names(relief),names(signal),'corruption relief must use the same identity scope');
-  assert(relief.affectedClasses.every(x=>x.satisfactionDelta>0),'corruption relief remains positive');
 }
 
-for(const [text,delta] of [['军队仍然欠饷',-5],['军队已经发饷',3]]){
-  const g={turn:1,playerFaction:'明朝廷',classes:copy(sc.classes),parties:[]};c.GM=g;
-  const result=c.TM.SocialPoliticalSignals.recordTurnResult(g,{turnSummary:text},{source:'scope-turn-result',turn:1});
-  const signal=result.signals.find(x=>x.kind==='turn-result-military-arrears');
-  assert(signal,'synthetic AI result must produce military attribution');
-  assert.deepStrictEqual(names(signal),['军户'],'AI military relief and hardship must share the same recipient scope');
-  assert.strictEqual(signal.affectedClasses[0].satisfactionDelta,delta,'military relief keeps its positive effect and arrears keep their negative effect');
-}
-{
+for(const text of ['军队仍然欠饷','军队已经发饷','肃贪问责，惩贪清查腐败','地方发生民变，流民迁徙']){
   const g={turn:1,playerFaction:'明朝廷',classes:copy(sc.classes),parties:[],local:{revoltRisk:0.8}};c.GM=g;
-  const result=c.TM.SocialPoliticalSignals.recordTurnResult(g,{turnSummary:'地方发生民变，流民迁徙'},{source:'scope-turn-result',turn:1});
-  const signal=result.signals.find(x=>x.kind==='turn-result-local-unrest');
-  assert(signal && signal.affectedClasses.length,'synthetic AI unrest still produces civilian pressure');
-  for(const name of ['宗室','士大夫','缙绅','僧道·外籍','军户'])assert(!names(signal).includes(name),'AI unrest must not expand numerical harm through unrelated topic categories: '+name);
+  assert.strictEqual(c.TM.SocialPoliticalSignals.recordTurnResult(g,{turnSummary:text,shizhengji:text},{source:'scope-turn-result',turn:1}).recorded,0,'推演正文里的字眼不生阶层压力：'+text);
 }
 
 const local={turn:1,playerFactionId:'home',parties:[],classes:[
@@ -76,10 +62,6 @@ assert.deepStrictEqual(names(pressure),['Farmers','East Farmers','Novel Resident
 const all=pressure.affectedClasses.find(x=>x.name==='Farmers'),east=pressure.affectedClasses.find(x=>x.name==='East Farmers');
 assert(all.satisfactionDelta<0 && Math.abs(all.satisfactionDelta)<=1,'ten percent of local population must not impose the worst district penalty nationwide');
 assert.strictEqual(all.satisfactionDelta,Math.round(east.satisfactionDelta*0.1*100)/100,'local national-class penalty follows population coverage');
-const localResult=c.TM.SocialPoliticalSignals.recordTurnResult(local,{turnSummary:'地方发生民变'},{source:'scope-turn-result',turn:1}).signals.find(x=>x.kind==='turn-result-local-unrest');
-assert.deepStrictEqual(names(localResult),names(pressure),'AI local result must use the same known regional exposure');
-assert.strictEqual(localResult.affectedClasses.find(x=>x.name==='Farmers').satisfactionDelta,-0.5,'AI local result must scale the ten-percent coverage');
 local.turn=2;local.adminHierarchy.player.divisions[0].minxin=70;
 assert(!scan(local).kinds.includes('local-revolt-risk'),'foreign low mood must not keep player pressure active after player regions recover');
-assert(!c.TM.SocialPoliticalSignals.recordTurnResult(local,{turnSummary:'Foreign rebellion and famine continue'},{source:'scope-turn-result',turn:2}).kinds.includes('turn-result-local-unrest'),'foreign/unlocated narrative alone must not invent a domestic numerical penalty');
-console.log('[smoke-class-pressure-scope] PASS official/custom military identity, synthetic AI relief/hardship/local scope, three-turn attribution, local population coverage and foreign scope');
+console.log('[smoke-class-pressure-scope] PASS official/custom military identity, prose never becomes pressure, three-turn attribution, local population coverage and foreign scope');

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// smoke-crisis-player-surface-bridge.js - player-facing surfaces must bridge crisis responses into AuthorityComplete.
+// smoke-crisis-player-surface-bridge.js - 危机处置只认写明的 crisisAction；诏令、朱批、问对里的字眼不当处置（2026-12-31）
 'use strict';
 
 const fs = require('fs');
@@ -90,12 +90,8 @@ const CE = harness.context.CorruptionEngine;
 assert(AC && typeof AC.handleCrisisAction === 'function', 'AuthorityComplete.handleCrisisAction should load');
 assert(typeof AC.handleCrisisSurfaceResponse === 'function', 'AuthorityComplete.handleCrisisSurfaceResponse should be public');
 
-assert(surfaceHook('phase8-formal-drafts.js', 'edict'), 'edict publish surface should call crisis bridge');
 assert(surfaceHook('phase8-formal-drafts.js', 'memorial'), 'memorial decision surface should call crisis bridge');
 assert(surfaceHook('phase8-formal-drafts.js', 'hongyan'), 'hongyan letter surface should call crisis bridge');
-assert(surfaceHook('phase8-formal-drafts.js', 'player_action'), 'player action surface should call crisis bridge');
-assert(surfaceHook('phase8-formal-rightrail.js', 'wendui'), 'wendui surface should call crisis bridge');
-assert(surfaceHook('phase8-formal-rightrail.js', 'chaoyi'), 'chaoyi record surface should call crisis bridge');
 // 2026-07-04 立项拆分二切：tinyi 表态出口(§9/§10)随代码迁入 tm-tinyi-v3-edict-personnel.js
 assert(surfaceHook('tm-tinyi-v3-edict-personnel.js', 'tinyi'), 'tinyi outcome surface should call crisis bridge');
 
@@ -110,15 +106,25 @@ gm.corruption.subDepts.fiscal.true = 72;
 gm.corruption.trueIndex = 70;
 gm.corruption.overall = 70;
 
+// 字眼写满，一样也不办
+const was = JSON.stringify([gm._pendingMemorials, gm.huangquan, gm.huangwei, gm.corruption]);
+['诏书：重发密旨，绕过截诏之权臣。', '御前问对：拿问权臣魏忠贤，清其党羽。', '下罪己诏，禁过度奉承，停滥刑。', '御门听政，大朝会诏诸司面议，以复朝威。', '严办追赃户部贪墨案。'].forEach((text) => {
+  const got = AC.handleCrisisSurfaceResponse({ channel: 'edict', text, topic: text, target: '魏忠贤', targetName: '魏忠贤', memoId: 'memo-intercepted', caseId: 'case-fiscal-crisis' });
+  assert(got && got.skipped, '「' + text + '」不该当成处置，得 ' + JSON.stringify(got));
+});
+assert(JSON.stringify([gm._pendingMemorials, gm.huangquan, gm.huangwei, gm.corruption]) === was, '光写字眼，危机一样都不该动');
+
 assertOk(AC.handleCrisisSurfaceResponse({
   channel: 'edict',
   memoId: 'memo-intercepted',
+  crisisAction: 'edict_interception',
   text: '\u8bcf\u4e66\uff1a\u91cd\u53d1\u5bc6\u65e8\uff0c\u7ed5\u8fc7\u622a\u8bcf\u4e4b\u6743\u81e3\u3002'
 }), 'edict publish reissues intercepted edict');
 assert(gm._pendingMemorials[0].intercepted === false, 'edict crisis bridge should clear intercepted edict');
 
 assertOk(AC.handleCrisisSurfaceResponse({
   channel: 'wendui',
+  crisisAction: 'power_minister',
   targetName: '\u9b4f\u5fe0\u8d24',
   text: '\u5fa1\u524d\u95ee\u5bf9\uff1a\u62ff\u95ee\u6743\u81e3\u9b4f\u5fe0\u8d24\uff0c\u6e05\u5176\u515a\u7fbd\u3002'
 }), 'wendui response purges power minister');
@@ -126,6 +132,7 @@ assert(!gm.huangquan.powerMinister, 'wendui crisis bridge should clear power min
 
 assertOk(AC.handleCrisisSurfaceResponse({
   channel: 'player_action',
+  crisisAction: 'tyrant_syndrome',
   text: '\u4e3b\u89d2\u884c\u6b62\uff1a\u4e0b\u7f6a\u5df1\u8bcf\uff0c\u7981\u8fc7\u5ea6\u5949\u627f\uff0c\u505c\u6ee5\u5211\u3002'
 }), 'player action mitigates tyrant syndrome');
 assert(gm.huangwei.tyrantSyndrome.active === false, 'player action crisis bridge should deactivate tyrant syndrome');
@@ -135,6 +142,7 @@ gm.huangwei.phase = 'lost';
 gm.huangwei.lostAuthorityCrisis = { active: true, activatedTurn: 30, objectionFrequency: 4, provincialWatching: true, foreignEmboldened: 0.65 };
 assertOk(AC.handleCrisisSurfaceResponse({
   channel: 'tinyi',
+  crisisAction: 'lost_authority',
   text: '\u5ef7\u8bae\u88c1\u51b3\uff1a\u5fa1\u95e8\u542c\u653f\uff0c\u5927\u671d\u4f1a\u8bcf\u8bf8\u53f8\u9762\u8bae\uff0c\u4ee5\u590d\u671d\u5a01\u3002'
 }), 'tinyi outcome restores lost authority');
 assert(gm.huangwei.lostAuthorityCrisis.active === false, 'tinyi crisis bridge should clear lost authority crisis');
@@ -150,6 +158,7 @@ assert(hy && hy.skipped && gm.minxin.revolts[0].status === 'ongoing', 'hongyan t
 
 assertOk(AC.handleCrisisSurfaceResponse({
   channel: 'memorial',
+  crisisAction: 'corruption_case',
   caseId: 'case-fiscal-crisis',
   optionId: 'strict',
   text: '\u6731\u6279\uff1a\u4e25\u529e\u8ffd\u8d43\u6237\u90e8\u8d2a\u58a8\u6848\uff0c\u4ee5\u6b63\u519b\u9977\u3002'

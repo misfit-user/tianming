@@ -2427,8 +2427,8 @@
         // 岁入岁出动态增删（派人经商、大工程、新税目等）
         "\"fiscal_adjustments\":[{\"id\":\"财政项目稳定ID；更新沿用原ID，不同收支项使用不同ID\",\"action\":\"add/update/stop/remove\",\"target\":\"guoku/neitang/province:某省\",\"kind\":\"income/expense\",\"resource\":\"money/grain/cloth\",\"category\":\"商贸/工程/赈济/军饷/杂税\",\"name\":\"项目名(如:漕渠修浚)\",\"amount\":50000,\"reason\":\"依据/推演得出\",\"recurring\":true,\"stopAfterTurn\":null}],"+
         "\"tax_reforms\":[{\"op\":\"rate/add/remove\",\"taxId\":\"既有税目id(rate/remove时必填)\",\"rate\":0.05,\"tax\":{\"id\":\"新税id\",\"name\":\"税名\",\"base\":\"税基\",\"rate\":0.02,\"storeAs\":\"money\"},\"reason\":\"税制改革原因\"}],"+
-        // 专题政策动作：只记录 AI 明确推出的硬政策，applier 会经 EdictParser 复用诏令政务桥落账
-        "\"currency_adjustments\":[{\"action\":\"ban_private_mint/issue_paper/abolish_paper/debase_coin\",\"paperName\":\"会子/宝钞(可选)\",\"coinType\":\"copper/silver/iron/gold(可选)\",\"amount\":1000000,\"reserveRatio\":0.3,\"reason\":\"依据\"}],"+
+        // 专题政策动作：只记录 AI 明确推出的硬政策，写回那步逐条照字段办，字段缺了或对不上就退回原因
+        "\"currency_adjustments\":[{\"action\":\"ban_private_mint/issue_paper/abolish_paper/debase_coin\",\"paperName\":\"会子/宝钞(可选)\",\"coinType\":\"copper/silver/iron/gold(可选)\",\"amount\":1000000,\"reserveRatio\":0.3,\"level\":0.1,\"reason\":\"依据\"}],"+
         "\"population_adjustments\":[{\"action\":\"purge_hidden/resettle_refugees/baojia_setup/recount\",\"region\":\"地区(可选)\",\"amount\":0,\"reason\":\"依据\"}],"+
         "\"central_local_actions\":[{\"action\":\"transfer_to_region/force_levy/dispatch_censor/set_region_allocation\",\"fromAccount\":\"guoku.money/neitang.money\",\"region\":\"地区\",\"amount\":50000,\"qiyunRatio\":0.7,\"cunliuRatio\":0.3,\"purpose\":\"disaster_relief/military_funding/regional_support\",\"reason\":\"依据\"}],"+
         "\"environment_actions\":[{\"action\":\"ban_logging/dredge/reclaim/fallow/open_waste\",\"region\":\"地区\",\"policyId\":\"可选\",\"reason\":\"依据\"}],"+
@@ -2519,8 +2519,8 @@
         var _pendingEdicts = GM._edictTracker.filter(function(e) { return e.turn === GM.turn && e.status === 'pending' && !e._offTreeAppoint && !(_receiptCheck && _receiptCheck(e)); });   // 官制树 UI 任命不交 AI 识别(确定性落地·见 tm-endturn-apply)·仅手打诏令走 AI·2026-07-01
         if (_pendingEdicts.length > 0) {
           // 按内政/外交分类注入
-          var _domesticEdicts = _pendingEdicts.filter(function(e){ return !e._crossFaction; });
-          var _diplomaticEdicts = _pendingEdicts.filter(function(e){ return e._crossFaction; });
+          var _domesticEdicts = _pendingEdicts.filter(function(e){ return e.category !== '外交'; });
+          var _diplomaticEdicts = _pendingEdicts.filter(function(e){ return e.category === '外交'; });
           if (_domesticEdicts.length > 0) {
             tp1 += '\n\n【本回合内政诏令——每条必须在edict_feedback中逐条报告执行情况，填写assignee和feedback】\n';
             _domesticEdicts.forEach(function(e) {
@@ -2569,8 +2569,7 @@
             tp1 += '  ※ edict_feedback 的 status 用 executing/partial/obstructed 映射外交层级（受理/半允/拒绝）·feedback 写对方朝堂/酋长/酋使的实际回应态度\n';
             tp1 += '  ※ 有据的两方亲疏变化写 faction_relation_shift，勿用 faction_updates 改外交·必要时触发 factionsAffected/map_changes\n';
             _diplomaticEdicts.forEach(function(e) {
-              tp1 += '  #id=' + e.id + ' 【' + e.category + '】致' + (e._targetFactions||[]).join('·') + '：' + e.content;
-              if (e._targetNpcs && e._targetNpcs.length) tp1 += ' (目标人物: ' + e._targetNpcs.join('、') + ')';
+              tp1 += '  #id=' + e.id + ' 【' + e.category + '】' + e.content;
               if (e._deliveryStatus === 'sending' && e._remoteTargets) {
                 tp1 += ' ⚠使节在途→' + e._remoteTargets.join('、') + '（尚未送达·status应为pending_delivery）';
               }
@@ -2744,7 +2743,7 @@
           tp1 += '  ※ 密谋推进应合乎逻辑——需行动者、需时机、需风险；可能暴露或成败\n';
         }
         // P6.3 修：注入 NPC 阴谋（非御前密议·sc1c 之外的全部）·主 sc1 应知朝中暗流
-        var _npcSchemes = GM.activeSchemes.filter(function(s){ return !s._seededPlotId && s.source !== 'yuqian2' && (!s.progress || s.progress !== '完成'); });
+        var _npcSchemes = GM.activeSchemes.filter(function(s){ return s.source !== 'yuqian2' && (!s.progress || s.progress !== '完成'); });
         if (_npcSchemes.length > 0) {
           tp1 += '\n\n【朝中阴谋·非公开（仅 AI 知晓·影响 hidden_moves 演绎）】\n';
           _npcSchemes.slice(-10).forEach(function(s) {
@@ -4654,7 +4653,6 @@
                   startTurn: GM.turn, lastTurn: GM.turn, origin: 'sc1c'
                 };
                 GM.activeSchemes.push(_sc1cScheme);
-                try { if (typeof ConspiracyEngine !== 'undefined' && ConspiracyEngine.seedFromNarrative) ConspiracyEngine.seedFromNarrative(_sc1cScheme, GM); } catch (_seedE) {}
                 addEB('\u9634\u8C0B', s.schemer + ' \u9488\u5BF9 ' + s.target + '\uFF1A' + String(s.plan).slice(0,40) + ' [' + (s.progress||'\u915D\u917F\u4E2D') + ']');
               });
             }

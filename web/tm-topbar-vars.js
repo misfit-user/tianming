@@ -532,7 +532,6 @@ function _openHujiPanel() {
   body += '<tr><td>逃户</td><td colspan="3" style="color:var(--amber-400);">' + P.fugitives + '</td></tr>';
   body += '</table>';
   if (typeof _renderHujiRuntimeBridge === 'function') body += _renderHujiRuntimeBridge();
-  if (typeof _renderHujiGovernanceLoop === 'function') body += _renderHujiGovernanceLoop();
   // 色目户
   body += '<div style="font-size:0.82rem;color:var(--gold-400);margin:0.6rem 0 0.2rem;">色目户</div>';
   body += '<div style="font-size:0.78rem;display:grid;grid-template-columns:repeat(3,1fr);gap:4px;">';
@@ -1301,36 +1300,6 @@ function _renderHujiRuntimeBridge() {
     if (hujiHardEffects.ledger && hujiHardEffects.ledger.length) h += ' 路 ledger ' + _topbarEscHtml(hujiHardEffects.ledger.length);
     h += '</div>';
   }
-  (snap.operations || []).slice(-2).forEach(function(op){
-    h += '<div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;">';
-    h += 'T' + _topbarEscHtml(op.turn || '') + ' ' + _topbarEscHtml((op.tags || []).join('/')) + ' · ' + _topbarEscHtml((op.text || '').slice(0, 42));
-    h += '</div>';
-  });
-  return h;
-}
-
-function _renderHujiGovernanceLoop() {
-  var api = (typeof window !== 'undefined' && window.TM && window.TM.HujiGovernanceLoop) || (typeof TM !== 'undefined' && TM.HujiGovernanceLoop) || null;
-  if (!api || typeof api.snapshot !== 'function') return '';
-  var snap;
-  try { snap = api.snapshot(GM, { limit: 4 }); } catch (_) { snap = null; }
-  if (!snap || (!snap.count && !(snap.commitments && snap.commitments.length))) return '';
-  var h = '<div style="font-size:0.8rem;color:var(--gold-400);margin:0.5rem 0 0.2rem;">Huji Governance Loop</div>';
-  h += '<div style="font-size:0.74rem;color:var(--text-secondary);margin-top:2px;">';
-  h += 'active ' + _topbarEscHtml(snap.active || 0) + ' completed ' + _topbarEscHtml(snap.completed || 0) + ' total ' + _topbarEscHtml(snap.count || 0);
-  h += ' · ticked ' + _topbarEscHtml((snap.stats && snap.stats.ticked) || 0);
-  h += '</div>';
-  (snap.commitments || []).slice(-3).forEach(function(c){
-    var executorLabel = (c.executorOffice || c.executorDept || '') + (c.executorHolder ? '/' + c.executorHolder : '');
-    h += '<div style="font-size:0.72rem;color:var(--text-muted);margin-top:2px;">';
-    h += _topbarEscHtml(c.type || 'commitment') + ' ' + _topbarEscHtml(c.status || '') + ' progress ' + _topbarEscHtml(c.progress || 0);
-    h += ' · paid ' + _topbarEscHtml(c.paidCost || 0) + '/' + _topbarEscHtml(c.cost || 0);
-    if (executorLabel) h += ' · executor ' + _topbarEscHtml(executorLabel);
-    if (c.executorReliability != null) h += ' · reliability ' + _topbarEscHtml(c.executorReliability);
-    if (c.courtDecision) h += ' · court ' + _topbarEscHtml(c.courtDecision);
-    if (c.linkedIssue) h += ' · ' + _topbarEscHtml(c.linkedIssue);
-    h += '</div>';
-  });
   return h;
 }
 
@@ -1374,7 +1343,6 @@ function _renderMinxinFullPanel() {
   h += _renderMinxinHardLinks();
   h += _renderMinxinHardLinkConsumers();
   h += _renderHujiRuntimeBridge();
-  h += _renderHujiGovernanceLoop();
   return h;
 }
 // ── 皇权：包含奏疏+抗疏+权臣+执行率 ──

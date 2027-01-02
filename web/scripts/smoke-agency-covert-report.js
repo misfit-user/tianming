@@ -2,7 +2,7 @@
 'use strict';
 /* smoke-agency-covert-report — 谍报S3·暗流风闻（2026-07-06·方向五谍报线收官）防腐线。
  * 常侦(S1)+阴谋密报(S2)之上：推演暗流(sc15 hidden_moves→followup 落 GM._recentHiddenMoves 缓冲)
- * 亦入密探耳目·效力门槛+每回合2报+同人同类8回合窗防重+措辞留白。
+ * 亦入密探耳目·效力门槛+每回合2报+同一人8回合窗防重+措辞留白。
  * §a 行为(vm 切片实跑 _agencyWatch S3 段)  §b S2 零回归  §c 接线契约 */
 var fs = require('fs');
 var path = require('path');
@@ -15,7 +15,7 @@ console.log('smoke-agency-covert-report');
 
 var src = read('tm-conspiracy.js');
 var s = src.indexOf('function _agencyWatchOn');
-var e = src.indexOf('// 玩家反制总入口');
+var e = src.indexOf('global.ConspiracyEngine = {');
 ok(s >= 0 && e > s, '切片边界在(_agencyWatchOn.._agencyWatch)');
 var PRE = "var CFG = { agencyBase: 6, agencyCap: 16, agencyIndepMax: 30 };\n"
         + "function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }\n"
@@ -58,17 +58,16 @@ console.log('— §a · 暗流风闻行为 —');
   var spyMoves = G.currentIssues.filter(function (i) { return i.id.indexOf('iss_spy_move_') === 0; });
   ok(spyMoves.length === 2, '两条暗流→两条密探风闻入御案 (得 ' + spyMoves.length + ')');
   ok(spyMoves[0].title.indexOf('密探风闻') === 0 && spyMoves[0]._spyReport === true, '风闻题头+_spyReport 标');
-  ok(spyMoves.every(function (i) { return i.description.indexOf('迹类') >= 0 && i.description.indexOf('未得实据') >= 0; }), '措辞留白(迹类X·未得实据)');
+  ok(spyMoves.every(function (i) { return i.description.indexOf('未得实据') >= 0 && i.description.indexOf('迹类') < 0; }), '措辞留白(未得实据)，不照字眼给它归类');
   ok(spyMoves.every(function (i) { return i.description.indexOf('密会') < 0 && i.description.indexOf('重贿') < 0; }), '★不给原文(真相要玩家穷治)');
-  ok(spyMoves.some(function (i) { return i.description.indexOf('暗结朋党') >= 0; }) && spyMoves.some(function (i) { return i.description.indexOf('贿门私通') >= 0; }), '风闻类别按行迹派生');
-  ok(spyMoves.every(function (i) { return i.description.indexOf('查办') >= 0; }), '附查办指引(接既有反制扫描闭环)');
+  ok(spyMoves.every(function (i) { return i.description.indexOf('查办') >= 0; }), '附查办指引');
 
-  // 防重：同 G 再跑一轮·同人同类 8 回合窗内不重报
+  // 防重：同 G 再跑一轮·同一人 8 回合窗内不重报
   var before = G.currentIssues.length;
   ctx._agencyWatch(G);
-  ok(G.currentIssues.length === before, '同人同类 8 回合窗内不重报');
+  ok(G.currentIssues.length === before, '同一人 8 回合窗内不重报');
   // 窗过期(>8回合)可再报
-  var G2 = mkG([{ actor: '王体乾', text: '又与人密会串联' }], { seen: [{ k: '王体乾·暗结朋党', turn: 10 }] });
+  var G2 = mkG([{ actor: '王体乾', text: '又与人密会串联' }], { seen: [{ k: '王体乾', turn: 10 }] });
   ctx._agencyWatch(G2);
   ok(G2.currentIssues.length === 1, '窗过期(20-10>=8)重现行迹可再报');
 

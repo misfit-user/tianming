@@ -527,14 +527,6 @@
         "tm-char-historical-wave-12.js"
       ]
     },
-    "listTerminableTracks": {
-      "owner": "tm-chronicle-effects.js",
-      "reason": "Pre-existing classic-script provider chain retained as an explicit load-order contract; later providers intentionally extend or replace the compatibility surface.",
-      "expectedOrder": [
-        "tm-chronicle-effects.js",
-        "tm-tinyi-v3-parties.js"
-      ]
-    },
     "openMilitaryDetailPanel": {
       "owner": "tm-sidebar-ui.js",
       "reason": "Pre-existing classic-script provider chain retained as an explicit load-order contract; later providers intentionally extend or replace the compatibility surface.",
@@ -607,14 +599,6 @@
       "expectedOrder": [
         "phase8-formal-bridge.js",
         "phase8-formal-drafts.js"
-      ]
-    },
-    "terminateChronicleTrack": {
-      "owner": "tm-chronicle-effects.js",
-      "reason": "Pre-existing classic-script provider chain retained as an explicit load-order contract; later providers intentionally extend or replace the compatibility surface.",
-      "expectedOrder": [
-        "tm-chronicle-effects.js",
-        "tm-tinyi-v3-parties.js"
       ]
     },
     "TM": {

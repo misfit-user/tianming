@@ -29,7 +29,7 @@ const quietDown = (c) => { c.P.conf.actorFloors = { 奏疏: 0, 文事: 0, 来信
   await test('没有模型、名额满了：派给他的差事、来见、升贬都留在他手上，轮上了再问，一件不丢', async () => {
     c.TM.Actors.setThinker(null);
     await A.go(c, 1, none);
-    c.TM.ImperialOrders.create(G, hu.id, '清查延安府仓账，限三日回报');
+    c.TM.ImperialOrders.create(G, hu.id, '清查延安府仓账，限三日回报', { deadline: '三日' });
     c.TM.Acts.submit(G, { who: A.who(c, '崔呈秀'), kind: '见', to: wei, text: '崔呈秀说内廷要变天' });
     yang.officialTitle = '兵部右侍郎';
     await A.go(c, 2, none);

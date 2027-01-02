@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// smoke-deadcode-bugfix — 减量审计揪出的2个潜在bug:edict重复target键 / content findCatalogPack命名冲突
+// smoke-deadcode-bugfix — 减量审计揪出的潜在bug:content findCatalogPack命名冲突
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const ROOT = path.resolve(__dirname, '..');
 let A = 0;
@@ -9,18 +9,6 @@ function read(f){ return fs.readFileSync(path.join(ROOT,f),'utf8'); }
 function sliceFn(src, marker){ const a=src.indexOf(marker); if(a<0) return null; let i=src.indexOf('{',a),d=0,j=i; for(;j<src.length;j++){const c=src[j]; if(c==='{')d++; else if(c==='}'){d--; if(d===0){j++;break;}}} return src.slice(a,j); }
 
 console.log('smoke-deadcode-bugfix');
-
-// ══ Bug1: tm-edict-parser keywordMap 重复 target 键 → 合并 ══
-const edict = read('tm-edict-parser.js');
-const kwStart = edict.indexOf('var keywordMap = {');
-const kwBlock = edict.slice(kwStart, edict.indexOf('var filled', kwStart));
-const targetCount = (kwBlock.match(/\btarget:\s*\//g) || []).length;
-ok(targetCount === 1, '★keywordMap 内 target 键唯一(原重复键已消除·不再 last-wins 覆盖)');
-const tm = kwBlock.match(/\btarget:\s*(\/[^\n]+?\/)\s*,/);
-ok(tm && tm[1].indexOf('江南') >= 0, '合并后 target 含地理词(江南)');
-ok(tm && tm[1].indexOf('逃户') >= 0, '合并后 target 含户籍词(逃户)');
-const targetRe = eval(tm[1]); // 自身正则字面量·测试安全
-ok(targetRe.test('江南治水') && targetRe.test('清查逃户'), '★合并后 target 正则两类都命中(地名检测复活·原本永不匹配)');
 
 // ══ Bug2: tm-content-manager findCatalogPack 重复定义命名冲突 ══
 const cm = read('tm-content-manager.js');

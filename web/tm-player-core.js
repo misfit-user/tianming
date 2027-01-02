@@ -1126,61 +1126,6 @@ function _dfChangeGov(divName) {
   if (typeof _renderEdictSuggestions === 'function') _renderEdictSuggestions();
 }
 
-/** 玩家颁诏实时预警——基于诏令文本分类+阻力估算+历史参照 */
-var _edictForecastTimer = null;
-function _edictLiveForecast(textareaId) {
-  // 防抖
-  if (_edictForecastTimer) clearTimeout(_edictForecastTimer);
-  _edictForecastTimer = setTimeout(function() {
-    var ta = _$(textareaId);
-    var fcEl = _$(textareaId + '-forecast');
-    if (!ta || !fcEl) return;
-    var text = ta.value.trim();
-    if (!text || text.length < 4) { fcEl.style.display = 'none'; return; }
-    if (typeof classifyEdict !== 'function' || typeof EDICT_TYPES === 'undefined') { fcEl.style.display = 'none'; return; }
-    var etype = classifyEdict(text);
-    var t = EDICT_TYPES[etype]; if (!t) { fcEl.style.display = 'none'; return; }
-    // 组装预警 HTML
-    var html = '';
-    html += '<div style="color:var(--gold-400);font-weight:600;">' + escHtml(t.label);
-    if (typeof formatLifecycleForScript === 'function') {
-      html += ' · ' + escHtml(formatLifecycleForScript(etype));
-    }
-    html += '</div>';
-    if (t.phased) html += '<div style="color:var(--amber-400);font-size:0.71rem;">※ 改革类——分试点→推广→反扑→定局 5 阶段</div>';
-    if (t.resistance) {
-      var resLines = Object.keys(t.resistance).map(function(cls) { return cls + '('+t.resistance[cls]+')'; });
-      if (resLines.length) html += '<div style="color:var(--vermillion-400);font-size:0.71rem;">阻力：' + escHtml(resLines.join(' / ')) + '</div>';
-    }
-    if (t.affectedClasses) {
-      var winners = [], losers = [];
-      Object.keys(t.affectedClasses).forEach(function(cls) {
-        var v = t.affectedClasses[cls];
-        if (v > 0) winners.push(cls+'+'+v);
-        if (v < 0) losers.push(cls+v);
-      });
-      if (winners.length || losers.length) {
-        html += '<div style="font-size:0.71rem;">';
-        if (winners.length) html += '<span style="color:var(--celadon-400);">受益：' + escHtml(winners.join('、')) + '</span>';
-        if (winners.length && losers.length) html += ' · ';
-        if (losers.length) html += '<span style="color:var(--vermillion-400);">受损：' + escHtml(losers.join('、')) + '</span>';
-        html += '</div>';
-      }
-    }
-    if (t.unintendedRisk) {
-      var riskMap = {
-        middlemen_skim: '⚠ 风险：胥吏截留，惠民打折',
-        peasant_revolt: '⚠ 风险：加赋过急可能引发民变',
-        elite_backlash: '⚠ 风险：精英阶层反扑，反改革潮'
-      };
-      if (riskMap[t.unintendedRisk]) html += '<div style="color:var(--amber-400);font-size:0.71rem;">' + riskMap[t.unintendedRisk] + '</div>';
-    }
-    if (t.historyPaths && t.historyPaths.length) html += '<div style="color:var(--ink-300);font-size:0.7rem;">典范：' + escHtml(t.historyPaths.slice(0,3).join('、')) + '</div>';
-    fcEl.innerHTML = html;
-    fcEl.style.display = 'block';
-  }, 500); // 500ms 防抖
-}
-
 /** 国是·风气（全局持续之制）一览·内联样式不碰 styles.css·B4 */
 var _GR_STATUS_TONE = { nascent: '#9a7b3f', established: '#7a5a2a', entrenched: '#5a7a3a', suppressed: '#9a9a9a' };
 function _dfGlobalRulesHtml() {
@@ -2435,12 +2380,9 @@ function openCharDetail(charName) {
 
   // 志向
   if (ch.personalGoal) {
-    var gsat = ch._goalSatisfaction !== undefined ? Math.round(ch._goalSatisfaction) : 0;
-    var gpc = gsat>=60?'var(--celadon-300)':gsat>=30?'var(--gold-300)':'var(--vermillion-300)';
     h += '<div class="qp-sec"><div class="qp-sec-title">个 人 志 向</div>';
     h += '<div style="padding:8px 10px;background:rgba(0,0,0,0.22);border-left:2px solid var(--gold-500);border-radius:0 3px 3px 0;font-size:12px;line-height:1.6;">';
     h += escHtml(ch.personalGoal);
-    h += '<div style="margin-top:4px;font-size:11px;"><span style="color:#d4be7a;">满足度</span> <span style="color:'+gpc+';font-weight:600;">'+gsat+'%</span></div>';
     h += '</div></div>';
   }
 

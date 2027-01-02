@@ -240,26 +240,6 @@ fakeBus.emit('peasantBurden.critical', {
 assert(eventRoot._socialPoliticalSignals && eventRoot._socialPoliticalSignals.items.length === 1, 'event bridge should record to current GM at emit time');
 assert(eventRoot._socialPoliticalSignals.items[0].kind === 'peasantBurden.critical', 'event bridge should preserve event name as signal kind');
 
-load('tm-player-action-signals.js');
-const actionRoot = {
-  turn: 10,
-  classes: [{ name: 'Farmers', tags: ['tax', 'peasant'], satisfaction: 48, demands: 'lower levy' }],
-  parties: [{ name: 'Relief Party', tags: ['relief', 'tax'], currentAgenda: 'lower levy' }]
-};
-const playerAction = sandbox.TM.PlayerActionSignals.record(actionRoot, {
-  source: 'smoke-player-action-standard-signal',
-  action: 'court',
-  topic: 'Emergency levy',
-  linkedIssue: 'issue-tax-levy',
-  text: 'Put Farmers levy relief before court and ask Relief Party to support it.'
-});
-assert(playerAction && playerAction.candidateClasses.some(x => x.name === 'Farmers'), 'player action should infer affected candidate class');
-assert(actionRoot._socialPoliticalSignals && actionRoot._socialPoliticalSignals.items.length === 1, 'player action should also mirror into the standard social/political ledger');
-assert(actionRoot._socialPoliticalSignals.items[0].sourceSystem === 'player-action', 'mirrored player action should use sourceSystem=player-action');
-assert(actionRoot._socialPoliticalSignals.items[0].linkedIssue === 'issue-tax-levy', 'mirrored player action should preserve linked issue');
-assert(actionRoot._socialPoliticalSignals.items[0].affectedClasses.some(x => x.name === 'Farmers'), 'mirrored player action should list affected classes');
-assert(actionRoot._socialPoliticalSignals.items[0].affectedParties.some(x => x.name === 'Relief Party'), 'mirrored player action should list affected parties');
-
 load('tm-party-class-llm-calibrator.js');
 const Cal = sandbox.TM && sandbox.TM.PartyClassLlmCalibrator;
 const calSnap = Cal.buildSnapshot(scanRoot, { source: 'smoke-social-snapshot', phase: 'pre-submit' });

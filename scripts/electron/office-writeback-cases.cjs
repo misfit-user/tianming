@@ -9,7 +9,7 @@ module.exports = async function ({ win, root, check }) {
   };
   const file = path.join(root, 'scenarios/天启七年·九月（官方）.json'), bytes = fs.readFileSync(file), scenario = JSON.parse(bytes.toString('utf8'));
   const hash = crypto.createHash('sha256').update(bytes).digest('hex');
-  await check('office production contract, writer and natural edict bridge are really loaded', async () => {
+  await check('office production contract, writer and field-based creation are really loaded', async () => {
     assert.equal(await js(`typeof TM.OfficeCreation.prepare==='function'&&typeof applyReformToTree==='function'&&typeof EdictParser.executeOfficeCreation==='function'&&typeof TM.Endturn.AI.apply.writeBack==='function'`), true);
   });
   await js(`(async()=>{await TM_Changelog.getUnreadCount();await new Promise(r=>setTimeout(r,600));TM_Changelog.markRead();TM_Changelog.close();
@@ -55,8 +55,16 @@ module.exports = async function ({ win, root, check }) {
       const n=GM.officeTree.find(n=>n.name==='实测文书署'),p=n&&n.positions.find(p=>p.name==='实测校书郎');return{node:!!n,id:n&&n.id,post:p&&{name:p.name,count:p.establishedCount,holder:p.holder},person:__officeTest.person,sourceSame:JSON.stringify(__officeTest.sourceObject)===__officeTest.source};})()`);
     assert(r.node && r.id); assert.equal(r.post.count, 2); assert.equal(r.post.holder, r.person); assert(r.sourceSame);
   });
-  await check('issued natural-language creation makes nested department and post in the same real tree', async () => {
-    const r = await js(`(()=>{const a=EdictParser.tryExecute(__officeTest.parent+'下设实测税核司，正五品，掌钱粮簿籍。',{},{}),b=EdictParser.tryExecute('在实测税核司增设实测稽核官二人，正七品，掌账簿。',{},{});
+  // 诏书里写的字不再自己办事（规划稿第〇章）：同样的话写一遍，官制和国库都不动；照写明的字段才设得出来
+  await check('the same words written as edict prose change neither the office tree nor the treasury', async () => {
+    const r = await js(`(()=>{const before=JSON.stringify([GM.officeTree,GM.guoku,GM.dynamicInstitutions]);
+      const a=EdictParser.tryExecute(__officeTest.parent+'下设实测税核司，正五品，掌钱粮簿籍。',{},{}),b=EdictParser.tryExecute('在实测税核司增设实测稽核官二人，正七品，掌账簿。',{},{});
+      return{first:a.ok,second:b.ok,same:JSON.stringify([GM.officeTree,GM.guoku,GM.dynamicInstitutions])===before};})()`);
+    assert(!r.first && !r.second && r.same, JSON.stringify(r));
+  });
+  await js(`(window.__officeCreate=rows=>EdictParser.executeOfficeCreation(rows.map(row=>Object.assign({action:'reform',reformDetail:'增设'},row)),{createdBy:'edict'}),0)`); // 逗号后的 0：窗口里的函数传不回来
+  await check('creation given as explicit fields makes nested department and post in the same real tree', async () => {
+    const r = await js(`(()=>{const a=__officeCreate([{dept:__officeTest.parent,newDept:'实测税核司',newRank:'正五品',reason:'掌钱粮簿籍'}]),b=__officeCreate([{dept:'实测税核司',position:'实测稽核官',newRank:'正七品',establishedCount:2,reason:'掌账簿'}]);
       const parent=GM.officeTree.find(n=>n.name===__officeTest.parent),n=(parent.subs||[]).find(n=>n.name==='实测税核司');__officeTest.nodeId=n&&n.id;
       return{first:a.ok,second:b.ok,nested:!!n,post:n&&n.positions.map(p=>({name:p.name,count:p.establishedCount})),money:GM.guoku.balance};})()`);
     assert(r.first && r.second && r.nested, JSON.stringify(r)); assert(r.post.some(p => p.name === '实测稽核官' && p.count === 2));
@@ -91,7 +99,7 @@ module.exports = async function ({ win, root, check }) {
     assert(r.saved && r.loaded && r.linked && r.post && !r.pending, JSON.stringify(r));
   });
   await check('reissuing after full load is idempotent and does not repeat the institution expense', async () => {
-    const r = await js(`(()=>{const before=GM.guoku.balance;const r=EdictParser.tryExecute(__officeTest.parent+'下设实测税核司，正五品，掌钱粮簿籍。',{},{});let count=0;(function walk(ns){for(const n of ns||[]){if(n.id===__officeTest.nodeId)count++;walk(n.subs);}})(GM.officeTree);return{ok:r.ok,count,moneySame:GM.guoku.balance===before,errors:__officeTest.errors};})()`);
+    const r = await js(`(()=>{const before=GM.guoku.balance;const r=EdictParser.executeOfficeCreation([{action:'reform',reformDetail:'增设',dept:__officeTest.parent,newDept:'实测税核司',newRank:'正五品',reason:'掌钱粮簿籍'}],{createdBy:'edict'});let count=0;(function walk(ns){for(const n of ns||[]){if(n.id===__officeTest.nodeId)count++;walk(n.subs);}})(GM.officeTree);return{ok:r.ok,count,moneySame:GM.guoku.balance===before,errors:__officeTest.errors};})()`);
     assert(r.ok && r.moneySame); assert.equal(r.count, 1); assert.deepEqual(r.errors, []);
   });
   assert.equal(crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'), hash, 'official source file is unchanged');

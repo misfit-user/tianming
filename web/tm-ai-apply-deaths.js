@@ -99,7 +99,7 @@ function applyOneDeath(cd) {
   function rememberDeath(recipient, event, mood, weight) {
     var subject = nativeDeath || !uniqueDeathName ? ch.id : cd.name;
     NpcMemorySystem.remember(recipient.name || recipient.id, event, mood, weight, subject, {
-      characterRef: recipient, deathSubjectRef: ch
+      characterRef: recipient
     });
   }
   // 相关角色记忆此人之死

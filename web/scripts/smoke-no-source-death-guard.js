@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // scripts/smoke-no-source-death-guard.js
 // 2026-07-19·刀9·无源史实幻觉死亡反向闸·集成断言(真 SC1 stage→applier 链·非构造入参+源码正则)。
-//   T1(fix1)：主链 stage 把主时政叙事传在 narrative 键·人事 validator 现已并入扫 narrative→主叙事裸死亡真被扫到。
+//   T1：主叙事里写谁死了，只是正文：不落库、不扫、也不另记（2026-12-31 起正文不交给落账器）；死亡只认结构化的 character_deaths。
 //   T2(fix2)：stage 随主叙事同传标准 character_deaths 键·Codex 二审对照法：
 //     applier 后 墓志铭=1(_processDeathEpitaphs 消费)、死亡 sink=0(不落库)；真管线 applyCharacterDeaths 后 sink=1、墓志铭仍=1(幂等)。
 'use strict';
@@ -63,24 +63,21 @@ const stage = (ctx) => ctx.TM.Endturn.AI.apply.stages._applyCore_reconcile;
 (async function () {
   console.log('smoke-no-source-death-guard');
 
-  // ── T1·fix1·真 stage 链：主叙事(narrative 键)裸死亡被 validator 扫到 ──
-  console.log('===== T1·真stage链·主叙事裸死亡→validator 扫到(fix1·narrative键) =====');
+  // ── T1·真 stage 链：主叙事里的裸死亡只是正文 ──
+  console.log('===== T1·真stage链·主叙事裸死亡不动账 =====');
   {
     const ctx = makeCtx();
     ctx.GM = baseGM([{ name: '孙传庭', alive: true, faction: '明朝廷', resources: {} },
                      { name: '王安', position: '巡抚', officialTitle: '巡抚', alive: true, faction: '明朝廷', resources: {} }]);
     ctx.P = { playerInfo: { factionName: '明朝廷' }, adminHierarchy: {} };
-    // 2026-11-06 主写回改逐条落账：裸死亡不再让整批撤回，而是这一条不落、记进未落地清单待复核
     let rejected = null;
     try {
       await stage(ctx)({ results: { sc1: { shizhengji: '王安伏诛，朝野称快。' } } });   // 主叙事·无 character_deaths·无源
     } catch (e) {
       rejected = e;
     }
-    const unlanded = JSON.stringify(ctx.GM._unappliedChanges || []);
-    ok(!rejected && /王安|伏诛|死/.test(unlanded), 'T1a 真stage链·validator 经 narrative 键扫到主叙事裸死亡：不撤整批，记进未落地清单' + (rejected ? '（抛错：' + (rejected.message || rejected) + '）' : ''));
+    ok(!rejected && !(ctx.GM._unappliedChanges || []).length && !hints(ctx.GM).length, 'T1a 真stage链·主叙事写「伏诛」：不撤整批、不从字里认死亡、不另记' + (rejected ? '（抛错：' + (rejected.message || rejected) + '）' : ''));
     ok(ctx._deathCalls.indexOf('王安') < 0 && ctx.GM.chars.find(c => c.name === '王安').alive === true, 'T1b 无源→不落库(未死·未走死亡 sink)');
-    ok((ctx.GM._unappliedChanges || []).every(r => r && r.source), 'T1c 未落地条目带来源，供复核与下回合读');
   }
   {
     const ctx = makeCtx();

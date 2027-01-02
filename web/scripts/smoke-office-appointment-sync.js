@@ -95,38 +95,6 @@ load('tm-endturn-prep.js');
 load('editor-crud.js');
 load('tm-office-panel.js');
 
-context.GM.chars = runtimeChars([
-  { name: '旧臣', officialTitle: '尚书', position: '尚书', alive: true },
-  { name: '新臣', officialTitle: '侍郎', position: '侍郎', alive: true, location: '京师' }
-]);
-context.GM.officeTree = [
-  { name: '吏部', positions: [
-    { name: '尚书', holder: '旧臣', establishedCount: 1, vacancyCount: 0, actualHolders: [{ name: '旧臣', generated: true }] },
-    { name: '侍郎', holder: '新臣', establishedCount: 1, vacancyCount: 0, actualHolders: [{ name: '新臣', generated: true }] }
-  ], subs: [] }
-];
-
-context.applyEdictActions({ appointments: [{ character: '新臣', position: '尚书' }], dismissals: [], deaths: [] });
-
-const shangshu = context.GM.officeTree[0].positions[0];
-const shilang = context.GM.officeTree[0].positions[1];
-assert(shangshu.holder === '新臣', 'appointment should update legacy holder');
-assert(Array.isArray(shangshu.actualHolders), 'appointment should preserve actualHolders');
-assert(shangshu.actualHolders.some(h => h && h.name === '新臣' && h.generated !== false), 'appointment should update actualHolders');
-assert(!shangshu.actualHolders.some(h => h && h.name === '旧臣'), 'appointment should remove old holder from target actualHolders');
-assert(shangshu.vacancyCount === 0, 'appointment should keep vacancy count synced');
-assert(shilang.holder === '', 'appointment should vacate previous office holder field');
-assert(!shilang.actualHolders.some(h => h && h.name === '新臣'), 'appointment should vacate previous office actualHolders');
-assert(context.GM.chars[0].officialTitle === '', 'appointment should clear displaced character title');
-assert(context.GM.chars[1].officialTitle === '尚书', 'appointment should update new character title');
-
-context.applyEdictActions({ appointments: [], dismissals: [{ character: '新臣' }], deaths: [] });
-
-assert(shangshu.holder === '', 'dismissal should clear legacy holder');
-assert(!shangshu.actualHolders.some(h => h && h.name === '新臣'), 'dismissal should clear actualHolders');
-assert(shangshu.actualHolders.some(h => h && h.generated === false), 'dismissal should leave vacancy placeholder');
-assert(context.GM.chars[1].officialTitle === '', 'dismissal should clear character title');
-
 context.scriptData = {
   characters: [
     { name: '编修甲', officialTitle: '无' },
@@ -185,7 +153,6 @@ context.GM.chars = runtimeChars([
   { name: '升官者', officialTitle: '侍郎', position: '侍郎', faction: '东林', party: '清流', ambition: 50, loyalty: 70, alive: true },
   { name: '中立同僚', faction: '东林', party: '清流', ambition: 90, loyalty: 60, alive: true },
   { name: '政敌同僚', faction: '东林', party: '浙党', ambition: 90, loyalty: 60, alive: true },
-  { name: '善妒同僚', faction: '东林', party: '清流', ambition: 90, loyalty: 60, alive: true, traits: ['jealous'] }
 ]);
 context.GM.affinityMap = { '政敌同僚|升官者': -40 };
 context.AffinityMap = {
@@ -206,35 +173,15 @@ context.adjustCharacterLoyalty = function(chOrName, delta, reason, opts) {
   return { ok: true };
 };
 
-const parsedPromotion = context.extractEdictActions('命升官者为尚书，并免去升官者旧职。');
-assert(parsedPromotion.appointments.some(a => a.character === '升官者' && a.position === '尚书'), 'promotion edict should keep appointment');
-assert(!parsedPromotion.dismissals.some(d => d.character === '升官者'), 'promotion edict should not also dismiss promoted character');
-
-context.GM.chars = runtimeChars([
-  { name: '升官者', officialTitle: '侍郎', position: '侍郎', faction: '东林', party: '清流', ambition: 50, loyalty: 70, alive: true },
-  { name: '前任尚书', officialTitle: '尚书', position: '尚书', faction: '东林', party: '清流', ambition: 50, loyalty: 60, alive: true }
-]);
-context.GM.officeTree = [
-  { name: '吏部', positions: [
-    { name: '尚书', holder: '前任尚书', establishedCount: 1, vacancyCount: 0, actualHolders: [{ name: '前任尚书', generated: true }] },
-    { name: '侍郎', holder: '升官者', establishedCount: 1, vacancyCount: 0, actualHolders: [{ name: '升官者', generated: true }] }
-  ], subs: [] }
-];
-context.applyEdictActions({ appointments: [{ character: '升官者', position: '尚书' }], dismissals: [{ character: '升官者', position: '旧职' }], deaths: [] });
-assert(context.findCharByName('升官者').officialTitle === '尚书', 'same-edict promotion+dismissal should leave promoted character in new office');
-assert(context.GM.officeTree[0].positions[0].holder === '升官者', 'same-edict promotion+dismissal should not vacate new office');
-
 context.GM.chars = runtimeChars([
   { name: '升官者', officialTitle: '侍郎', position: '侍郎', faction: '东林', party: '清流', ambition: 50, loyalty: 70, alive: true },
   { name: '中立同僚', faction: '东林', party: '清流', ambition: 90, loyalty: 60, alive: true },
-  { name: '政敌同僚', faction: '东林', party: '浙党', ambition: 90, loyalty: 60, alive: true },
-  { name: '善妒同僚', faction: '东林', party: '清流', ambition: 90, loyalty: 60, alive: true, traits: ['jealous'] }
+  { name: '政敌同僚', faction: '东林', party: '浙党', ambition: 90, loyalty: 60, alive: true }
 ]);
 context.GM.affinityMap = { '政敌同僚|升官者': -40 };
-context._reactToEdicts({ appointments: [{ character: '升官者', position: '尚书' }], dismissals: [], deaths: [] });
+context._reactToAppointments([{ character: '升官者', position: '尚书' }]);
 assert(context.findCharByName('中立同僚').loyalty === 60, 'neutral same-faction ambitious colleague should not lose loyalty for promotion');
 assert(context.findCharByName('政敌同僚').loyalty === 57, 'same-faction political enemy may resent promotion');
-assert(context.findCharByName('善妒同僚').loyalty === 57, 'jealous colleague may resent promotion');
 
 // ── 官制任命赴任·即时抵达(治"官制任命后官员长期不赴任":即时规则在线→当回合即抵·不留原地) ──
 context._hasInstantArrivalRule = function () { return true; };  // 模拟玩家"人事调动即刻瞬间抵达"规则在线

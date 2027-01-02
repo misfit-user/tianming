@@ -7310,6 +7310,11 @@
       "size": 5327
     },
     {
+      "path": "ui/kit/components/shuwen.js",
+      "sha256": "cafe62f0139733f89a4d7155d9919d0c1a984cfdce331293b2b14f5a80fa9f13",
+      "size": 1779
+    },
+    {
       "path": "ui/kit/components/tiao.js",
       "sha256": "3a2a319710ab20e419450eedd38c5d3e9878270dd513744c46df0b057e0de3af",
       "size": 4090
@@ -7336,8 +7341,8 @@
     },
     {
       "path": "ui/kit/index.js",
-      "sha256": "c467d93970f06354a12b2da447e8f1dec56dd7827f002063bfefa93e68132ff1",
-      "size": 1110
+      "sha256": "1fcabd12a070a5cd8a0d023f190864bbab7adeb4474aecb9f59982841ac99e37",
+      "size": 1166
     },
     {
       "path": "ui/kit/jing.css",
@@ -7356,8 +7361,8 @@
     },
     {
       "path": "ui/kit/qi.css",
-      "sha256": "d3ba8a1d42d1b8a92d15fc98bd424bcbdcd41ef64127133e0c6c9152154bada6",
-      "size": 39848
+      "sha256": "436fc7a124f4e712839e6451dc145a22dd09fba78d80f8933e7dd6c8e030b2a3",
+      "size": 40319
     },
     {
       "path": "ui/kit/readout.css",
@@ -7781,8 +7786,8 @@
     },
     {
       "path": "ui/screens/kaichang.js",
-      "sha256": "fccdeec3fbfd9ea6dc66e3b23b42509d687b7552920b36a717861eb8df57af72",
-      "size": 3228
+      "sha256": "990aca1244c701400ab3b3c1abcea3d0caa25ef6f6c283e15ed085562c6c58b5",
+      "size": 2929
     },
     {
       "path": "ui/screens/keju.css",
@@ -8006,13 +8011,13 @@
     },
     {
       "path": "ui/screens/xuanjuan.css",
-      "sha256": "fa883e67f69f90347615fca5d8fec8bd2a36c4656e6d62b6fdfd1073369bee48",
-      "size": 11253
+      "sha256": "78526771572a04627e6a5fbb51322399d9a4cb02ca6861aadab56a16499e56c6",
+      "size": 11203
     },
     {
       "path": "ui/screens/xuanjuan.js",
-      "sha256": "bb020765350901c53befef6f8b0516896b2c5fc1daf59f0c5fd8e8c6a14ae791",
-      "size": 16306
+      "sha256": "cb7bc07001e741aee7ad33330954632e3dd9458487dd634be5a3fa077d660a62",
+      "size": 16092
     },
     {
       "path": "ui/screens/xunren.js",

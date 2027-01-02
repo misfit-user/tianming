@@ -8,7 +8,7 @@ import { cnNum } from '../core/numerals.js';
 import { quality } from '../core/quality.js';
 import { seedOf } from '../core/rand.js';
 import { onViewport, rem } from '../core/viewport.js';
-import { juanshen, loadFonts, openScrolls, quanxuan, tiao, xiang, zhibei } from '../kit/index.js';
+import { juanshen, loadFonts, openScrolls, quanxuan, shuwen, shuzi, tiao, xiang, zhibei } from '../kit/index.js';
 import { profileOf } from '../model/identity.js';
 import { juantu } from '../scene/juantu.js';
 import { createAnjian, liang } from './anjian.js';
@@ -25,7 +25,7 @@ const NONE = [['本窗暂无开卷许可', '这里不能开普通新局。可从
 // 包首的染色：前三样给官方诸卷按次序用，后几样给自家的卷
 const DYES = ['#8c2f22', '#2f5a6b', '#4c6b46', '#6b4a2c', '#5a4468', '#3e5170', '#7a3b46', '#5c5a34'];
 
-const split = (t, by) => String(t || '').split(by);
+const split = (t, by) => shuzi(t).split(by);
 // 卷名：「天启七年·九月——君王初立，权阉当国」→ 天启七年／九月／君王初立、权阉当国
 function named(name) {
   const [head, tail = ''] = split(name, /——|—/), [big, when = ''] = split(head, '·');
@@ -36,8 +36,6 @@ function slip(s) {
   const [realm, when] = split(s.era, '·');
   return s.official && when ? [realm, when] : [named(s.name).big.slice(0, 7), when || realm];
 }
-// 跋里的直引号换成「」，括注写小些
-const prose = (t) => t.replace(/["“]([^"”]*)["”]/g, '「$1」').split(/([（(][^）)]*[）)])/).filter(Boolean).map((x) => (/^[（(]/.test(x) ? h('small', x) : x));
 const drawn = (tag, attrs) => { const n = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
 const painted = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
 // n 身上的动静走完（没有动静就当下）
@@ -82,7 +80,7 @@ export function createXuanjuan({ root, map, game, onStart, onBack, onBusy }) {
     const { s } = v, { big, when, tail } = named(s.name), { hero, realms } = v.vol = game.volume(s.id) || { realms: [] };
     const [rank, who] = split(s.role, '·'), tie = who ? rank : hero?.title;
     v.tu = h('div.jz-tu' + (realms.length ? '' : '.wu'), h('p', realms.length ? '舆图正在设色' : '此卷没有舆图'));
-    v.ba = s.background.trim() ? h('section.jz-ba', s.background.split(/\n+/).filter((t) => t.trim()).map((t) => h('p', prose(t.trim())))) : null;
+    v.ba = s.background.trim() ? h('section.jz-ba', s.background.split(/\n+/).filter((t) => t.trim()).map((t) => h('p', shuwen(t.trim())))) : null;
     v.hua = v.mian = duan(v, v.tu,
       h('section.jz-yin', h('h2', { '--n': [...big].length, '--m': [...when].length }, h('span', hant(big)), when ? h('small', hant(when)) : null),
         h('div', tail.length ? h('p', tail.map((t) => h('span', hant(t)))) : null, hero ? h('div.q-xiang', xiang({ name: hero.name, portrait: hero.portrait, tie: tie ? [tie] : [] }), h('b', hero.name)) : null)),

@@ -15,3 +15,4 @@ export { xiang } from './components/xiang.js';
 export { juanshen, zhibei } from './components/juanshen.js';
 export { huaquan } from './components/huaquan.js';
 export { renxuan } from './components/renxuan.js';
+export { shuwen, shuzi } from './components/shuwen.js';

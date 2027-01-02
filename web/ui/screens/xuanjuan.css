@@ -76,7 +76,6 @@
 .jz-yin .q-xiang > b { margin-top: .5rem; font-size: 1.625rem; }
 .jz-ba { position: relative; writing-mode: vertical-rl; font: 400 max(1.0625rem, 13px)/1.65 var(--f-kai); letter-spacing: .06em; color: #20150d; }
 .jz-ba p { margin: 0; text-indent: 2em; }
-.jz-ba small { font-size: .8em; color: #5a4430; }
 
 /* ---------- 卷下：案笺（anjian.css），圈着推演之法；模型怕接不住这一卷，笺的左头贴一枚黄签，入了卷就揭掉 ---------- */
 .jz-wei { position: absolute; left: 0; right: 0; top: calc(var(--top) + var(--h) + 2.875rem); width: fit-content; margin: 0 auto; }

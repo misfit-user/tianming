@@ -61,7 +61,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     check(open().length === 1 && open()[0] === juans()[0] && rolls().map((r) => r.getAttribute('aria-expanded')).join() === 'true,false,false', '头一卷自己展开');
     check(words(inside('jz-yin').find((x) => x.tagName === 'H2')) === '天啓七年九月' && words(inside('jz-yin').find((x) => x.tagName === 'P')) === '君王初立權閹當國', '卷首题名：' + words(inside('jz-yin')));
     check(words(inside('q-xiang')).includes('大明皇帝') && words(inside('q-xiang')).endsWith('明君'), '所入之身：榜题照剧本写的名位');
-    check(inside('jz-ba').children.map(words).join('|') === '帝命「九千岁」辅政。|关宁防线（宁远以西）无主。', '卷尾的跋：一段一段，直引号换成「」：' + inside('jz-ba').children.map(words).join('|'));
+    check(inside('jz-ba').children.map(words).join('|') === '帝命「九千岁」辅政。|关宁防线宁远以西无主。', '卷尾的跋：一段一段，直引号换成「」，括注写成小注：' + inside('jz-ba').children.map(words).join('|'));
     await wait(120);
     check(log.join() === '铺 明' && inside('jz-tu').has('hua') && inside('jz-tu').find((x) => x.tagName === 'CANVAS'), '展开的这一卷画上舆图：' + log);
     const land = all(inside('jz-tu'), (x) => x.tagName === 'PATH').map(tip);

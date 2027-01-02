@@ -37,7 +37,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     k = open({ opening: '秋，有兵自北来。众皆惧。' });
     check(!k.head && k.wen.join() === '秋，有兵自北来。众皆惧。', '头一句太短，不拎出来写大，一字不少：' + k.wen);
     k = open({ opening: '大乱之后，1127年5月1日(改元)，从者12人。' });
-    check(text(k.head) === '大亂之後' && k.wen.join() === '一一二七年五月一日（改元），从者十二人。', '竖写里没有洋数字、半边括号：' + k.wen);
+    check(text(k.head) === '大亂之後' && k.wen.join() === '一一二七年五月一日改元，从者十二人。', '竖写里没有洋数字，括注写成小注：' + k.wen);
     check(!open({}).wen.length, '没写开场白，也不出错');
 
     // ———— 人与事 ————

@@ -6,7 +6,7 @@
  * 补完：
  *  D2 异象系统 · 谶纬库 + 天人感应联动强化（补 AuthorityComplete 只有天象/祥瑞的空缺）
  *  D3 TYRANT_AWAKENING_TRIGGERS 5 种具名触发
- *  D4 权臣反击策略 7 种（密诏/轮换党羽/绑军权等）+ 诏书五要素检查
+ *  D4 权臣反击策略 7 种（密诏/轮换党羽/绑军权等）
  *  D5 民变干预 UI 4 选项（派员/赈灾/招安/弹压）+ 粉饰文本生成 + 风闻录事接入
  */
 (function(global) {
@@ -192,19 +192,8 @@
   }
 
   // ═══════════════════════════════════════════════════════════════════
-  //  D4 · 权臣反击策略 + 诏书五要素检查
+  //  D4 · 权臣反击策略
   // ═══════════════════════════════════════════════════════════════════
-
-  /** 诏书五要素检查（专制段专用） */
-  function checkDecreeFiveElements(text) {
-    var missing = [];
-    if (!/(春|夏|秋|冬|月|日|岁|限|期|即日|立)/.test(text)) missing.push('时日');
-    if (!/(京|省|府|县|道|路|州|全国|天下|边|畿|江南|河北)/.test(text)) missing.push('地点');
-    if (!/(尚书|侍郎|令|丞|御史|将军|总督|巡抚|知|提督|宣抚|节度)/.test(text)) missing.push('执行人');
-    if (!/(帑|银|钱|粮|布|万|石|支|拨|出|由.*出|从.*支)/.test(text)) missing.push('经费');
-    if (!/(限|考|核|验|察|赏|罚|功|过|黜陟|迁)/.test(text)) missing.push('考核');
-    return { ok: missing.length === 0, missing: missing };
-  }
 
   function _institutionalPowerMinister(G) {
     var pm=G&&G.huangquan&&G.huangquan.powerMinister;
@@ -501,7 +490,6 @@
     spawnProphecy: spawnProphecy,
     tianrenGanying: _tianrenGanying,   // 单跑（smoke 核「乱世只起谶纬，不强出天象」）
     checkTyrantAwakening: _checkTyrantAwakening,
-    checkDecreeFiveElements: checkDecreeFiveElements,
     invokeCounterStrategy: invokeCounterStrategy,
     generateFlatteryMemorial: generateFlatteryMemorial,
     addFengwen: _addFengwen,

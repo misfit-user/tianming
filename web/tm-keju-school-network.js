@@ -680,35 +680,6 @@
   // §12·H2·tinyi affinity helper (DEFERRED·跟 G3 wuju L1 同·dead expose backlog)
   // ════════════════════════════════════════════════════════════════
 
-  // tinyi v3 现未真 read 此 helper·跟 G2 enkeParty / G3 wujuParty affinity 平行
-  // 真效·NPC ch.party='东林党' 走 GM.parties·tinyi v3 NPC 真见 (走 _ty3_partyMetrics)
-  // 此 helper 仅作 backlog·tinyi v3 prompt 注入时整合
-  function _kjpGetSchoolPartyTinyiAffinityBonus(charName, topicOrText) {
-    if (!charName || !topicOrText) return 0;
-    if (typeof findCharByName !== 'function') return 0;
-    var ch = findCharByName(charName);
-    if (!ch || !ch.party) return 0;
-    var pty = ch.party;
-    var s = String(topicOrText);
-    // 东林党·anti-阉党 议题加分·**ban 类先检 (避"禁讲学"先 match "讲学")**
-    if (pty === '东林党' || pty === '复社') {
-      if (/禁讲学|禁书院|罢讲会/.test(s))   return -40;   // ban 优先
-      if (/阉党|魏珰|魏忠贤|司礼监/.test(s)) return -30;
-      if (/清议|议政|讲学|书院/.test(s))    return +25;
-    }
-    // 理学派·守正
-    if (pty === '理学派') {
-      if (/格物|理学|程朱|圣贤/.test(s))     return +20;
-      if (/异端|心学|王阳明/.test(s))         return -20;
-    }
-    // 心学派·反传统
-    if (pty === '心学派') {
-      if (/知行|致良知|王阳明|心学/.test(s)) return +20;
-      if (/拘古|墨守|教条/.test(s))           return +15;
-    }
-    return 0;
-  }
-
   // 修改 _kjpOnSchoolFounding·founding 时 trigger 党派 spawn + lineage build
   // (此处用 wrapper 而非直改 §3·避 §3 长函数膨胀)
   // 通过 alias·exposed _kjpOnSchoolFounding 仍调原·但 alias 新增 hook
@@ -1266,67 +1237,6 @@
     }
   }
 
-  // ════════════════════════════════════════════════════════════════
-  // §17·H5·Path C·EDICT parser (诏令集成·strong keyword)
-  // ════════════════════════════════════════════════════════════════
-
-  function _kjpHParseSchoolFromEdictText(text) {
-    if (!text || typeof text !== 'string') return null;
-    // gate·loose match·任一 keyword + 书院/讲学 上下文 OR strong action
-    var gate = /兴学|建学|禁讲|禁书院|立书院|扶书院|官化|复立|赐田.*书院|扶.*书院|书院.*禁|书院.*立|讲学/;
-    if (!gate.test(text)) return null;
-    var subtype = 'found';
-    if (/禁讲|禁书院|罢讲会/.test(text))   subtype = 'ban';
-    else if (/复立|复兴|重开/.test(text))    subtype = 'restore';
-    else if (/官化|纳入官学/.test(text))    subtype = 'official';
-    else if (/扶|赐田|助讲学/.test(text))   subtype = 'promote';
-    else if (/立|建|兴学/.test(text))       subtype = 'found';
-    var PATH_LABELS = {
-      'ban':      '禁讲学',
-      'restore':  '复立书院',
-      'found':    '立官学',
-      'official': '官化书院',
-      'promote':  '扶书院'
-    };
-    return {
-      type:        'school',
-      category:    'school',
-      subtype:     subtype,
-      text:        text,
-      historyPath: PATH_LABELS[subtype],
-      year:        _getCurYear()
-    };
-  }
-
-  function _kjpHScanCtxInputEdictsForSchool(edicts) {
-    if (!edicts) return [];
-    var out = [];
-    if (typeof edicts === 'string') {
-      var a = _kjpHParseSchoolFromEdictText(edicts);
-      if (a) out.push(a);
-    } else if (typeof edicts === 'object') {
-      ['political', 'military', 'diplomatic', 'economic'].forEach(function(key) {
-        var t = edicts[key];
-        if (t && typeof t === 'string') {
-          var a2 = _kjpHParseSchoolFromEdictText(t);
-          if (a2) {
-            a2._sourceCategory = key;
-            out.push(a2);
-          }
-        }
-      });
-      if (Array.isArray(edicts)) {
-        edicts.forEach(function(e) {
-          var t2 = (typeof e === 'string') ? e : (e && e.text);
-          if (!t2) return;
-          var a3 = _kjpHParseSchoolFromEdictText(t2);
-          if (a3) out.push(a3);
-        });
-      }
-    }
-    return out;
-  }
-
   // KEYI_TOPIC_TYPES.school_ban callback·H3 接·禁/容/扶 3 路径
   function _kjSchoolBanKeyiCallback(method, ctx) {
     if (!_isHEnabled()) return;
@@ -1365,35 +1275,6 @@
         });
       }
     }
-  }
-
-  function _kjpHOnSchoolApprovedViaEdict(action) {
-    if (!_isHEnabled()) return null;
-    if (!action || action.type !== 'school') return null;
-    var subtype = action.subtype || 'found';
-    // dispatch to lifecycle handler (复用 §3/§4 主入口)
-    if (subtype === 'ban') {
-      // 默认 ban 最旧 active academy (real impl·user 选)
-      var academies = _kjpGetActiveAcademies();
-      if (academies.length > 0) _kjpOnSchoolBanned(academies[0].name, '诏令禁讲学');
-    } else if (subtype === 'restore') {
-      var banned = (GM._schoolNetwork && GM._schoolNetwork.academies || []).find(function(a) {
-        return a && a.lifecycle === 'banned';
-      });
-      if (banned) _kjpOnSchoolRestored(banned.name);
-    } else if (subtype === 'official') {
-      var activeA = _kjpGetActiveAcademies();
-      if (activeA.length > 0) _kjpOnSchoolOfficialized(activeA[0].name);
-    } else if (subtype === 'found') {
-      _kjpOnSchoolFounding({
-        name: '官立书院 ' + _getCurYear(),
-        founder: '',
-        foundedYear: _getCurYear(),
-        faction: '官学化',
-        region: '京师'
-      });
-    }
-    return action;
   }
 
   // ════════════════════════════════════════════════════════════════
@@ -1785,7 +1666,6 @@
     window._kjpBuildShanzhangLineage   = _kjpBuildShanzhangLineage;
     window._kjpGetShanzhangToneHint    = _kjpGetShanzhangToneHint;
     window._kjpInferShanzhangArchetype = _kjpInferShanzhangArchetype;
-    window._kjpGetSchoolPartyTinyiAffinityBonus = _kjpGetSchoolPartyTinyiAffinityBonus;
     // H3 (Slice 13)·学说改 paradigm.subjects
     window._kjpMapLearningToSubject      = _kjpMapLearningToSubject;
     window._kjpHTickSubjectWeightDrift   = _kjpHTickSubjectWeightDrift;
@@ -1806,9 +1686,6 @@
     window._kjpHOpenLibuSchoolWendui     = _kjpHOpenLibuSchoolWendui;
     window._kjpHOnSchoolWenduiClose      = _kjpHOnSchoolWenduiClose;
     window._kjpHNukeStaleSchoolWenduiContext = _kjpHNukeStaleSchoolWenduiContext;
-    window._kjpHParseSchoolFromEdictText = _kjpHParseSchoolFromEdictText;
-    window._kjpHScanCtxInputEdictsForSchool = _kjpHScanCtxInputEdictsForSchool;
-    window._kjpHOnSchoolApprovedViaEdict = _kjpHOnSchoolApprovedViaEdict;
     window._kjSchoolBanKeyiCallback      = _kjSchoolBanKeyiCallback;
     // H6·incident hookup
     window._kjpHOnShanzhangImpeached     = _kjpHOnShanzhangImpeached;
@@ -1845,7 +1722,6 @@
       _kjpBuildShanzhangLineage:  _kjpBuildShanzhangLineage,
       _kjpGetShanzhangToneHint:   _kjpGetShanzhangToneHint,
       _kjpInferShanzhangArchetype: _kjpInferShanzhangArchetype,
-      _kjpGetSchoolPartyTinyiAffinityBonus: _kjpGetSchoolPartyTinyiAffinityBonus,
       _kjpMapLearningToSubject:    _kjpMapLearningToSubject,
       _kjpHTickSubjectWeightDrift: _kjpHTickSubjectWeightDrift,
       _kjpHEnqueueParadigmShiftKeyi: _kjpHEnqueueParadigmShiftKeyi,
@@ -1862,9 +1738,6 @@
       _kjpHOpenLibuSchoolWendui:   _kjpHOpenLibuSchoolWendui,
       _kjpHOnSchoolWenduiClose:    _kjpHOnSchoolWenduiClose,
       _kjpHNukeStaleSchoolWenduiContext: _kjpHNukeStaleSchoolWenduiContext,
-      _kjpHParseSchoolFromEdictText: _kjpHParseSchoolFromEdictText,
-      _kjpHScanCtxInputEdictsForSchool: _kjpHScanCtxInputEdictsForSchool,
-      _kjpHOnSchoolApprovedViaEdict: _kjpHOnSchoolApprovedViaEdict,
       _kjSchoolBanKeyiCallback:     _kjSchoolBanKeyiCallback,
       _kjpHOnShanzhangImpeached:    _kjpHOnShanzhangImpeached,
       _kjpHOnShanzhangMartyred:     _kjpHOnShanzhangMartyred,

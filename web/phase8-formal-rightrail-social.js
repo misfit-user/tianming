@@ -1441,7 +1441,6 @@
     if (!snap) {
       var store = gm._hujiRuntimeBridge || {};
       snap = store.snapshot || {};
-      snap.operations = rightPcArray(store.operations).slice(-8).reverse();
     }
     var rows = [];
     var hukou = snap.hukou || {};
@@ -1481,13 +1480,6 @@
         ['T' + (e.turn || ''), '调整 ' + (s.adjustment != null ? s.adjustment : ''), e.source || '']
       ));
     });
-    rightPcArray(snap.operations).slice(0, 5).forEach(function(op){
-      rows.push(rightPcRow(
-        'playerHujiOperation',
-        rightPcText(op.text || op.reason || '', 190),
-        ['T' + (op.turn || ''), rightPcArray(op.tags).join('/'), op.linkedIssue || '']
-      ));
-    });
     return rows;
   }
 
@@ -1498,60 +1490,6 @@
       try { return api.diagnosticsText(gm, { limit: 12 }); } catch (_) {}
     }
     return '=== Huji Runtime Bridge Diagnostics ===\n' + rightPcJson(gm._hujiRuntimeBridge || {});
-  }
-
-  function rightPcHujiGovernanceRows(gm){
-    gm = gm || window.GM || {};
-    var api = window.TM && TM.HujiGovernanceLoop;
-    var snap = null;
-    if (api && typeof api.snapshot === 'function') {
-      try { snap = api.snapshot(gm, { limit: 8 }); } catch (_) {}
-    }
-    if (!snap) {
-      var store = gm._hujiGovernanceLoop || {};
-      snap = {
-        commitments: rightPcArray(gm._hujiCommitments).slice(-8).reverse(),
-        events: rightPcArray(store.events).slice(-8).reverse(),
-        stats: store.stats || {}
-      };
-    }
-    var rows = [];
-    rows.push(rightPcRow(
-      'governanceSummary',
-      rightPcText('在办 ' + (snap.active || 0) + ' 完成 ' + (snap.completed || 0) + ' 合计 ' + (snap.count || rightPcArray(snap.commitments).length), 190),
-      ['新建 ' + ((snap.stats && snap.stats.created) || 0), '计入 ' + ((snap.stats && snap.stats.ticked) || 0)]
-    ));
-    rightPcArray(snap.commitments).slice(0, 6).forEach(function(c){
-      var executorOffice = c.executorOffice || c.executorDept || '';
-      var executorHolder = c.executorHolder || '';
-      var executorLabel = executorOffice + (executorHolder ? '/' + executorHolder : '');
-      rows.push(rightPcRow(
-        c.type || '承诺',
-        rightPcText((c.status || 'active') + ' 进度 ' + (c.progress || 0) + ' 执行 ' + (c.executionRate || 0) + ' 朝堂 ' + (c.courtDecision || '-')
-          + (executorLabel ? ' 承办人 ' + executorLabel : '')
-          + (c.executorReliability != null ? ' 可信 ' + c.executorReliability : '')
-          + ' - ' + (c.target || c.title || ''), 220),
-        ['T' + (c.turn || ''), '已付 ' + (c.paidCost || 0) + '/' + (c.cost || 0), executorLabel || c.linkedIssue || '']
-      ));
-    });
-    rightPcArray(snap.events).slice(0, 4).forEach(function(e){
-      var p = e.payload || {};
-      rows.push(rightPcRow(
-        e.type || 'governanceEvent',
-        rightPcText(rightPcJson(p), 190),
-        ['T' + (e.turn || ''), e.source || '']
-      ));
-    });
-    return rows;
-  }
-
-  function rightPcHujiGovernanceCopyText(gm){
-    gm = gm || window.GM || {};
-    var api = window.TM && TM.HujiGovernanceLoop;
-    if (api && typeof api.diagnosticsText === 'function') {
-      try { return api.diagnosticsText(gm, { limit: 12 }); } catch (_) {}
-    }
-    return '=== Huji Governance Loop Diagnostics ===\n' + rightPcJson({ store: gm._hujiGovernanceLoop || {}, commitments: gm._hujiCommitments || [] });
   }
 
   function rightPcClassMinxinCopyText(gm){
@@ -1569,7 +1507,6 @@
     parts.push(rightPcMinxinHardLinkCopyText(gm));
     parts.push(rightPcMinxinHardLinkConsumerCopyText(gm));
     parts.push(rightPcHujiRuntimeBridgeCopyText(gm));
-    parts.push(rightPcHujiGovernanceCopyText(gm));
     return parts.join('\n\n');
   }
 
@@ -1600,8 +1537,7 @@
       rightPcSection('民情责任链', '承办 / 官报 / 风闻 / 问责', rightPcMinxinResponsibilityRows(gm), '暂无民情责任链记录') +
       rightPcSection('民心硬链', '财赋 / 征调 / 户籍 / 执行', rightPcMinxinHardLinkRows(gm), '暂无民心硬链记录') +
       rightPcSection('民心硬链·消费端', '实收 / 募兵 / 税基 / 诏令上限', rightPcMinxinHardLinkConsumerRows(gm), '暂无消费端记录') +
-      rightPcSection('户籍运行桥', '户籍 / 徭役 / 役源 / 玩家操作', rightPcHujiRuntimeBridgeRows(gm), '暂无户籍桥记录') +
-      rightPcSection('户籍治理环', '正式操作 / 承诺 / 执行', rightPcHujiGovernanceRows(gm), '暂无户籍治理承诺') +
+      rightPcSection('户籍运行桥', '户籍 / 徭役 / 役源', rightPcHujiRuntimeBridgeRows(gm), '暂无户籍桥记录') +
       rightPcSection('制度生命周期', '提案 / 廷议 / 试行 / 存档', rightPcInstitutionLifecycleRows(gm), '暂无制度生命周期记录') +
       rightPcSection('阶层民心桥', '稽核 / 账目 / 朝堂 / 民变', rightPcClassMinxinRows(gm), '暂无阶层民心桥记录') +
       rightPcSection('社会政治信号', '近期确定性证据', rightPcSignalRows(gm), '暂无信号') +

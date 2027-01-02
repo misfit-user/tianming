@@ -118,109 +118,6 @@
     };
   }
 
-  function CLASS_TAG_DELTA_MATRIX_BASE() {
-    return {
-      tax: {
-        imperial: { satisfaction: -2, influence: -1 },
-        gentry_high: { satisfaction: -6, influence: -2 },
-        gentry_low: { satisfaction: -5, influence: -1 },
-        landlord: { satisfaction: -8, influence: -1 },
-        merchant: { satisfaction: -6, influence: -2 },
-        peasant_self: { satisfaction: -12, influence: 0 },
-        peasant_tenant: { satisfaction: -15, influence: 0 },
-        craftsman: { satisfaction: -8, influence: -1 },
-        clergy: { satisfaction: -3, influence: 0 },
-        military: { satisfaction: -4, influence: -1 },
-        debased: { satisfaction: -7, influence: 0 },
-        default: { satisfaction: -4, influence: -1 }
-      },
-      corvee: {
-        imperial: { satisfaction: -1, influence: 0 },
-        gentry_high: { satisfaction: -4, influence: -1 },
-        gentry_low: { satisfaction: -4, influence: -1 },
-        landlord: { satisfaction: -5, influence: -1 },
-        merchant: { satisfaction: -3, influence: -1 },
-        peasant_self: { satisfaction: -10, influence: 0 },
-        peasant_tenant: { satisfaction: -13, influence: 0 },
-        craftsman: { satisfaction: -9, influence: -1 },
-        clergy: { satisfaction: -2, influence: 0 },
-        military: { satisfaction: -7, influence: -1 },
-        debased: { satisfaction: -5, influence: 0 },
-        default: { satisfaction: -3, influence: 0 }
-      },
-      privilege: {
-        imperial: { satisfaction: 4, influence: 2 },
-        gentry_high: { satisfaction: 5, influence: 3 },
-        gentry_low: { satisfaction: 2, influence: 1 },
-        landlord: { satisfaction: 2, influence: 1 },
-        merchant: { satisfaction: 1, influence: 1 },
-        peasant_self: { satisfaction: -8, influence: -1 },
-        peasant_tenant: { satisfaction: -10, influence: -1 },
-        craftsman: { satisfaction: -6, influence: -1 },
-        clergy: { satisfaction: 1, influence: 1 },
-        military: { satisfaction: 1, influence: 0 },
-        debased: { satisfaction: -5, influence: 0 },
-        default: { satisfaction: 0, influence: 0 }
-      },
-      religion: {
-        imperial: { satisfaction: 0, influence: 0 },
-        gentry_high: { satisfaction: -1, influence: 0 },
-        gentry_low: { satisfaction: -2, influence: 0 },
-        landlord: { satisfaction: -1, influence: 0 },
-        merchant: { satisfaction: -1, influence: 0 },
-        peasant_self: { satisfaction: -2, influence: 0 },
-        peasant_tenant: { satisfaction: -2, influence: 0 },
-        craftsman: { satisfaction: -1, influence: 0 },
-        clergy: { satisfaction: 6, influence: 2 },
-        military: { satisfaction: -1, influence: 0 },
-        debased: { satisfaction: 0, influence: 0 },
-        default: { satisfaction: 0, influence: 0 }
-      },
-      military: {
-        imperial: { satisfaction: -1, influence: 0 },
-        gentry_high: { satisfaction: 1, influence: 1 },
-        gentry_low: { satisfaction: 0, influence: 0 },
-        landlord: { satisfaction: 1, influence: 0 },
-        merchant: { satisfaction: -3, influence: -1 },
-        peasant_self: { satisfaction: -4, influence: 0 },
-        peasant_tenant: { satisfaction: -5, influence: 0 },
-        craftsman: { satisfaction: -2, influence: 0 },
-        clergy: { satisfaction: -1, influence: 0 },
-        military: { satisfaction: 5, influence: 2 },
-        debased: { satisfaction: -2, influence: 0 },
-        default: { satisfaction: 0, influence: 0 }
-      },
-      law: {
-        imperial: { satisfaction: 1, influence: 1 },
-        gentry_high: { satisfaction: -2, influence: 0 },
-        gentry_low: { satisfaction: -2, influence: 0 },
-        landlord: { satisfaction: -2, influence: 0 },
-        merchant: { satisfaction: -1, influence: 0 },
-        peasant_self: { satisfaction: -6, influence: 0 },
-        peasant_tenant: { satisfaction: -8, influence: 0 },
-        craftsman: { satisfaction: -4, influence: 0 },
-        clergy: { satisfaction: -1, influence: 0 },
-        military: { satisfaction: -1, influence: 0 },
-        debased: { satisfaction: -3, influence: 0 },
-        default: { satisfaction: -1, influence: 0 }
-      },
-      foreign_trade: {
-        imperial: { satisfaction: 0, influence: 0 },
-        gentry_high: { satisfaction: 1, influence: 1 },
-        gentry_low: { satisfaction: 0, influence: 0 },
-        landlord: { satisfaction: -1, influence: 0 },
-        merchant: { satisfaction: 7, influence: 3 },
-        peasant_self: { satisfaction: -1, influence: 0 },
-        peasant_tenant: { satisfaction: -1, influence: 0 },
-        craftsman: { satisfaction: 3, influence: 1 },
-        clergy: { satisfaction: 0, influence: 0 },
-        military: { satisfaction: 0, influence: 0 },
-        debased: { satisfaction: 1, influence: 0 },
-        default: { satisfaction: 0, influence: 0 }
-      }
-    };
-  }
-
   function INFLUENCE_GROUP_CATALOG_BASE() {
     return {
       eunuch: {
@@ -377,7 +274,6 @@
       militaryPayArrearsClamp: 0.3,
       battleResultSchemaVersion: 1,
       classPopulationMap: CLASS_POPULATION_MAP_BASE(),
-      classTagDeltaMatrix: CLASS_TAG_DELTA_MATRIX_BASE(),
       classToPartyWeight: 1,
       classPartyDefaultAffinity: 0.5,
       partyToClassWeight: 1,

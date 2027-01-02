@@ -66,14 +66,14 @@ function run() {
   const c = sandbox();
   const LC = c.TM.LiveContext;
   const g = world(true), gArr = world(false);
-  const memFn = vm.runInContext(['(function (_memSrc) {',
-    seg(read('tm-ai-infra.js'), 'var memLines = _memSrc.slice(-5).map(function(m) {', "}).join('\\n');"), 'return memLines; })'].join('\n'), c);
+  const memFn = vm.runInContext(['(function (ch) {',
+    seg(read('tm-ai-infra.js'), 'var memLines = ch._memory.slice(-5).map(function(m) {', "}).join('\\n');"), 'return memLines; })'].join('\n'), c);
   return {
     person: LC.build(g, g.chars[0], QUERY),
     main: LC.publicFacts(gArr, null, QUERY),
     mainText: LC.publicFacts(g, null, QUERY),
     recall: c.TM.PersonalMemoryRecall.personal(g, g.chars[0], QUERY, 6),
-    tcMem: memFn(g.chars[0]._memory)
+    tcMem: memFn(g.chars[0])
   };
 }
 

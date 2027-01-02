@@ -326,20 +326,6 @@ if (typeof window !== 'undefined') {
   window._ty3_recordTinyiDraft = _ty3_recordTinyiDraft;
   window._ty3_phase6_resolveSeal = _ty3_phase6_resolveSeal;
   window._ty3_enqueueTinyiFollowUp = _ty3_enqueueTinyiFollowUp;
-  window._ty3_tickChronicleTracks = _ty3_tickChronicleTracks;
-  window.terminateChronicleTrack = function(id, reason) {
-    if (typeof ChronicleTracker === 'undefined' || !ChronicleTracker.terminate) return false;
-    var ok = ChronicleTracker.terminate(id, 'player', reason || '帝意中辍');
-    if (ok && typeof toast === 'function') toast('〔已中辍〕长期工程已废止·后果已应用');
-    else if (!ok && typeof toast === 'function') toast('〔不可中辍〕该项不可终结·或已结案');
-    return ok;
-  };
-  window.listTerminableTracks = function() {
-    if (!Array.isArray(GM._chronicleTracks)) return [];
-    return GM._chronicleTracks.filter(function(t) { return t && t.status === 'active' && t.terminable !== false; }).map(function(t) {
-      return { id: t.id, title: t.title, progress: t.progress, short: t.shortTermBalance, long: t.longTermBalance, termCost: t.terminationCost && t.terminationCost.narrative };
-    });
-  };
   window._ty3_phase6_offerVerdictNote = _ty3_phase6_offerVerdictNote;
   window._ty3_phase6_skipVerdictNote = _ty3_phase6_skipVerdictNote;
   window._ty3_phase6_saveVerdictNote = _ty3_phase6_saveVerdictNote;
@@ -493,8 +479,7 @@ function _ty3_phase7_reviewOne(edict) {
   if (!edict) return null;
   var pct = Number(edict.progressPercent != null ? edict.progressPercent : edict.progress) || 0;
   var proposerParty = edict.proposerParty || edict.party || '';
-  var fb = edict.feedback || '';
-  var isBackfire = /backfire|反噬|失控|恶化|失败/.test(String(fb)) || edict.status === 'backfire';
+  var isBackfire = edict.status === 'backfire';
   var outcome;
   if (isBackfire) outcome = 'backfire';
   else if (pct >= 80) outcome = 'fulfilled';
@@ -1304,76 +1289,9 @@ function _ty3_phase15_scanAndSpawnTopics() {
     _ty3_attachProposer(t7, prop7 || censorTarget, '\u58F0\u671B\u8FC7\u9AD8\u800C\u515A\u52BF\u5931\u8861');
     _ty3_pushPendingTinyiTopic(t7, censorTarget.name + '\u00B7\u6050\u6709\u7ED3\u515A', spawned);
   }
-  var issueList = Array.isArray(GM.currentIssues) ? GM.currentIssues.slice() : [];
-  if (GM.currentIssues && !Array.isArray(GM.currentIssues) && typeof GM.currentIssues === 'object') {
-    Object.keys(GM.currentIssues).forEach(function(k) { issueList.push(GM.currentIssues[k]); });
-  }
-  var _refOn = !!(typeof TM !== 'undefined' && TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()); // 裁判开着：时政、日志里哪条该议，不照字眼挑
-  var issue = _refOn ? null : issueList.map(function(x) { return _ty3_topicText(x, 32); }).find(function(txt) {
-    return /\u707E|\u8FB9|\u9977|\u76D0|\u6F15|\u7586|\u6C34|\u65F1|\u4E71|war|border|disaster|flood|drought|tax|grain|treasury|reform|uprising|bandit/i.test(txt);
-  });
-  if (issue) {
-    var prop8 = _ty3_pickProposer({ fallbackTitle: '\u5185\u9601|\u519B\u673A|\u6237\u90E8|\u5175\u90E8|minister' });
-    var t8 = { topic: '\u5FA1\u6848\u65F6\u653F\u00B7' + issue + '\u00B7\u8BF7\u4ED8\u5EF7\u8BAE', from: 'ty3-spawn-current-issue', turn: GM.turn };
-    _ty3_attachProposer(t8, prop8, '\u65F6\u653F\u538B\u529B\u5DF2\u4E0A\u8FBE');
-    _ty3_pushPendingTinyiTopic(t8, issue, spawned);
-  }
-  var evt = _refOn ? null : (GM.evtLog || []).map(function(x) { return _ty3_topicText(x, 30); }).find(function(txt) {
-    return /\u707E|\u8FB9|\u9965|\u75AB|\u4E71|\u8B66|flood|drought|plague|border|bandit|riot|disaster/i.test(txt);
-  });
-  if (evt) {
-    var isBorder = /\u8FB9|\u8B66|border/i.test(evt);
-    var t9 = { topic: (isBorder ? '\u8FB9\u62A5\u5165\u95FB\u00B7' : '\u707E\u5F02\u5165\u95FB\u00B7') + evt + '\u00B7\u8BF7\u8BAE\u5E94\u5BF9', from: 'ty3-spawn-event-log', turn: GM.turn };
-    _ty3_attachProposer(t9, _ty3_pickProposer({ fallbackTitle: '\u5175\u90E8|\u6237\u90E8|\u5DE1\u629A|minister' }), '\u63A8\u6F14\u4E8B\u4EF6\u5165\u95FB');
-    _ty3_pushPendingTinyiTopic(t9, evt, spawned);
-  }
   return spawned;
 }
 
-function _ty3_tickChronicleTracks() {
-  if (typeof ChronicleTracker === 'undefined') return;
-  if (!Array.isArray(GM._chronicleTracks)) return;
-  GM._chronicleTracks.forEach(function(t) {
-    if (!t || t.status !== 'active') return;
-    if (t.sourceType !== 'changchao') return;
-    try {
-      if (typeof ChronicleTracker.applyPerTurnEffect === 'function') {
-        var perTurnNarr = ChronicleTracker.applyPerTurnEffect(t);
-        if (perTurnNarr) {
-          if (!Array.isArray(GM._chronicleTickNarratives)) GM._chronicleTickNarratives = [];
-          GM._chronicleTickNarratives.push({ turn: GM.turn, trackId: t.id, title: t.title, short: t.shortTermBalance, long: t.longTermBalance, narrative: perTurnNarr });
-          if (GM._chronicleTickNarratives.length > 30) GM._chronicleTickNarratives = GM._chronicleTickNarratives.slice(-30);
-        }
-      }
-    } catch (_pteE) { try { window.TM && TM.errors && TM.errors.captureSilent(_pteE, 'tinyi-v3:chronicle-per-turn-effect'); } catch (_) {} }
-    var startTurn = t.startTurn || GM.turn;
-    var expectedEnd = t.expectedEndTurn || (startTurn + ((typeof turnsForMonths === 'function') ? turnsForMonths(12) : 12));
-    var totalTurns = Math.max(1, expectedEnd - startTurn);
-    var elapsed = (GM.turn || startTurn) - startTurn;
-    var naturalProgress = Math.min(99, Math.round(elapsed / totalTurns * 90) + 5);
-    if (naturalProgress > (t.progress || 0)) {
-      var newStage = t.currentStage;
-      if (naturalProgress >= 80 && t.currentStage !== '\u9A8C\u6536\u5F85\u590D' && t.currentStage !== 'completed') newStage = '\u9A8C\u6536\u5F85\u590D';
-      else if (naturalProgress >= 50 && (t.currentStage === 'started' || t.currentStage === '\u9881\u8BCF\u8D77\u624B' || !t.currentStage)) newStage = '\u63A8\u884C\u5DF2\u534A';
-      else if (naturalProgress >= 20 && !t.currentStage) newStage = '\u6267\u884C\u4E2D';
-      else if (!t.currentStage) newStage = '\u9881\u8BCF\u8D77\u624B';
-      ChronicleTracker.update(t.id, { progress: naturalProgress, currentStage: newStage, stageNote: newStage !== t.currentStage ? 'turn ' + GM.turn + ' natural progress' : '' });
-      if (naturalProgress >= 95 && !t._verifyPrompted) {
-        t._verifyPrompted = true;
-        if (!Array.isArray(GM._pendingTinyiTopics)) GM._pendingTinyiTopics = [];
-        var verifyTopic = '\u8BAE\u590D\u00B7' + String(t.title || t.sourceId || t.id || '\u5E38\u671D\u4E8B').slice(0, 32) + '\u00B7\u5C06\u7AE3\u00B7\u9A8C\u6536\u8BAE\u5904';
-        var verifyItem = { topic: verifyTopic, from: 'ty3-spawn-changchao-verify', turn: GM.turn, trackId: t.id, sourceType: 'changchao' };
-        _ty3_pushPendingTinyiTopic(verifyItem, String(t.id || verifyTopic), []);
-        try {
-          if (typeof addEB === 'function') addEB('\u7F16\u5E74', '\u3010\u53EF\u8BAE\u9A8C\u6536\u3011' + verifyTopic);
-        } catch (_verifyEbE) {}
-      }
-      if (naturalProgress >= 99 && t.progress < 100) {
-        try { ChronicleTracker.complete(t.id, 'completed'); } catch (_compE) {}
-      }
-    }
-  });
-}
 (function _ty3_installEndTurnHooks() {
   if (typeof window === 'undefined') return;
   var attempts = 0;
@@ -1389,12 +1307,11 @@ function _ty3_tickChronicleTracks() {
       try { _ty3_phase15_scanAndSpawnTopics(); } catch(e){ try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-tinyi-v3路spawn');}catch(_){} }
       try { _ty3_phase7_runReview(); } catch(e){ try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-tinyi-v3路review');}catch(_){} }
     }, 'ty3路before-prep');
-    // after·党派演化 + 威权阶梯 + 廷议长期工程进度推进
+    // after·党派演化 + 威权阶梯
     EndTurnHooks.register('after', function() {
       try { _ty3_partyEvolutionTick(); } catch(e){ try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-tinyi-v3路evolution');}catch(_){} }
       try { if (window.TM && TM.InfluenceGroups && typeof TM.InfluenceGroups.evolutionTick === 'function') TM.InfluenceGroups.evolutionTick(GM, { turn: GM.turn, source: 'ty3-after-evolution' }); } catch(e){ try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-tinyi-v3路influence-evolution');}catch(_){} }
       try { _ty3_tickRegaliaStreaks(); } catch(e){ try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-tinyi-v3路streaks');}catch(_){} }
-      try { _ty3_tickChronicleTracks(); } catch(e){ try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-tinyi-v3路tracks');}catch(_){} }
       // Clear prompt queue after AI has read it.
       GM._ty3_pendingReviewForPrompt = [];
     }, 'ty3路after-evolution');

@@ -938,23 +938,6 @@
   // ══════════════════════════════════════════════════════════
   // R30: endTurn Phase A 诏令收集 smoke test
   // ══════════════════════════════════════════════════════════
-  describe('endTurn Phase A · 诏令分类', function(){
-    it('classifyEdict 存在且返回字符串', function(){
-      expect(typeof classifyEdict).toBe('function');
-      var type = classifyEdict('大赦天下');
-      expect(typeof type).toBe('string');
-      expect(type.length).toBeGreaterThan(0);
-    });
-    it('classifyEdict 空文本 fallback', function(){
-      var type = classifyEdict('');
-      expect(typeof type).toBe('string'); // 不抛，有 fallback
-    });
-    it('classifyEdict 纯数字/乱码 fallback', function(){
-      var type = classifyEdict('xyzabc123');
-      expect(typeof type).toBe('string');
-    });
-  });
-
   describe('endTurn Phase A · 诏令生命周期', function(){
     it('getEdictLifecycleTurns 存在且返回正整数', function(){
       expect(typeof getEdictLifecycleTurns).toBe('function');
@@ -998,34 +981,6 @@
       expect(typeof estimateResistance).toBe('function');
       var r = estimateResistance('amnesty', {});
       expect(r != null).toBeTruthy();
-    });
-    it('generateEdictForecast 返回对象或字符串', function(){
-      expect(typeof generateEdictForecast).toBe('function');
-      var f = generateEdictForecast('amnesty');
-      expect(f != null).toBeTruthy();
-    });
-  });
-
-  describe('endTurn Phase A · extractEdictActions', function(){
-    it('函数存在', function(){
-      expect(typeof extractEdictActions).toBe('function');
-    });
-    it('空诏令返回空 action 结构', function(){
-      var a = extractEdictActions('');
-      expect(a).toHaveProperty('appointments');
-      expect(a).toHaveProperty('dismissals');
-      expect(a).toHaveProperty('deaths');
-      expect(a.appointments.length).toBe(0);
-    });
-    it('过短文本返回空 action', function(){
-      var a = extractEdictActions('ab');
-      expect(a.appointments.length).toBe(0);
-    });
-    it('null/undefined 不抛', function(){
-      var a1 = extractEdictActions(null);
-      var a2 = extractEdictActions(undefined);
-      expect(Array.isArray(a1.appointments)).toBeTruthy();
-      expect(Array.isArray(a2.appointments)).toBeTruthy();
     });
   });
 

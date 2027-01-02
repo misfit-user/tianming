@@ -38,13 +38,7 @@ const ctx = {
   TM: {
     errors: { capture() {} },
     AIChange: {
-      Army: {
-        applyAIArmyChange(change) {
-          ctx.GM.armies.push({ name: change.name });
-          ctx.P.marker = 'partial-army';
-          throw new Error('forced-army-create-failure');
-        }
-      }
+      Army: {}
     },
     Endturn: { AI: { followup: {} } }
   }
@@ -55,30 +49,23 @@ ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(edictSource, ctx, { filename: 'tm-endturn-edict.js' });
 
+// 官制树点的任命，推演后补连带：感念和主帅是一笔，后一步出错，前一步也退回
+const picked = { appointments: [{ source: 'office-tree', edictId: 'e1', character: '甲', position: '尚书' }] };
+ctx._offPlayerAppointmentPlan = () => ({ postEdict: (rows) => rows });
+ctx.adjustCharacterLoyalty = function(ch, delta) { ch.loyalty += delta; ctx.P.marker = 'partial'; };
+ctx.TM.AIChange.Army.bindCommanderFromAppointment = function() { throw new Error('forced-commander-failure'); };
 const beforeGM = snapshot(ctx.GM);
 const beforeP = snapshot(ctx.P);
 let edictError = null;
-try {
-  ctx.applyEdictActions({
-    appointments: [{ character: '甲', position: '尚书' }],
-    armyBuilds: [{ name: '新军', strength: 1000 }]
-  });
-} catch (error) { edictError = error; }
-check(edictError && /forced-army-create-failure/.test(edictError.message), 'a later edict action failure is surfaced');
+try { ctx.applyEdictActions(picked); } catch (error) { edictError = error; }
+check(edictError && /forced-commander-failure/.test(edictError.message), 'a later appointment effect failure is surfaced');
 check(snapshot(ctx.GM) === beforeGM && snapshot(ctx.P) === beforeP,
-  'appointment, event log, army and template writes all roll back when the edict batch fails');
+  'loyalty and commander writes all roll back when the picked appointment batch fails');
 
-ctx.TM.AIChange.Army.applyAIArmyChange = function(change) {
-  const army = { name: change.name };
-  ctx.GM.armies.push(army);
-  return { ok: true, army };
-};
-const success = ctx.applyEdictActions({
-  appointments: [{ character: '甲', position: '尚书' }],
-  armyBuilds: [{ name: '新军', strength: 1000 }]
-});
-check(success && success.ok && ctx.GM.officeTree[0].positions[0].holder === '甲' && ctx.GM.armies.length === 1,
-  'a fully valid edict batch commits all actions together');
+ctx.TM.AIChange.Army.bindCommanderFromAppointment = function(name) { ctx.GM.armies.push({ name: '本军', commander: name }); };
+const success = ctx.applyEdictActions(picked);
+check(success && success.ok && success.applied && ctx.GM.chars[0].loyalty === 53 && ctx.GM.armies[0].commander === '甲',
+  'a fully valid picked appointment commits all of its effects together');
 
 vm.runInContext(followupSource, ctx, { filename: 'tm-endturn-followup.js' });
 const atomicApply = ctx.TM.Endturn.AI.followup._applyNpcDeepResultAtomic;

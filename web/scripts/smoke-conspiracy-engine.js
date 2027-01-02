@@ -168,54 +168,19 @@ ctxE.GM = { turn: 10, chars: [char('谋士', { ambition: 50 })],
 ctxE.ConspiracyEngine.tick({ turn: 10, monthRatio: 1 });
 assert(ctxE.GM._activePlots.some(p => p.ringleader === '谋士'), '⑪ 引擎自产日志(_fromEngine)不触发去重剪除');
 
-// ── ⑫ 反制·文本解析: 具名查办→命中主谋·泛缉→general·无关「清查钱粮」不误判 (Slice 3) ──
-const ctxF = makeCtx();
-ctxF.GM = { turn: 3, _activePlots: [
-  { ringleader: '权臣', kind: 'coup', conspirators: ['党羽乙'], momentum: 60, exposure: 20, stage: 'brewing' }
-] };
-const F = ctxF.ConspiracyEngine;
-assert(F.scanCounterIntel('命锦衣卫彻查权臣谋逆', ctxF.GM).targets.indexOf('权臣') >= 0, '⑫ 具名「彻查权臣谋逆」→命中主谋');
-assert(F.scanCounterIntel('着东厂缉拿党羽乙', ctxF.GM).targets.indexOf('权臣') >= 0, '⑫ 命中同谋→归其主谋');
-assert(F.scanCounterIntel('着厂卫密缉逆党', ctxF.GM).general === true, '⑫ 无具名+逆党→泛缉(general)');
-const noCI = F.scanCounterIntel('命户部清查钱粮亏空', ctxF.GM);
-assert(noCI.targets.length === 0 && noCI.general === false, '⑫ 「清查钱粮」非反制·不误判');
-
-// ── ⑬ investigate: 推高败露+挫密谋+标已知 (Slice 3) ──
-const ctxG = makeCtx();
-ctxG.GM = { turn: 4, _activePlots: [{ ringleader: '甲', conspirators: [], momentum: 80, exposure: 30, stage: 'brewing', _knownToPlayer: false }] };
-const beforeE = ctxG.GM._activePlots[0].exposure, beforeM = ctxG.GM._activePlots[0].momentum;
-const nHit = ctxG.ConspiracyEngine.investigate(ctxG.GM, '甲', { intensity: 40 });
-assert(nHit === 1 && ctxG.GM._activePlots[0].exposure > beforeE && ctxG.GM._activePlots[0].momentum < beforeM, '⑬ investigate 推高败露·挫密谋');
-assert(ctxG.GM._activePlots[0]._knownToPlayer === true, '⑬ investigate 标记已侦知');
-
-// ── ⑭ 既有通道全链: 诏书 _edictTracker 下旨查办→tick 破获就擒 (Slice 3) ──
-const ctxH = makeCtx();
-ctxH.GM = {
-  turn: 8, chars: [char('逆首', { ambition: 50 })],
-  _activePlots: [{ ringleader: '逆首', kind: 'coup', target: '崇祯', conspirators: [], momentum: 70, secrecy: 50, exposure: 65, stage: 'brewing' }],
-  _conspiracies: [],
-  _edictTracker: [{ turn: 7, content: '命锦衣卫彻查逆首谋逆不轨，缉拿究治。' }]
-};
-ctxH.ConspiracyEngine.tick({ turn: 8, monthRatio: 1 });
-assert(!ctxH.GM._activePlots.some(p => p.ringleader === '逆首'), '⑭ 诏书查办→本回合阴谋了结');
-assert(ctxH.GM._conspiracies.length === 1 && ctxH.GM._conspiracies[0].outcome === 'suppressed', '⑭ 落库 suppressed');
-assert(ctxH.GM.chars[0]._imprisoned === true, '⑭ 主谋下诏狱(走既有通道反制)');
-
-// ── ⑮ 鸿雁/朝议通道亦可·且本回合只扫一次(幂等) (Slice 3) ──
-const ctxI = makeCtx();
-ctxI.GM = {
-  turn: 6, chars: [char('阴公', { ambition: 50 })],
-  _activePlots: [{ ringleader: '阴公', kind: 'plot', target: '政敌', conspirators: [], momentum: 40, secrecy: 60, exposure: 20, stage: 'brewing' }],
-  _conspiracies: [],
-  letters: [{ from: '玩家', sentTurn: 5, to: '厂督', content: '速侦缉阴公阴谋私党，密查其党羽。' }]
-};
-const IEng = ctxI.ConspiracyEngine;
-IEng.tick({ turn: 6, monthRatio: 1 });
-const plotAfter = ctxI.GM._activePlots.find(p => p.ringleader === '阴公');
-assert(plotAfter && plotAfter._knownToPlayer === true && plotAfter.exposure > 20, '⑮ 鸿雁书信查办→败露上升·已侦知');
-assert(ctxI.GM._conspiracyLastScanTurn === 6, '⑮ 记录本回合已扫(幂等防重)');
-const expSnapshot = plotAfter.exposure;
-const r2 = IEng.applyPlayerCounterIntel(ctxI.GM);   // 同回合再调
-assert(r2.targeted === 0 && r2.swept === 0, '⑮ 同回合二次调用不重复施查(幂等)');
+// ── ⑫ 诏书、书信里写着查办谁：程序不照字眼办，败露度和没写时一样（查出什么由推演定，2026-12-31） ──
+function plotAfter(words) {
+  const c = makeCtx();
+  c.GM = { turn: 8, chars: [char('逆首', { ambition: 50 })], _conspiracies: [],
+    _activePlots: [{ ringleader: '逆首', kind: 'plot', target: '政敌', conspirators: [], momentum: 40, secrecy: 60, exposure: 20, stage: 'brewing' }] };
+  if (words) {
+    c.GM._edictTracker = [{ turn: 7, content: '命锦衣卫彻查逆首谋逆不轨，缉拿究治。着厂卫密缉逆党。' }];
+    c.GM.letters = [{ from: '玩家', sentTurn: 7, to: '厂督', content: '速侦缉逆首阴谋私党，密查其党羽。' }];
+    c.GM.memorials = [{ turn: 7, reply: '拿问逆首。' }];
+  }
+  c.ConspiracyEngine.tick({ turn: 8, monthRatio: 1 });
+  return JSON.stringify([c.GM._activePlots, c.GM._conspiracies, c.GM.chars]);
+}
+assert(plotAfter(true) === plotAfter(false), '⑫ 诏书、书信、朱批写满查办字眼，阴谋的账一样都不动');
 
 console.log('\nPASS · ' + A + ' assertions');

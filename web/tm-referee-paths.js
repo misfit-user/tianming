@@ -20,7 +20,7 @@
     { at: 'neitang', say: '内帑：money、grain、cloth 现存；extraIncome、extraExpense 年例；neicangRules 内库常额（皇庄、宗禄、定拨）', words: '内帑 内库 皇庄 宗禄 宗室 岁禄 年例 宫廷用度' },
     { at: 'fiscalConfig.taxList', say: '税目：每条 rate 税率、base 税基、resource 收什么；加税、减税、停征、立新税都改这里', words: '税 赋 税率 税额 田赋 商税 盐税 盐课 丁税 加派 减税 蠲免 停征 关税 茶税 两税' },
     { at: 'fiscalConfig.customTaxes', say: '剧本另立的税（各样加派、茶马、钞关多在这里）：nominalRate 名义税率，或 amount 定额；occupationRate 被侵占几成', words: '税 加派 辽饷 剿饷 练饷 茶马 钞关 杂税 停征 加税 减税' },
-    { at: 'fiscalConfig.taxPolicies', say: '分地方、有期限的征免：push 一句写明地方、税名、几成、多久的税令，如「免某地田赋一年」「某地田赋减三成」', words: '税 蠲免 减免 免赋 免税 停征 缓征 复征 灾蠲 减税' },
+    { at: 'fiscalConfig.taxPolicies', say: '分地方、有期限的征免：push {region 哪里, tax 哪项税, times 照原额收几倍（0 全免，0.7 减三成）, days 多少天（不写是长期）}；改税率写 rate，复征写 restore:true，除外的地方写 except', words: '税 蠲免 减免 免赋 免税 停征 缓征 复征 灾蠲 减税' },
     { at: 'fiscalConfig.fixedExpense', say: '常额支出：俸禄（salaryAnnualOverride 年额、salaryMonthlyPerRank 各品月俸、administrativeStaff 吏员）、军饷缺省（armyMonthlyPay）、宫中常用（imperialMonthly）、经常支出（recurringExpenses）', words: '俸 俸禄 官俸 俸饷 月俸 吏员 胥吏 常额 经常支出 宫中' },
     { at: 'fiscalConfig.centralLocalRules', say: '起运存留：各税解中央、留地方几成', words: '起运 存留 上供 留州 送使 分成 解运' },
     { at: 'fiscalConfig', say: '税制、常额、起运存留的总目', words: '税制 财政制度' },

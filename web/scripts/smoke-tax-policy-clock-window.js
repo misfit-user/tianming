@@ -131,7 +131,8 @@ function makeWorld(mode = 'unified') {
       await c.TM.Clock.stepDay(g, { silent: true, enforceMaxInterval: false });
     }
   };
-  const command = (text) => c.EdictParser.tryExecute(text, {}, {});
+  let seq = 0;
+  const command = (terms) => c.TM.TaxPolicy.apply(g === c.GM ? g : c.GM, Object.assign({ region: '陕西', tax: '田赋' }, terms), { sourceId: 'order-' + (++seq) });
   const sxLandCollected = () => {
     if (mode === 'unified') {
       const reg = g.guoku.taxCollection.regions.find(r => r.id === 'sx');
@@ -164,7 +165,7 @@ async function run() {
   // 1. Unified accounting: Day 0 one-month exemption -> Month 1 (Day 30) = 0 land tax; Month 2 (Day 60) = full 300.
   {
     const h = makeWorld('unified');
-    ok(h.command('陕西免田赋一个月，其他地区不变').ok, 'day-0 one-month exemption registers');
+    ok(h.command({ times: 0, days: 30 }).ok, 'day-0 one-month exemption registers');
     await h.stepDays(30);
     near(h.sxLandCollected(), 0, 'day-0 one-month exemption zeroes Month 1 land tax on Day 30');
     near(h.hnLandCollected(), 300, 'neighboring region land tax untouched in Month 1');
@@ -179,7 +180,7 @@ async function run() {
   {
     const h = makeWorld('unified');
     await h.stepDays(10);
-    ok(h.command('陕西免田赋十五天').ok, 'day-10 fifteen-day exemption registers');
+    ok(h.command({ times: 0, days: 15 }).ok, 'day-10 fifteen-day exemption registers');
     await h.stepDays(20);
     near(h.sxLandCollected(), 150, 'mid-month 15-day exemption [10,25) prorates Month 1 to 15/30 = 150');
     await h.stepDays(30);
@@ -190,7 +191,7 @@ async function run() {
   {
     const h = makeWorld('unified');
     await h.stepDays(20);
-    ok(h.command('陕西免田赋一个月').ok, 'day-20 one-month exemption registers');
+    ok(h.command({ times: 0, days: 30 }).ok, 'day-20 one-month exemption registers');
     await h.stepDays(10);
     const m1 = h.sxLandCollected();
     near(m1, 200, 'cross-month exemption [20,50) collects 20/30 = 200 in Month 1');
@@ -206,11 +207,11 @@ async function run() {
   {
     const h = makeWorld('unified');
     await h.stepDays(15);
-    ok(h.command('陕西田赋减半').ok, 'day-15 permanent 50% reduction registers');
+    ok(h.command({ times: 0.5 }).ok, 'day-15 permanent 50% reduction registers');
     await h.stepDays(15);
     near(h.sxLandCollected(), 225, 'day-15 half-cut prorates Month 1 [0,30) to (15*1 + 15*0.5)/30 = 225');
     await h.stepDays(10); // Day 40
-    ok(h.command('恢复陕西田赋').ok, 'day-40 restoration registers');
+    ok(h.command({ restore: true }).ok, 'day-40 restoration registers');
     await h.stepDays(20); // Day 60
     near(h.sxLandCollected(), 250, 'day-40 restore prorates Month 2 [30,60) to (10*0.5 + 20*1)/30 = 250');
     await h.stepDays(30); // Day 90
@@ -221,7 +222,7 @@ async function run() {
   {
     const h = makeWorld('unified');
     await h.stepDays(15);
-    ok(h.command('陕西免田赋十五天').ok, 'day-15 fifteen-day exemption registers before save');
+    ok(h.command({ times: 0, days: 15 }).ok, 'day-15 fifteen-day exemption registers before save');
     const reloaded = JSON.parse(JSON.stringify(h.g));
     h.c.GM = reloaded;
     for (let i = 0; i < 15; i++) {
@@ -235,7 +236,7 @@ async function run() {
   {
     const h = makeWorld('legacy');
     await h.stepDays(10);
-    ok(h.command('陕西免田赋十五天').ok, 'legacy cascade registers day-10 15-day exemption');
+    ok(h.command({ times: 0, days: 15 }).ok, 'legacy cascade registers day-10 15-day exemption');
     await h.stepDays(20);
     near(h.sxLandCollected(), 150, 'legacy cascade prorates Month 1 to 15/30 = 150');
     near(h.hnLandCollected(), 300, 'legacy cascade leaves neighbor untouched');
@@ -244,7 +245,7 @@ async function run() {
   // 7. Native fiscal path respects the exact same day-clock monthly window.
   {
     const h = makeWorld('native');
-    ok(h.command('免除陕西田赋一个月').ok, 'native fiscal registers day-0 one-month exemption');
+    ok(h.command({ times: 0, days: 30 }).ok, 'native fiscal registers day-0 one-month exemption');
     await h.stepDays(30);
     // sx exempted (0), hn taxed (300) => guoku delta = 300 instead of 600
     near(h.g.guoku.money, 300, 'native fiscal Month 1 exempts sx (0) and taxes hn (300)');
@@ -257,7 +258,7 @@ async function run() {
   {
     const h = makeWorld('unified');
     await h.stepDays(15);
-    ok(h.command('陕西免田赋一个月').ok, 'day-15 exemption registers for mid-month forecast check');
+    ok(h.command({ times: 0, days: 30 }).ok, 'day-15 exemption registers for mid-month forecast check');
     const forecast = h.c.CascadeTax.previewBudget({ game: h.g, faction: 'own', turnDays: 30 });
     const sxRow = forecast.regions.find(r => r.id === 'sx');
     near(sxRow.taxes.find(t => t.id === 'land').central, 0, 'mid-month forecast outside settlement still projects forward [15,45) -> 0');

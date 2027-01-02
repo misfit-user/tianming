@@ -936,30 +936,10 @@ var TreatySystem = (function() {
     return lines.length > 1 ? lines.join('\n') : '';
   }
 
-  /** 检查faction_events中的宣战是否违反现有条约 */
-  function checkViolations(factionEvents) {
-    if (!_treaties().length || !factionEvents) return;
-    factionEvents.forEach(function(fe) {
-      if (!fe.action || fe.action.indexOf('宣战') < 0) return;
-      var attacker = fe.actor || '';
-      var defender = fe.target || '';
-      if (!attacker || !defender) return;
-      // 检查是否有和平/联盟条约
-      var violated = _treaties().filter(function(t) {
-        var parties = _treatyParties(t);
-        return _isTreatyActive(t, GM) && parties.indexOf(attacker) >= 0 && parties.indexOf(defender) >= 0;
-      });
-      violated.forEach(function(t) {
-        t.active = false; // 条约失效
-        addEB('违约', attacker + '背弃与' + defender + '的' + _treatyTypeName(t) + '！');
-      });
-    });
-  }
-
   // nameOf、endOf：约的名字、到第几回合止（0 不限期），照三种写法读，给别处用（裁判的现值）；
   // types、typeOf：这一局认的条约种类，照编号或名字认一种（认法同立约，认不出回 null；回的是抄本）
   // isAlliance：这份约是不是同盟（应盟参战、势力上记的盟友照它认）
-  return { createTreaty:createTreaty, breakTreaty:breakTreaty, cleanExpired:cleanExpired, between:between, hasTreaty:hasTreaty, checkViolations:checkViolations, getPromptInjection:getPromptInjection,
+  return { createTreaty:createTreaty, breakTreaty:breakTreaty, cleanExpired:cleanExpired, between:between, hasTreaty:hasTreaty, getPromptInjection:getPromptInjection,
     truceTurns:truceTurns, forEachTruce:forEachTruce, isTruce:isTruce,
     nameOf:_treatyTypeName, endOf:_treatyEnd, types:types, typeOf:_template, isAlliance:isAlliance, isActive:_isTreatyActive, createSignedTreaty:createSignedTreaty, alliesOf:alliesOf, forEachAlliance:forEachAlliance };
 })();

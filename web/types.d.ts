@@ -1403,7 +1403,7 @@ declare function processEdictEffects(allEdictText: string, edictCategory?: strin
  * @param edictText - 诏令文本
  * @param edictCategory - 诏令分类
  */
-declare function computeExecutionPipeline(edictText: string, edictCategory?: string): any;
+declare function computeExecutionPipeline(edictCategory?: string): any;
 
 /** 计算建筑产出 */
 declare function calculateBuildingOutput(): void;

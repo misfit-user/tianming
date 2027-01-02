@@ -509,17 +509,12 @@ async function _ty2_phaseInitialRound() {
       var nm = _roundList[i];
       var res = await _ty2_genOneSpeech(nm, _rd, _prevSpeeches);
       if (res) {
-        // v2.6 Slice 7·confront mode auto trigger·若 NPC reason 含 "点名 X"·启 chain
+        // 对质：模型写明是在应谁（respondTo），两人又站在对立的两边，就起对质
         try {
-          if (res.line && typeof _ty3_startConfrontChain === 'function' && !(CY._ty3 && CY._ty3._confrontChain && CY._ty3._confrontChain.active)) {
-            // 简单 heuristic·若 line 含 "X 公此论" / "X 公方才" / "敢请 X 公" 等 confront 模板 opens·启 chain
-            var confrontMatch = res.line.match(/([一-龥]{2,4})\s*公\s*(此论|方才|此说|此言|此议|论)/);
-            if (confrontMatch) {
-              var targetName = confrontMatch[1];
-              if (CY._ty2.attendees.indexOf(targetName) >= 0 && targetName !== nm) {
-                _ty3_startConfrontChain(nm, targetName, { maxRound: 2, triggeredBy: 'auto-line-match' });
-              }
-            }
+          var _facing = String(res.respondTo || '').trim(), _facingS = ((CY._ty2.stances || {})[_facing] || {}).current || '';
+          if (_facing && _facing !== nm && CY._ty2.attendees.indexOf(_facing) >= 0 && typeof _ty3_startConfrontChain === 'function' && !(CY._ty3 && CY._ty3._confrontChain && CY._ty3._confrontChain.active) &&
+              ((/支持/.test(res.stance) && /反对/.test(_facingS)) || (/反对/.test(res.stance) && /支持/.test(_facingS)))) {
+            _ty3_startConfrontChain(nm, _facing, { maxRound: 2, triggeredBy: 'respond-to' });
           }
         } catch (_confrontE) {}
         // v2.6 polish·Round 4·affinity 双向累加·rebut -3 / second +3 / soften +1 (跟常朝 paradigm 对齐)
@@ -745,7 +740,7 @@ async function _ty2_genOneSpeech(name, roundNum, prevSpeeches) {
       if (typeof _ty3_modulateModeByPersona === 'function' && typeof _ty3_getDims === 'function') {
         var _modeDims = _ty3_getDims(ch);
         var _modeTags = (typeof _ty3_inferTopicTags === 'function')
-          ? _ty3_inferTopicTags(CY._ty2 && CY._ty2.topicType, CY._ty2 && CY._ty2.topic)
+          ? _ty3_inferTopicTags(CY._ty2 && CY._ty2.topicType)
           : [];
         var _baseMode = roundNum === 1 ? 'lead' : (prevSpeeches && prevSpeeches.length ? 'second' : 'lead');
         // v2.6 polish·真填 sameModeCount + sameStanceCount + npcInDominantCamp·让 4 anti-塌缩 都 active

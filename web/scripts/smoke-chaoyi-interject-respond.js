@@ -3,8 +3,8 @@
 // 2026-07-03·锁住『廷议/御前中途插话』移植——共享智能响应器 _cyInterjectRespond 的选人逻辑
 //
 // 玩家报·廷议/御前无法像常朝那样中途插话。真因·pending 玩家插言只在第一阶段循环消费(辩论/轮询阶段不读)·
-//        且响应弱(廷议随机挑人·御前无响应)。修·新共享 _cyInterjectRespond(点名>代词>相关者选人)+接进各循环。
-// 本测·vm 加载 tm-chaoyi.js·stub callAI/addCYBubble·验插言按点名/代词/诸卿选对回应者。
+//        且响应弱(廷议随机挑人·御前无响应)。修·新共享 _cyInterjectRespond(点名>上一发言者>随机一位)+接进各循环。
+// 本测·vm 加载 tm-chaoyi.js·stub callAI/addCYBubble·验插言按点名、上一发言者、在场者选回应者（只认人名，不认代词）。
 
 'use strict';
 const fs = require('fs');
@@ -62,10 +62,10 @@ async function run() {
   await ctx._cyInterjectRespond('温体仁，你此议未免误国，作何解释？', { kind:'tinyi', topic:'辽饷', attendees: ATT, stances: {} });
   assert(bubbles.length === 1 && bubbles[0].name === '温体仁', '点名温体仁→只温体仁回应 (得 ' + bubbles.map(b=>b.name).join('/') + ')');
 
-  console.log('===== 代词·"卿以为"→上一发言者回应 =====');
+  console.log('===== 没点名→上一发言者先答，另有一人可接话；是不是在问他，由他照原话看，程序不认「卿」「你们」这些字 =====');
   ctx = makeCtx(); bubbles = [];
   await ctx._cyInterjectRespond('卿以为如何？', { kind:'tinyi', topic:'辽饷', attendees: ATT, stances: {}, lastSpeaker: '毕自严' });
-  assert(bubbles.length === 1 && bubbles[0].name === '毕自严', '代词卿→上一发言者毕自严 (得 ' + bubbles.map(b=>b.name).join('/') + ')');
+  assert(bubbles.length >= 1 && bubbles.length <= 2 && bubbles[0].name === '毕自严', '没点名→上一发言者毕自严先答 (得 ' + bubbles.map(b=>b.name).join('/') + ')');
 
   console.log('===== 诸卿·群体·多人回应 =====');
   ctx = makeCtx(); bubbles = [];
@@ -84,7 +84,7 @@ async function run() {
   await ctx._cyInterjectRespond('谁在？', { kind:'tinyi', topic:'x', attendees: [] });
   assert(bubbles.length === 0, '无 attendees→无回应不崩 (得 ' + bubbles.length + ')');
 
-  console.log('===== 点名优先于代词 =====');
+  console.log('===== 点名优先于上一发言者 =====');
   ctx = makeCtx(); bubbles = [];
   await ctx._cyInterjectRespond('韩爌，你且说说', { kind:'tinyi', topic:'x', attendees: ATT, stances: {}, lastSpeaker: '毕自严' });
   assert(bubbles.length === 1 && bubbles[0].name === '韩爌', '既点名韩爌又有"你"→点名优先韩爌 (得 ' + bubbles.map(b=>b.name).join('/') + ')');

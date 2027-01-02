@@ -527,6 +527,14 @@
     var out = a.kind !== '动' ? [] : Object.keys(a.amounts || {}).map(function (k) { return k + ' ' + a.amounts[k]; }).concat(Object.keys(a.args || {}).filter(function (k) { return typeof a.args[k] !== 'object'; }).map(function (k) { return k + ' ' + a.args[k]; }));
     return out.length ? '单子上写明：' + out.join('，') : '';
   }
+  // 见面的：见没见着、说了什么、当面应承了什么；各人心里的写明只他自己知道
+  function meetOf(gm, a) {
+    if (!a.receipt.meet) return '';
+    var who = function (id) { var p = [a.who].concat(a.receipt.meet).filter(function (x) { return x.id === id; })[0]; return p ? p.name : ''; };
+    return [TM.Acts.doorMark(gm, a)].concat(a.minutes && a.minutes.text ? ['见了面，当面谈话的纪要：' + a.minutes.text] : arr(a.said).filter(function (s) { return s.id !== a.who.id; }).map(function (s) { return s.name + '见了他，答：「' + s.text + '」'; }),
+      arr(a.vows).map(function (v) { return v.who.name + '当面答应' + v.to.name + '：' + v.what + '（说好第' + Math.round(v.due) + '日前）'; }),
+      arr(a.mind).map(function (m) { return who(m.id) + '心里' + [m.probe ? '想探' + m.probe : '', m.hide ? '瞒着' + m.hide : ''].filter(Boolean).join('、') + '（只他自己知道）'; })).filter(Boolean).join('。');
+  }
   // 行动单留给裁判的悬念（推演两分·演1）：记在行动单的回执里，这里只读进来。暗处的事、玩家还不知道的事带 secret，案单上不给他看
   function adaptActs(gm, ctx) {
     var items = [], turn = currentTurn(gm), me = playerKey(gm);
@@ -539,7 +547,7 @@
         // 当天只立了单子：结果一样没落。旧档里当场办过的（没有 open 记号）写明已经落了账，免得再落一遍
         a.receipt.open ? '单子 ' + a.id + ' 当天只立了案，粮、钱、兵、官职、关系一样没动；办没办成、动了多少、旁人怎么应都由你判，要落的账由你落，只落这一回' : '',
         a.receipt.did.length ? (a.receipt.open || a.kind !== '动' ? '当天做了：' : '已经办过、账已落定，不要再落：') + a.receipt.did.map(function (d) { return d.what; }).join('、') : '',
-        specOf(a), arr(a.receipt.facts).join('；'), a.receipt.give && TM.Acts.giftMark(a), a.receipt.over ? '越权：' + a.receipt.over + (a.dare === '擅行' ? '，他明知故犯' : '') : '',
+        specOf(a), arr(a.receipt.facts).join('；'), a.receipt.give && TM.Acts.giftMark(a), meetOf(gm, a), a.receipt.over ? '越权：' + a.receipt.over + (a.dare === '擅行' ? '，他明知故犯' : '') : '',
         a.receipt.books ? '呈报的数和实数不同，经手人自己知道' : '', a.lie ? '他有意瞒人，实情是' + a.lie.truth : '', a.secret ? '暗中办的，共知的人：' + (arr(a.knowers).map(function (w) { return w.name; }).join('、') || '没有') : '',
         hit.length ? '撞上了：' + hit.map(function (r) { return r.who.name + '也在动同一样东西（' + TM.ActKinds.title(r) + '，' + (r.day < a.day ? '早' : r.day > a.day ? '晚' : '同一日') + (r.day === a.day ? '' : Math.abs(r.day - a.day) + '日') + '）'; }).join('；') + '，照先后判' : ''].filter(Boolean);
       items.push(candidate({

@@ -1089,6 +1089,8 @@
       var repCorvee = rep ? num(rep.corveeRate, c.corveeRate) : c.corveeRate;
       var repFallow = rep ? num(rep.fallowShare, 0) : 0;
       var repFlee = rep ? num(rep.fugitiveRate, c.fleeRatio) : c.fleeRatio;
+      // 人物自己动的：册上的实数交给该管的那位，报不报、怎么报由他自己定，不再由程序替他粉饰了写成奏疏（推演两分·演5a）
+      if (typeof window !== 'undefined' && GM === window.GM && window.TM && window.TM.Actors && window.TM.Actors.hand(GM, govName, { id: 'renli:' + govName + ':' + num(GM.turn, 0), title: '你辖下的役政，册上的实数', text: c.name + '：役负约' + Math.round(c.corveeRate * 100) + '%，逃亡约' + Math.round(c.fleeRatio * 100) + '%' + (num(c.r.fallowLand, 0) > 0 ? '，有田抛荒' : '') + (c.deficit > 0 ? '，口粮缺约' + Math.round(c.deficitRatio * 100) + '%' : '') })) return;
       // ① 奏疏（官报·读 reported 粉饰口径）·dedup 刷新
       var zid = 'renli-zou-' + c.rid;
       var zbody = govName + '谨奏：' + c.name + '今岁役政。役负约' + Math.round(repCorvee * 100) + '%'

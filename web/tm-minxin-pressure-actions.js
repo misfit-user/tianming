@@ -265,6 +265,12 @@
       markChannel(item, 'memorial', existing.id || item.id);
       return existing;
     }
+    // 人物自己动的：积下来的民情交给该管的那位，上不上疏、怎么说由他（推演两分·演5a）；没有有名有姓的主官，照旧由有司具题
+    var boss = TM.Actors && root === global.GM && TM.Actors.on(root) ? TM.Actors.chargeOf(root, item.regionName) : null;
+    if (boss && TM.Actors.hand(root, boss, { id: 'minxin:' + boss.id + ':' + item.turn, title: '你辖下的民情积着没办', text: item.regionName + '·' + item.className + '：民心实情' + Math.round(item.true) + '（满百），' + _pressureReasonCN(item) })) {
+      markChannel(item, 'memorial', item.id);
+      return null;
+    }
     var mem = {
       id: 'mpa-mem-' + item.id,
       title: itemTitle(item),
@@ -658,7 +664,8 @@
     snapshot: snapshot,
     formatForPrompt: formatForPrompt,
     diagnosticsText: diagnosticsText,
-    _getMatrixRows: getMatrixRows
+    _getMatrixRows: getMatrixRows,
+    _spawnMemorial: spawnMemorial
   };
 
   global.MinxinPressureActions = TM.MinxinPressureActions;

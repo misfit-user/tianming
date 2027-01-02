@@ -454,6 +454,17 @@
     return { applied: applied, blocked: blocked };
   }
 
+  function TM_ACTORS() { return global.TM && global.TM.Actors; }
+  function _handHead(G, p) {
+    var idy = p._identity || {}, ps = (G.partyState && G.partyState[p.name]) || {}, n = function (v) { return Number.isFinite(Number(v)) ? Math.round(Number(v)) : '不明'; };
+    return TM_ACTORS().hand(G, { id: p.leaderId, name: p.leader }, { id: 'party:' + (p.id || p.name) + ':' + (G.turn || 0), kind: '例行', title: '你是' + p.name + '之首，党里眼下的光景', text: [
+      '声势 ' + n(p.influence) + '，人心齐不齐 ' + n(p.cohesion) + '（都以一百为满）' + (ps.officeCount ? '，占着 ' + ps.officeCount + ' 个官缺' : '') + '。',
+      p.currentAgenda ? '眼下在图：' + p.currentAgenda : '', idy.creed ? '党里讲的是：' + idy.creed : '', idy.redlines ? '不能退的是：' + idy.redlines : '',
+      (ps.alliedWith || []).length ? '和' + ps.alliedWith.join('、') + '走得近' : '', (ps.conflictWith || []).length ? '和' + ps.conflictWith.join('、') + '不对付' : '',
+      '联名上疏、造清议、杯葛、结好别党、扳倒谁、往下头煽动，或者按兵不动，都由你拿主意；要谁出面，写明是谁。'
+    ].filter(Boolean).join('\n') });
+  }
+
   async function tickInference(G) {
     G = G || global.GM;
     if (!G || !enabled()) return null;
@@ -467,6 +478,8 @@
     try {
       await forgeIdentity(G);  // 惰性锻身份(无 _identity 的活跃党/阶层一次·随党数封顶)
     } catch (_eI) {}
+    // 人物自己动的：党没有手脚，动的是党魁这个人。党里眼下的光景交给他，怎么动由他定、办成怎样归裁判（推演两分·演5c）；没有党魁的这一期就不动
+    if (TM_ACTORS() && TM_ACTORS().on(G)) return { handed: parties.filter(function (p) { return _handHead(G, p); }).length };
     try {
       var resp = await global.callAI(_buildTickPrompt(G, parties), 1600,
         null, _partyTier(), { id: 'party-inference' });

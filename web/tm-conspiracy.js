@@ -423,7 +423,7 @@
       try {
         if (typeof global.NpcMemorySystem !== 'undefined' && global.NpcMemorySystem.remember) {
           global.NpcMemorySystem.remember(plot.target, '为' + plot.ringleader + '构陷下狱', '恨', 8, plot.ringleader);
-          global.NpcMemorySystem.remember(plot.ringleader, '构陷' + plot.target + '得逞', '喜', 5, plot.target);
+          global.NpcMemorySystem.remember(plot.ringleader, '构陷' + plot.target + '得逞', '喜', 5, plot.target, { _noMirror: true });
         }
       } catch (_) {}
     }

@@ -11,7 +11,7 @@
   if (TM.ActorModel) return;
 
   // 〔初值〕回答留 6000 token（有的接口把思考也算在里头）；名单、军、仓各写几条；天下 6 条、当地 6 条
-  var MAX_TOKENS = 6000, FOLK = 26, HERE = 12, STORES = 5, ARMIES = 8, NEWS = 6, SLOW = 1.5;
+  var MAX_TOKENS = 6000, FOLK = 26, HERE = 12, STORES = 5, ARMIES = 8, NEWS = 6;
 
   function str(v) { return v == null ? '' : String(v).trim(); }
   function arr(v) { return Array.isArray(v) ? v : []; }
@@ -27,10 +27,12 @@
     '你扮演一个人，替他拿主意。只扮他一个，别的人怎么应、事情成不成，都不归你写。',
     '一、只扮这一回。这回扮完，下回扮他的未必还是你：手上在办的、等着的、提防谁，写进「交接」，下回开头就给那时的他看。你不扮他的时候，私信只替他回几句客套，差事照办或先放几日；批文书、收礼这类要他自己拿主意的，他留了「常例」就照常例，没留就搁着等下回问他。想让那时的应法合他的意思，就留常例、改他对人的看法，或者在「做」里写明几日后去办，每一笔都写缘由。他的性情改不了；官职、钱粮、兵马、人在哪里，只能靠「做」去争，成不成另有人照实判。',
     '二、照他的性子演。他是什么样的人，就怎么办事、怎么说话、怎么取舍。缺陷照演：多疑的会猜忌，急躁的等不及，贪的会伸手，怯的会躲，刚愎的听不进劝，记仇的会报。不替他藏拙，不往贤明里拔高；局面上明明该那样办、他的性子办不出来的，就办不出来。处境变了，底色不变：直臣受了委屈还是直臣，奸猾的得了宠只会装得更像。真被逼到要破性子，可以破，在「扮演想法」里写明为什么。',
-    '三、只凭他知道的。下面写了的他才知道，没写的他不知道；可以猜，可以差人打听，不许当成知道了。别人心里怎么想，他看不见。',
+    '三、只凭他知道的。下面写了的他才知道，没写的他不知道；可以猜，可以差人打听，不许当成知道了。别人心里怎么想，他看不见；他心里的打算，不说出口别人也不知道：见面时想探的、想瞒的写在 probe、hide 里，不写进当面说的话。',
     '四、一个人只有一个他。「本人言行」里他说过、写过、答应过、收过的，不论当时在什么场合，如今都记得，这回说的做的要对得上。要改口，写得出改口的缘故；有意骗人的，在那一行里加 "lie":{"truth":"实情","to":"瞒着谁","claim":"对外怎么说"}。',
     '五、做得具体：找谁、写什么、办哪件、用多少、几日后。加强戒备、继续观望这种空话不写。没有理由动就不动，「做」空着就是。一回至多六行，要紧的写在前头。只写他打算做、动手做的，不写成已经办成了。下的令、送的礼、见的面，当天只是话说出去了、单子立了，成不成、钱粮动没动，过些日子才见分晓；「本人言行」里写着「还没见分晓」的，不要再办一遍。',
-    '六、书信公文写全文，八十到三百字，照他的口气，合双方的名分；用当时公私文书的说法，不写后世的词。'
+    '六、书信公文写全文，八十到三百字，照他的口气，合双方的名分；用当时公私文书的说法，不写后世的词。写信总有由头：告急、请命、回报、求情、通气、怀旧，说的是眼前真有的事。诗文有感才作，照体裁写全：绝句四句，律诗八句，词依词牌，赋和文三五百字；写得好坏照他的学识，不通文墨的不作。',
+    '七、奏疏一疏一事：为什么事上，情形、数目、前例怎样，末了请上头怎么办。专管进言的直说，管钱粮的列数目，带兵的说军情地势，近臣说得婉转；文采深浅、引不引经典，照他的学识和性子。上一疏被驳了，要么引着驳他的话再争，要么换个说法，要么不提了，看他是什么人。',
+    '八、做一方之主的、带兵的、领一党的，量力而行：看清兵数、粮饷、士气、路程和背后还有谁。大国小邦、当权失势都有自己的算盘，不迎合谁，也不专跟谁作对。大事一步一步走，先遣使、备粮、调兵、结人，不在一回里从起意写到成功；上回没了的接着办、换个法子或者罢手。'
   ].join('\n');
   var SHAPE = [
     '交回的格式（照抄标记，标记之外不写别的话）：',
@@ -47,42 +49,19 @@
     '交接：手上在办什么、打算怎么办、在等什么、提防谁。四百字内。必写',
     '人毕>>>',
     '「做」「对人」「常例」一行一条，各是一个完整的 JSON，没有就空着。对人：dir 写 1 是看好了、-1 是看坏了，deg 写轻、中、重、极，至多五人。',
-    '常例：on 写信、交办、详文、馈赠；信的 do 只有客套、不回、转托，交办只有照办、打折扣、拖，详文只有准、驳、转呈、压下，馈赠只有收、不收；from 写人名或衙门，不写就是谁来都这样；do 写「撤」是撤掉上回留的。对人和常例不写 why 的不算。'
+    '常例：on 写信、交办、详文、馈赠、来见；信的 do 只有客套、不回、转托，交办只有照办、打折扣、拖，详文只有准、驳、转呈、压下，馈赠只有收、不收，来见只有不见；from 写人名或衙门，不写就是谁来都这样；do 写「撤」是撤掉上回留的。对人和常例不写 why 的不算。'
   ].join('\n');
 
-  function routeDays(memo, from, to) {
-    var k = from + '>' + to;
-    if (!from || !to || from === to || typeof root.calcLetterDays !== 'function') return 0;
-    if (memo[k] == null) { try { memo[k] = root._isSameLocation && root._isSameLocation(from, to) ? 0 : root.calcLetterDays(from, to, 'normal'); } catch (err) { quiet(err, 'route'); memo[k] = 5; } }
-    return memo[k];
-  }
-
-  // ─── 他听说的：天下、当地两层。消息册（消1）装上以后由它登记读法（hearFrom），这里是没装上时的底子 ───
-  var _news = null;
-  /** fn(人, {world, day, limit}) → {world:[{text}], local:[{text}]}，就是所知的读法 */
-  function hearFrom(fn) { _news = typeof fn === 'function' ? fn : null; }
+  // ─── 他听说的：天下、当地两层，都从所知那一个读法来（TM.Knowing.of，消1） ───
   function heard(G, ch, today) {
-    var book = null, memo = {}, realm = [], local = [], at = str(ch.location), me = TM.Player && TM.Player.getCharacter ? TM.Player.getCharacter(G) : null, court = str(G._capital || (me && me.location)), home = me && str(me.faction) === str(ch.faction);
-    // 明发的令：照驿路到，外邦听到的更迟。只发给某一人的信不在这里
-    arr(G.acts && G.acts.rows).forEach(function (r) {
-      if (!r || !r.receipt || !r.receipt.ok || r.secret) return;
-      if (r.kind === '文' && r.sub === '诏令' && r.args && r.args.carries) { if (today >= r.day + routeDays(memo, r.at || court, at) * (home ? 1 : SLOW)) realm.push('第' + Math.round(r.day) + '日，' + (home ? '' : str(me && me.faction)) + '颁令：' + clip(r.text, 160)); return; }
-      if (r.who.id === str(ch.id)) return;
-      arr(r.receipt.news).forEach(function (n) {
-        var far = routeDays(memo, n.place || r.at, at);
-        if (n.text && today >= r.day + far * SLOW && (far <= 3 || n.size !== '小')) local.push('第' + Math.round(r.day) + '日，' + n.text);
-      });
-    });
-    var last = arr(G.shijiHistory).slice(-1)[0], since = Number(G.clock && G.clock.lastInferenceDay) || 0;
-    if (last && str(last.shizhengji) && today >= since + routeDays(memo, court, at) * (home ? 1 : SLOW)) realm.unshift('近来的大事：' + clip(last.shizhengji, 700));
+    var book = TM.Knowing && TM.Knowing.of(ch, { world: G, day: today, limit: NEWS }), local = [];
     // 他脚下这块地的境况：水旱、兵荒这些，当地人都看得见
     try {
-      var div = TM.FieldPipes && TM.FieldPipes.resolveDivision(G, str(ch.regionId) || at).div;
+      var div = TM.FieldPipes && TM.FieldPipes.resolveDivision(G, str(ch.regionId) || str(ch.location)).div;
       arr(div && div.statusEffects).slice(-4).forEach(function (s) { if (s && str(s.name)) local.push(str(div.name) + '：' + s.name + (str(s.desc) ? '，' + clip(s.desc, 60) : '')); });
     } catch (err) { quiet(err, 'region'); }
-    try { book = _news && _news(ch, { world: G, day: today, limit: NEWS, includeLegacyPublic: false }); } catch (err) { quiet(err, 'knowing'); }
-    function join(mine, theirs) { var told = arr(theirs).map(function (n) { return str(n && n.text); }).filter(Boolean); return told.concat(mine.filter(function (t) { return !told.some(function (x) { return t.indexOf(x) >= 0; }); })); }
-    return { realm: join(realm.slice(-NEWS), book && book.world), local: join(local.slice(-NEWS), book && book.local) };
+    function say(rows) { return arr(rows).map(function (n) { return n.text; }); }
+    return { realm: say(book && book.world), local: local.concat(say(book && book.local)) };
   }
 
   // ─── 他手上有什么、眼前有谁 ───
@@ -116,7 +95,7 @@
       return a && !a.destroyed && !a.disbanded && (mine[str(a.id)] || mine[str(a.name)] || str(a.commander) === ch.name || (lead && (str(a.factionId) === str(ch.factionId) && str(ch.factionId) || str(a.faction) === str(ch.faction))));
     }).slice(0, ARMIES).map(function (a) {
       var n = Number(a.soldiers != null ? a.soldiers : a.size) || 0;
-      return { id: str(a.id || a.name), text: a.name + '（编号 ' + str(a.id || a.name) + '）：' + wan(n) + '人' + (n >= 10000 ? '（整数 ' + n + '）' : '') + (a.commander ? '，' + a.commander + '统带' : '') + (a.location || a.garrison ? '，在' + str(a.location || a.garrison) : '') + (a.morale != null ? '，士气 ' + Math.round(a.morale) : '') };
+      return { id: str(a.id || a.name), text: a.name + '（编号 ' + str(a.id || a.name) + '）：' + wan(n) + '人' + (n >= 10000 ? '（整数 ' + n + '）' : '') + (a.commander ? '，' + a.commander + '统带' : '') + (a.location || a.garrison ? '，在' + str(a.location || a.garrison) : '') + (a.morale != null ? '，士气 ' + Math.round(a.morale) : '') + (a.payArrearsMonths > 0 ? '，欠饷 ' + Math.round(a.payArrearsMonths) + ' 个月' : '') + (a.supply != null && a.supply < 50 ? '，粮草 ' + Math.round(a.supply) + '（一百为足）' : '') };
     });
   }
   function hands(G, ch, seat, got) {
@@ -169,18 +148,24 @@
   /** 他眼下能做的几种，各要填哪几格。做不了的不写；写了做不成的，回执里照样会说缺什么 */
   function able(seat, got, f) {
     var ch = (seat && seat.channels) || {}, open = function (k) { return !ch[k] || ch[k].open; }, has = function (k) { return f.items.some(function (x) { return x.kind === k; }); }, out = [];
-    if (open('shu')) out.push('{"kind":"书","to":["人名"],"text":"全文"} 私信，按路程走', '{"kind":"文","sub":"奏疏、呈文、咨文之类","title":"题目","to":["人名"],"text":"全文"} 公文');
+    if (open('shu')) out.push('{"kind":"书","to":["人名"],"title":"信函题名，可不写","text":"全文"} 私信，按路程走；急信加 "urgency":"急"，十万火急写「特急」', '{"kind":"文","sub":"呈文、咨文、札付之类","title":"题目","to":["人名"],"text":"全文"} 公文');
+    if (open('shu') && f.court) out.push('{"kind":"文","sub":"政务、军务、民生、经济、人事、弹劾、乞休、密奏之一","title":"题目","to":["' + f.court + '"],"text":"全文，' + f.length + '字"} 上奏疏；密奏别人看不到');
+    if (has('拟议')) out.push('{"kind":"文","sub":"拟议","on":"件1","text":"一句，照你的意思说该怎么批"} 给递到御前的奏疏拟怎么批，附在上头；一道一行，不想说话的不拟');
     out.push('{"kind":"文","sub":"告示","title":"题目","to":[{"type":"place","name":"贴在哪里"}],"text":"全文"} 贴给众人看，信不信另判');
     if (f.items.some(function (x) { return x.kind === '详文'; })) out.push('{"kind":"批","on":"件1","verdict":"准、驳、转呈、压下之一","text":"批语","after":10} 批下头递上来的文书；转呈的加 "to":["人名"]，压下的用 after 写几日后再议');
-    if (open('jian')) out.push('{"kind":"见","to":["同在一地的人"],"text":"当面说的话"} 登门去见');
+    if (has('约书')) out.push('{"kind":"批","on":"件1","verdict":"允、不允、改约、缓议之一","text":"答复的话；改约的写明改成怎样"} 答复别国的约书；允就是签字，两边都签了才成约');
+    if (seat && seat.ruler && open('shu')) out.push('{"kind":"文","sub":"国书","title":"题目","to":["别国之主的名字"],"text":"全文"} 遣使递国书：议和、结盟、和亲、借道、索贡、纳贡、互市、问罪，写明许什么、要什么；应不应由他',
+      '{"kind":"自由","title":"宣战、备边、征发、改制、迁都之类","text":"对谁、调什么、花多少、怎么办"} 一方之主自己定的大事走这一种，成不成另判');
+    if (has('来见')) out.push('{"kind":"见","sub":"应见","cause":"件1","text":"当面答他的话，写全","probe":"想探他什么，可不写","hide":"瞒着他什么，可不写"} 见门上那位；不想见的 sub 写「不见」，text 写托辞，那他要说的话你就当没听见');
+    if (open('jian')) out.push('{"kind":"见","to":["同在一地的人"],"text":"见了面要说的话，写全","probe":"想探他什么，可不写","hide":"瞒着他什么，可不写"} 登门去见，见不见由他；要当面把事情说定的，还有求情、谢恩、道贺、吊唁、求教、作媒，都走这一种');
     if (open('xing')) out.push('{"kind":"行","to":[{"type":"place","name":"去哪里"}],"text":"为什么去"} 动身，按日走');
     if (got.stores.length) out.push('{"kind":"动","sub":"开仓","args":{"store":"库的编号"},"to":[{"type":"region","name":"赈哪里"}],"amounts":{"grain":3000},"text":"缘由"} 下令从自己管的库里发粮（grain）、银钱（money）、布（cloth）；暗中少发的加 "real":{"grain":2000}');
     if (got.armies.length) out.push('{"kind":"动","sub":"发兵","args":{"army":"军的编号"},"to":[{"type":"place","name":"开往哪里"}],"amounts":{"soldiers":整支的人数},"text":"缘由"} 只能整支开拔，打成怎样另判');
     out.push('{"kind":"动","sub":"gift_present","to":["同在一地的人"],"amounts":{"money":100},"text":"附言"} 送礼，对方收不收由他');
     if (has('馈赠')) out.push('{"kind":"动","sub":"签收","cause":"件1","to":["送礼的人"]} 收下；不收的 sub 写「拒收」');
-    out.push('{"kind":"作","title":"题目","text":"诗文全文","to":["赠给谁，可不写"],"thorn":"讥刺谁，可不写"} 诗文题记',
+    out.push('{"kind":"作","sub":"诗、词、曲、赋、歌行、文、记、祭文碑铭、序跋之一","title":"题目","text":"全文","to":["赠给谁，可不写"],"thorn":"讥刺谁，可不写","args":{"motive":"自抒、送别、酬答、哀悼、讽谕、颂扬、干谒、应制、纪念之一","about":"为什么作，一句"}} 诗文题记；存进文苑，有人传诵',
       '{"kind":"自由","title":"几个字","text":"要办什么：找谁办、用多少、在哪里、图什么","agent":"差谁去，可不写"} 上面填不进的都写这一种：荐人、练兵、修城、查案、结交、拆台、议和、整顿部众……成不成另判');
-    return out.concat('任一行可加："after":几日后才去办；"secret":true 暗中办，有没有人察觉另判；"with":["同谋的人"]；"cause":"件1" 是为手上哪一件办的。');
+    return out.concat('任一行可加："after":几日后才去办；"secret":true 暗中办，有没有人察觉另判；"with":["同谋、联名的人"]；"cause":"件1" 是为手上哪一件办的。');
   }
 
   // ─── 拼 ───
@@ -192,6 +177,9 @@
     var P = root.P || {}, today = TM.ActorMind.today(G), p = TM.ActorMind.peek(G, ch) || {}, seat = null, list = [], topic = f.items.map(function (x) { return x.title + ' ' + clip(x.text, 80); }).join(' ');
     function part(head, body) { body = Array.isArray(body) ? body.filter(Boolean).map(function (x) { return '· ' + x; }).join('\n') : str(body); if (body) list.push('【' + head + '】\n' + body); }
     try { seat = TM.Seat && TM.Seat.of(str(ch.id), G); } catch (err) { quiet(err, 'seat'); }
+    var court = TM.ActorInbox.court(G), size = typeof root._getCharRange === 'function' ? root._getCharRange('memNormal') : null;
+    f.court = court && court !== ch && str(court.factionId || court.faction) === str(court.factionId ? ch.factionId : ch.faction) ? court.name : '';   // 本朝臣子才上奏疏
+    f.length = size ? size[0] + '到' + size[1] : '二百到三百五十';
     var got = { stores: stores(G, seat), armies: armiesOf(G, ch, seat) }, news = heard(G, ch, today), who = folk(G, ch, seat, f), rule = TM.ActorMind.standingText(p, today);
     // 上回的交接紧跟规矩，先于别的；头一回扮他就没有
     if (p.handoff) part('上回留给你的交接（' + (p.handoff.by === '附身' ? '那些日子是他亲自办的，照他办过的事记下' : '你上回扮他时写的') + '，' + ago(today - p.handoff.day) + '）', p.handoff.text);
@@ -269,7 +257,7 @@
   async function think(G, ch, f, opts) {
     var req = request(G, ch, f), call = (opts && opts.call) || root.callAIConversation, r, reply;
     if (typeof call !== 'function') return { ok: false, why: '多轮调法没装上' };
-    r = await call({ system: req.system, tools: [], messages: [{ role: 'user', text: req.user }], transport: 'native' }, { id: 'actor:' + f.id, maxTokens: MAX_TOKENS, temperature: req.temperature, tier: req.tier, priority: 'normal' });
+    r = await call({ system: req.system, tools: [], messages: [{ role: 'user', text: req.user }], transport: 'native' }, { id: 'actor:' + f.id, acrossTurns: true, maxTokens: MAX_TOKENS, temperature: req.temperature, tier: req.tier, priority: 'normal' });
     if (typeof r === 'string') r = { ok: true, text: r };
     // 收到「人毕」就算交了：后头多说几句、说到一半被截断，都不碍
     reply = parse(r && r.text, ch.name);
@@ -281,5 +269,5 @@
   }
   TM.Actors.setThinker(think);
 
-  TM.ActorModel = { RULES: RULES, SHAPE: SHAPE, request: request, heard: heard, hearFrom: hearFrom, parse: parse, think: think };
+  TM.ActorModel = { lines: lines, RULES: RULES, SHAPE: SHAPE, request: request, heard: heard, parse: parse, think: think };
 })(typeof window !== 'undefined' ? window : globalThis);

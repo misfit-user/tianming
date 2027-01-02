@@ -124,10 +124,10 @@ const go = (c, n) => A.go(c, n, { call: null });
     assert.ok(!ask(far).user.includes('蠲免陕西'), far.name + '在' + far.location + '，还没听说');
     await go(d, 25);
     assert.ok(ask(far).user.includes('蠲免陕西'), '过些日子听说了');
-    // 消息册装上以后：先读它的，两边说的是同一件就不重写
-    X.hearFrom((ch) => ({ world: [{ text: '蠲免陕西今年田赋' }], local: ch === far ? [{ text: '河堤决了口' }] : [] }));
-    assert.equal(ask(far).user.split('蠲免陕西').length, 2); assert.match(section(ask(far).user, '当地都知道的'), /河堤决了口/); assert.ok(!ask(wang).user.includes('河堤'));
-    X.hearFrom(null);
+    assert.equal(ask(far).user.split('蠲免陕西').length, 2, '同一道令只说一回');
+    // 消息册里的（消1）：当地的事当地人知道，别处的人没有
+    assert.equal(d.TM.Knowing.publish(D, { reach: '县', at: far.location, text: '河堤决了口' }).ok, true);
+    assert.match(section(ask(far).user, '当地都知道的'), /河堤决了口/); assert.ok(!ask(wang).user.includes('河堤'));
   });
 
   await test('手上有什么就能办什么：请求里给了库的编号，照抄回来就立得成单子；管一道的，下头州府的仓也归他管，不算越权', async () => {

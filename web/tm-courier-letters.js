@@ -768,6 +768,7 @@
       _courierMode: authentic ? 'authentic' : undefined,
       _courierPhase: spec.blocked ? PHASES.BLOCKED : PHASES.IN_TRANSIT
     };
+    if (str(spec.subjectLine)) letter.subjectLine = str(spec.subjectLine);
     if (!Array.isArray(G.letters)) G.letters = []; // arch-ok TM.CourierLetters owns letter queue
     G.letters.push(letter); // arch-ok TM.CourierLetters appends dispatched letter
 

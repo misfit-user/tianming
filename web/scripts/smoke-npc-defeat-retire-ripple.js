@@ -31,7 +31,7 @@ function mkCtx(chars, affMap, turn, fnSrc) {
   ctx._faceLog = [];
   ctx.FaceSystem = { loseFace: function (ch, amt, r) { ch._face = (ch._face == null ? 100 : ch._face) - amt; ctx._faceLog.push(ch.name); } };
   ctx.NpcMemorySystem = { remember: function (who, ev, emo, imp) { const c = chars.find(function (x) { return x.name === who; }); if (c) { c._memory = c._memory || []; c._memory.push({ event: ev, emotion: emo, importance: imp }); } } };
-  vm.createContext(ctx);
+  ctx._rippleByReferee = function () { return false; }; vm.createContext(ctx);
   vm.runInContext(fnSrc, ctx, { filename: 'fn.js' });
   return ctx;
 }

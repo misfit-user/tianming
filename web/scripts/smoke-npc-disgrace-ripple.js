@@ -26,7 +26,7 @@ function mkCtx(chars, affMap, turn) {
   ctx.AffinityMap = { getRelations: function (name) { return (affMap[name] || []).slice().sort(function (x, y) { return Math.abs(y.value) - Math.abs(x.value); }); } };
   ctx.adjustCharacterLoyalty = function (ch, d, r, o) { ch.loyalty = (ch.loyalty == null ? 50 : ch.loyalty) + d; return { ok: true }; };
   ctx.NpcMemorySystem = { remember: function (who, ev, emo, imp) { const c = chars.find(function (x) { return x.name === who; }); if (c) { c._memory = c._memory || []; c._memory.push({ event: ev, emotion: emo, importance: imp }); } } };
-  vm.createContext(ctx);
+  ctx._rippleByReferee = function () { return false; }; vm.createContext(ctx);
   vm.runInContext(fnSrc, ctx, { filename: 'disgrace.js' });
   return ctx;
 }

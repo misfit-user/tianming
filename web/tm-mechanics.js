@@ -1356,8 +1356,16 @@ var StressTraitSystem = {
   /**
    * 检查高压力后果（每回合调用）
    */
+  /** 苗头：心里压得太重的人，最重的在前 */
+  signs: function(g) {
+    return (g && g.chars || []).filter(function(c) { return c && c.alive !== false && c.stress > 70; }).sort(function(a, b) { return b.stress - a.stress; }).map(function(c) {
+      return c.name + (c.officialTitle ? '（' + c.officialTitle + '）' : '') + '心里压到 ' + Math.round(c.stress) + '（满 100）';
+    });
+  },
   checkHighStress: function() {
     if (!GM.chars) return;
+    // 裁判开着：撑不撑得住、失不失态，由裁判判（规划稿 0.7），见 signs
+    if (typeof TM !== 'undefined' && !!TM.Referee && !!TM.Referee.Signs && TM.Referee.Signs.on()) return;
     var _ms = _getDaysPerTurn() / 30;
 
     GM.chars.forEach(function(c) {

@@ -154,4 +154,33 @@
       return done.ok ? { ok: true, changed: true, entry: { fate: q.fate, outcome: out.outcome || '' }, text: '君上' + q.fate + (out.outcome === 'succession' ? '，嗣君继统' : '') + '。' + q.scene } : { ok: false, reason: done.reason };
     }
   });
+
+  // ─── 君上陷在敌营，或归来以后一朝二主：监国、另立、复位 ───
+  var COURT = { 监国: 'regent', 另立: 'proclaim_new', 复位: 'restoration', 谋泄: 'crackdown' };
+  W.defineThing('captiveCourt', function(_ref, kit) {
+    var now = TM.CaptiveCourt && TM.CaptiveCourt.standing(kit.world());
+    return now ? { key: 'captiveCourt:' + now, text: now } : null;
+  });
+  W.define({
+    name: 'captiveCourt', field: 'captive_court', census: false,
+    description: '君上陷在敌营时，朝中立监国、另立新君（旧主称太上皇）；君上归来而新君在位时，复位成了、复位之谋泄了。先看 captiveCourt:now。人怎么回来的用 person 的俘还。朝中还在观望，就不落。',
+    parameters: { type: 'object', additionalProperties: false, required: ['kind', 'scene'], properties: {
+      kind: { type: 'string', enum: Object.keys(COURT) }, who: { type: 'string', description: '监国、另立：哪一个人' },
+      title: { type: 'string', description: '复位：新君降成什么名号，不写是逊位亲王' }, scene: { type: 'string', description: '那一幕，10 到 160 字，据实写，玩家看得见' }, matter: W.MATTER
+    } },
+    look: function(input, kit) {
+      var g = kit.world(), kind = str(input.kind), scene = str(input.scene), now = TM.CaptiveCourt && TM.CaptiveCourt.standing(g), who = null;
+      if (!now) return stop('君上既没有陷在敌营，朝中也没有两个主上');
+      if (!COURT[kind]) return stop('kind 写监国、另立、复位或谋泄');
+      if (kind === '监国' || kind === '另立') { who = kit.find('char', input.who); if (!who || !who.it) return stop(who && who.reason || '名册里没有「' + str(input.who) + '」'); }
+      return scene.length < 10 || scene.length > 160 ? stop('scene 写那一幕，10 到 160 字') : { keys: ['captiveCourt:' + now], kind: kind, who: who && who.it.name || '', scene: scene };
+    },
+    run: function(input, kit, how) {
+      var q = how.look, done = kit.land([{ field: 'captive_court', row: { kind: q.kind, who: q.who } }], function() {
+        var r = TM.CaptiveCourt._applyCourtOutcome(kit.world(), { type: COURT[q.kind], name: q.who, demotedTitle: str(input.title), narrative: q.scene });
+        return r && r.ok ? '' : r && r.why || '没有落成';
+      });
+      return done.ok ? { ok: true, changed: true, entry: { kind: q.kind, who: q.who }, text: q.kind + (q.who ? '：' + q.who : '') + '。' + q.scene } : { ok: false, reason: done.reason };
+    }
+  });
 })(typeof window !== 'undefined' ? window : globalThis);

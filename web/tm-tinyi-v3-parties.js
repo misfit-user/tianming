@@ -218,6 +218,17 @@ function _ty3_removeFoundersFromParty(party, founders) {
   party.memberCount = Math.max(0, (parseInt(party.memberCount, 10) || _ty3_getPartyMembers(party.name).length || 0) - founders.length);
 }
 
+/** 裁判看的：快散、快分的党，领头的人不在了的党和人群；散不散、分不分、谁接，由他判（规划稿 0.7） */
+function partySigns(g) {
+  function gone(name) { var c = name && typeof findCharByName === 'function' && findCharByName(name); return !!c && c.alive === false; }
+  function row(name, x, who) {
+    var coh = Number(x.cohesion), lost = gone(who);
+    return !lost && !(coh < 30) ? '' : name + '：' + (lost ? '领头的' + who + '已经不在' : '') + (lost && coh < 30 ? '，' : '') + (coh < 30 ? '抱团只剩 ' + Math.round(coh) + '、声势 ' + Math.round(Number(x.influence) || 0) : '');
+  }
+  var groups = g && g.influenceGroupState || {};
+  return (g && g.parties || []).filter(function(p) { return p && p.name && p.status !== '湮灭'; }).map(function(p) { return row(p.name, p, p.leader || p.leaderName); })
+    .concat(Object.keys(groups).filter(function(k) { return groups[k] && !/^(?:dispersed|disbanded|extinct)$/.test(groups[k].status); }).map(function(k) { return row(groups[k].name || k, groups[k], groups[k].leader); })).filter(Boolean);
+}
 function _ty3_partyEvolutionTick() {
   if (!Array.isArray(GM.parties) || GM.parties.length === 0) {
     try {
@@ -1313,12 +1324,13 @@ function _ty3_phase15_scanAndSpawnTopics() {
     if (window._ty3_endTurnHooksRegistered) return;
 // before·扫描 spawn 议 + 追责回响(放 before·让 AI 推演读得到)
     EndTurnHooks.register('before', function() {
+      if (_ty3_held('')) return; // 裁判开着：谁提什么议、谁弹劾谁，由裁判判（规划稿 0.7）
       try { _ty3_phase15_scanAndSpawnTopics(); } catch(e){ try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-tinyi-v3路spawn');}catch(_){} }
       try { _ty3_phase7_runReview(); } catch(e){ try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-tinyi-v3路review');}catch(_){} }
     }, 'ty3路before-prep');
     // after·党派演化 + 威权阶梯
     EndTurnHooks.register('after', function() {
-      try { _ty3_partyEvolutionTick(); } catch(e){ try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-tinyi-v3路evolution');}catch(_){} }
+      if (!_ty3_held('')) try { _ty3_partyEvolutionTick(); } catch(e){ try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-tinyi-v3路evolution');}catch(_){} }
       try { if (window.TM && TM.InfluenceGroups && typeof TM.InfluenceGroups.evolutionTick === 'function') TM.InfluenceGroups.evolutionTick(GM, { turn: GM.turn, source: 'ty3-after-evolution' }); } catch(e){ try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-tinyi-v3路influence-evolution');}catch(_){} }
       try { _ty3_tickRegaliaStreaks(); } catch(e){ try{window.TM&&TM.errors&&TM.errors.captureSilent(e,'tm-tinyi-v3路streaks');}catch(_){} }
       // Clear prompt queue after AI has read it.

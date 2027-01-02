@@ -636,6 +636,8 @@ async function _aiGenerateHaremRanks() {
  */
 function updateConsortClanInfluence() {
   if (!GM.chars || !GM.facs) return;
+  // 裁判开着：后家因宠因子涨不涨势，由裁判判（规划稿 0.7）
+  if (typeof TM !== 'undefined' && !!TM.Referee && !!TM.Referee.Signs && TM.Referee.Signs.on()) return;
   var _player = (typeof TM !== 'undefined' && TM.Player && typeof TM.Player.getCharacter === 'function')
     ? TM.Player.getCharacter(GM)
     : (GM.chars || []).find(function(c) { return c && c.isPlayer === true; });
@@ -1772,6 +1774,8 @@ var ContradictionSystem = (function() {
       // intensity 自然衰减 + 压力驱动（月基准）
       c.intensity = Math.max(0, Math.min(100, c.intensity + pressure * 0.02 * _ms - 0.2 * _ms));
 
+      // 裁判开着：激不激化、爆不爆发、解没解开，由裁判判（规划稿 0.7），见 signs
+      if (typeof TM !== 'undefined' && !!TM.Referee && !!TM.Referee.Signs && TM.Referee.Signs.on()) return;
       // 阶段跃迁
       var oldPhase = c.phase;
       if (c.intensity >= 90 && c.phase !== 'crisis') {
@@ -1808,7 +1812,12 @@ var ContradictionSystem = (function() {
     return lines.join('\n');
   }
 
-  return { initialize: initialize, update: update, getPromptInjection: getPromptInjection };
+  /** 苗头：没解开的矛盾各有多烈，最烈的在前 */
+  function signs(g) {
+    return (g && g._contradictions || []).filter(function(c) { return c && c.phase !== 'resolved'; }).sort(function(a, b) { return b.intensity - a.intensity; })
+      .map(function(c) { return c.title + '：烈度 ' + Math.round(c.intensity) + '（满 100）'; });
+  }
+  return { initialize: initialize, update: update, signs: signs, getPromptInjection: getPromptInjection };
 })();
 
 // 注册矛盾演化到结算流水线

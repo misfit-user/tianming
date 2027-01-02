@@ -5189,6 +5189,7 @@
         "_recordAnnualReview",
         "_recordPlaythrough",
         "_renderIssueCard",
+        "_rippleByReferee",
         "_showDefeatScreen",
         "_showEndgameScreen",
         "_showVictoryScreen",
@@ -5202,6 +5203,7 @@
         "checkGoals",
         "computeNpcIntents",
         "designateHeir",
+        "fateSigns",
         "findOfficeByFunction",
         "generateChancellorSuggestions",
         "getOfficeFunctionSummary",
@@ -9938,7 +9940,8 @@
         "_ty3_topicText",
         "_ty3_uniquePartyName",
         "_ty3_uniquePushEvidence",
-        "_ty3_uniquePushName"
+        "_ty3_uniquePushName",
+        "partySigns"
       ],
       "consumes": [],
       "dependsOn": [],

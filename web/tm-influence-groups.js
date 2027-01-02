@@ -674,7 +674,8 @@
   }
 
   function evolutionTick(root, options) {
-    var source = ensureRootContainers(root);
+    var source = ensureRootContainers(root), S = TM.Referee && TM.Referee.Signs;
+    if (S && S.on()) return { ok: true, changed: 0, skipped: 'referee' }; // 裁判开着：头子死了谁接、散不散、分不分，由裁判判（规划稿 0.7），见 partySigns
     options = options || {};
     var state = source.influenceGroupState || {};
     var catalog = getCatalog(source);

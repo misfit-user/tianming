@@ -29,7 +29,7 @@ function mkCtx(chars, affMap, turn) {
   ctx._loyLog = [];
   ctx.adjustCharacterLoyalty = function (ch, d, r, o) { ch.loyalty = (ch.loyalty == null ? 50 : ch.loyalty) + d; ctx._loyLog.push({ who: ch.name, d: d, src: o && o.source }); return { ok: true }; };
   ctx.NpcMemorySystem = { remember: function (who, ev, emo, imp, sub) { const c = chars.find(function (x) { return x.name === who; }); if (c) { c._memory = c._memory || []; c._memory.push({ event: ev, emotion: emo, importance: imp }); } } };
-  vm.createContext(ctx);
+  ctx._rippleByReferee = function () { return false; }; vm.createContext(ctx);
   vm.runInContext(fnSrc, ctx, { filename: 'ripple.js' });
   return ctx;
 }
@@ -120,7 +120,7 @@ function memOf(ctx, name) { const c = ctx.GM.chars.find(function (x) { return x.
   let threw = false;
   try {
     const ctx = { Math: Math, GM: { chars: [{ name: '逝者', alive: false, deathTurn: 1 }], turn: 1 } };
-    vm.createContext(ctx); vm.runInContext(fnSrc, ctx, { filename: 'r.js' });
+    ctx._rippleByReferee = function () { return false; }; vm.createContext(ctx); vm.runInContext(fnSrc, ctx, { filename: 'r.js' });
     ctx._npcDeathRipple();
   } catch (e) { threw = true; }
   ok(!threw, '⑦ AffinityMap undefined 时静默跳过不抛错');

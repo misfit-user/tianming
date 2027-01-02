@@ -66,7 +66,7 @@
       var severity = cm.rotation - 0.5;
       if (GM._corrStats) GM._corrStats.policyInaccuracy = (GM._corrStats.policyInaccuracy || 0) + severity * mr;
       // 每月小概率 → 按月数
-      if (Math.random() < severity * 0.1 * mr) {
+      if (!CorruptionEngine.byReferee() && Math.random() < severity * 0.1 * mr) { // 裁判开着：官换得勤误不误事，由裁判判（规划稿 0.7）
         if (typeof addEB === 'function') {
           addEB('朝代', '地方官频调，政令下达而无人详察，百事生疏', { credibility: 'medium' });
         }

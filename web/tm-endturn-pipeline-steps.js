@@ -219,7 +219,7 @@
       }
     } catch(_npcgE) { _rethrowCriticalFinalizeFailure('npc-guoku', _npcgE, ctx); }
     _scheduleNpcBehaviorPostRender(ctx);
-    try {
+    if (!_refereeMain) try { // 各方的算计另问一次模型，裁判回合不走
       if (typeof window !== 'undefined' && window.TM && TM.FactionNpcDispatchQueue && TM.FactionNpcDispatchQueue.scheduleTurnRuns) {
         TM.FactionNpcDispatchQueue.scheduleTurnRuns({ source: 'render-finalize' });
       }
@@ -294,7 +294,8 @@
           }
         });
 
-        if (!_isRefereeTrial(ctx)) _runPhase('0-0c', function(){
+        // 裁判开着：别方的缺补不补、补谁，由那一方自己拿主意、裁判判（规划稿 0.7）
+        if (!_isRefereeTrial(ctx) && !(TM.Referee && TM.Referee.Signs && TM.Referee.Signs.on())) _runPhase('0-0c', function(){
           if (typeof _npcAutoAppointVacancies !== 'function') return;
           var _napR = _npcAutoAppointVacancies();
           if (_napR && _napR.appointed && _napR.appointed.length > 0) {

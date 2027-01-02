@@ -431,8 +431,9 @@
     root = pickRoot(root);
     options = options || {};
     var store = ensureStore(root);
-    var settlements = [];
+    var settlements = [], S = TM.Referee && TM.Referee.Signs, mine = S && S.on(); // 裁判开着：许下的事办到几分，由裁判判（规划稿 0.7）
     store.items.forEach(function(item) {
+      if (mine) return;
       var s = settleOne(root, item, options);
       if (s) settlements.push(s);
     });

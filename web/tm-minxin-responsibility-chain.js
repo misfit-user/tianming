@@ -398,8 +398,9 @@
     var assigned = 0;
     var reports = 0;
     var rumors = 0;
-    var accountability = 0;
-    activeCommitments(root).forEach(function(item) {
+    var accountability = 0, S = TM.Referee && TM.Referee.Signs;
+    // 裁判开着：派谁去办、花多少、他怎么报、有没有风声、追不追责，由裁判判（规划稿 0.7）
+    (S && S.on() ? [] : activeCommitments(root)).forEach(function(item) {
       var beforeAssigned = store.assignments.length;
       assign(root, item, options);
       if (store.assignments.length > beforeAssigned) assigned += 1;

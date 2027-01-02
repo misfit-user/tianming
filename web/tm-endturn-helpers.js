@@ -1115,7 +1115,23 @@ if (typeof GameEventBus !== 'undefined') {
 //   补现有 character:death 订阅者(只做叙事事实/官缺级联·零情绪反应)+ 自然病故根本不 emit 的双缺口。
 //   单 chokepoint 扫本回合新死者·不碰 ~20 个分散死亡点。幂等 + deathTurn 近1回合(避开剧本历史死者/首上线刷屏)。
 // ============================================================
+// 裁判开着：谁伤心、谁趁机、忠心动不动，由裁判判，各人自己的记忆由各人自己记（规划稿 0.7）；牵着哪些人，见 fateSigns
+function _rippleByReferee() { return typeof TM !== 'undefined' && !!TM.Referee && !!TM.Referee.Signs && TM.Referee.Signs.on(); }
+/** 苗头：上回推演以来殁了、下狱、流放、败阵、致仕的人，各牵着谁。since：上一回推演在哪一期 */
+function fateSigns(g, since) {
+  if (!g || !Array.isArray(g.chars) || typeof AffinityMap === 'undefined') return [];
+  var WHAT = [['殁了', 'deathTurn'], ['殁了', '_deathTurn'], ['下狱', '_imprisonedTurn'], ['流放', '_exileTurn'], ['打了败仗', '_defeatTurn'], ['致仕', '_retireTurn'], ['致仕', '_retiredTurn']];
+  function tied(name, sign) {
+    return AffinityMap.getRelations(name).filter(function(r) { var c = r.value * sign >= 25 && findCharByName(r.name); return c && c.alive !== false; }).slice(0, 5).map(function(r) { return r.name; });
+  }
+  return g.chars.map(function(d) {
+    var w = d && WHAT.find(function(x) { return typeof d[x[1]] === 'number' && d[x[1]] > (since || 0) && (x[0] === '殁了') === (d.alive === false); });
+    var near = w ? tied(d.name, 1) : [], foe = w ? tied(d.name, -1) : [];
+    return near.length || foe.length ? { n: near.length + foe.length, text: d.name + w[0] + '：' + (near.length ? '交好的 ' + near.join('、') : '') + (near.length && foe.length ? '；' : '') + (foe.length ? '有隙的 ' + foe.join('、') : '') } : null;
+  }).filter(Boolean).sort(function(a, b) { return b.n - a.n; }).map(function(x) { return x.text; });
+}
 function _npcDeathRipple() {
+  if (_rippleByReferee()) return;
   if (typeof GM === 'undefined' || !GM.chars || typeof AffinityMap === 'undefined' || typeof AffinityMap.getRelations !== 'function') return;
   GM.chars.forEach(function(d) {
     if (!d || d.alive !== false || d._deathReacted) return;
@@ -1153,6 +1169,7 @@ if (typeof SettlementPipeline !== 'undefined' && typeof SettlementPipeline.regis
 //   情绪用「惧」(株连·我是不是下一个)而非死亡的「悲」——朝局政治更贴切。
 // ============================================================
 function _npcDisgraceRipple() {
+  if (_rippleByReferee()) return;
   if (typeof GM === 'undefined' || !GM.chars || typeof AffinityMap === 'undefined' || typeof AffinityMap.getRelations !== 'function') return;
   GM.chars.forEach(function(d) {
     if (!d || d.alive === false) return;
@@ -1192,6 +1209,7 @@ if (typeof SettlementPipeline !== 'undefined' && typeof SettlementPipeline.regis
 //   依赖 _applyBattleResult 给幸存败将打的 _defeatTurn 标记。败将本身是主受者(自责+军心动摇)。
 // ============================================================
 function _npcDefeatRipple() {
+  if (_rippleByReferee()) return;
   if (typeof GM === 'undefined' || !GM.chars || typeof AffinityMap === 'undefined' || typeof AffinityMap.getRelations !== 'function') return;
   GM.chars.forEach(function(d) {
     if (!d || d.alive === false || d._defeatReacted) return;
@@ -1228,6 +1246,7 @@ if (typeof SettlementPipeline !== 'undefined' && typeof SettlementPipeline.regis
 // 2.10: 致仕/告老涟漪——门生故旧失怙·离情(哀·gentle·致仕是荣退非失势·不重挫忠诚)
 // ============================================================
 function _npcRetireRipple() {
+  if (_rippleByReferee()) return;
   if (typeof GM === 'undefined' || !GM.chars || typeof AffinityMap === 'undefined' || typeof AffinityMap.getRelations !== 'function') return;
   GM.chars.forEach(function(d) {
     if (!d || d.alive === false || !d._retired || d._retireReacted) return;
@@ -1265,6 +1284,7 @@ if (typeof SettlementPipeline !== 'undefined' && typeof SettlementPipeline.regis
 //   ⚠后续候选：char 无「主战/主和」立场字段·本刀不做立场分化(按 rank/role/性格勇烈分流)·俟立场字段落地再分。
 // ============================================================
 function _factionEventRipple() {
+  if (_rippleByReferee()) return;
   if (typeof GM === 'undefined' || !GM || !Array.isArray(GM.chars)) return;
   if (typeof NpcMemorySystem === 'undefined' || typeof NpcMemorySystem.remember !== 'function') return;
   var turn = GM.turn || 0;
@@ -1493,6 +1513,7 @@ if (typeof SettlementPipeline !== 'undefined' && typeof SettlementPipeline.regis
 //   只写人物反应层(remember/loyalty/stress/心绪)·跳过死者与玩家。
 // ============================================================
 function _factionCollapseRipple(facName) {
+  if (_rippleByReferee()) return;
   var settled = facName && Array.isArray(facName.memberIndices) ? facName : null;
   if (settled) facName = settled.name;
   var former = settled ? new Set(settled.memberIndices) : null;

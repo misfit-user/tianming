@@ -24,6 +24,8 @@
   function enabled() {
     return true; // 民变实体及其后果属于正式玩法。
   }
+  // 裁判开着：立不立监国、另不另立新君、夺门成不成，由裁判判、由裁判落（captiveCourt 那个写口），规划稿 0.7
+  function _byReferee() { var S = global.TM && global.TM.Referee && global.TM.Referee.Signs; return !!(S && S.on()); }
   function _aiOn() {
     try { return typeof global.callAI === 'function'; } catch (_) { return false; }
   }
@@ -298,17 +300,39 @@
   // 执者那一家灭了，它手里的人放回。只认真在势力表里见过的执者（见过记 _captorSeen）；执者没记、或只是一句「敌军」的不动，交推演判
   function releaseOrphans(G) {
     var out = [];
-    (G.chars || []).slice().forEach(function (c) {
-      if (!c || !c._captured || c.alive === false || c.dead === true) return;
-      var captor = String(c._capturedBy || '').trim();
-      if (!captor) return;
-      var f = _faction(G, captor);
-      if (f && f._dissolvedTurn == null && f.destroyed !== true) { c._captorSeen = true; return; }
-      if (!f && !c._captorSeen) return;
+    orphans(G).forEach(function (c) {
       var r = _releaseChar(G, c, 'captorGone', {});
       if (r.ok) out.push(r.name);
     });
     return out;
+  }
+  function orphans(G) {
+    return (G.chars || []).filter(function (c) {
+      if (!c || !c._captured || c.alive === false || c.dead === true) return false;
+      var captor = String(c._capturedBy || '').trim();
+      if (!captor) return false;
+      var f = _faction(G, captor);
+      if (f && f._dissolvedTurn == null && f.destroyed !== true) { c._captorSeen = true; return false; }
+      return !!f || !!c._captorSeen;
+    });
+  }
+
+  /** 君上陷在敌营、或归来以后一朝二主的时候，朝局眼下的样子；常态回空串 */
+  function standing(G) {
+    var p = _player(G), rival = G && G._rivalEmperor, regent = G && G._regent;
+    if (!p || !p._captured && !(rival && rival.name)) return '';
+    function ago(t) { return t != null ? '，' + Math.max(0, (G.turn || 0) - t) + ' 期了' : ''; }
+    return (p._captured ? '君上' + p.name + '陷在' + (p._capturedBy || '敌营') + (p._capturedLocation ? '（' + p._capturedLocation + '）' : '') + ago(p._capturedTurn != null ? p._capturedTurn : p._capturedSince)
+      : '君上' + p.name + '已经归来')
+      + '；' + (regent && regent.name ? regent.name + '监国' + ago(regent.sinceTurn) : '没有监国') + '；' + (rival && rival.name ? '新君' + rival.name + '在位' + ago(rival.sinceTurn) + '，旧主称' + (p.officialTitle || '太上皇') : '没有另立新君')
+      + (!p._captured && G._restorationSetback ? '；复位之谋泄过一次' + ago(G._restorationSetback.turn) : '');
+  }
+  /** 苗头：国中无主或一朝二主；执者已经亡了、人还没着落的 */
+  function signs(G) {
+    var now = standing(G), p = _player(G), heirs = now && p && p._captured ? _heirCandidates(G, p).map(function (c) { return c.name; }) : [];
+    return (now ? [now + (heirs.length ? '；够得上嗣位的：' + heirs.join('、') : '')] : []).concat(orphans(G).map(function (c) {
+      return c.name + '被' + c._capturedBy + '执着，那一家已经亡了，人归谁、放不放，由你判';
+    }));
   }
 
   // ── 宪法闸落账（独立导出·smoke 不经真 AI 直验）──────────────────────────────
@@ -353,8 +377,8 @@
         // 宪法三闸：君已归(非俘)+新君在位+真有复辟旨·且不在谋泄冷却
         if (!player || player._captured) return { ok: false, why: '君犹在虏营·夺门无从谈起' };
         if (!G._rivalEmperor || !G._rivalEmperor.name) return { ok: false, why: '并无新君·无门可夺' };
-        if (!_recentEdicts(G, player).length) return { ok: false, why: '太上皇归来后未下一道诏令·谈不上复辟之谋' };
-        if (G._restorationSetback && turn - (G._restorationSetback.turn || 0) < CRACKDOWN_COOLDOWN) return { ok: false, why: '谋泄未久·党羽星散·须蛰伏' };
+        if (!_byReferee() && !_recentEdicts(G, player).length) return { ok: false, why: '太上皇归来后未下一道诏令·谈不上复辟之谋' };
+        if (!_byReferee() && G._restorationSetback && turn - (G._restorationSetback.turn || 0) < CRACKDOWN_COOLDOWN) return { ok: false, why: '谋泄未久·党羽星散·须蛰伏' };
         var re = _findChar(G, G._rivalEmperor.name);
         if (re) { re._enthroned = false; re._dethroned = true; re.officialTitle = String(o.demotedTitle || '逊位亲王').slice(0, 12); }
         G._rivalEmperor = null;  // arch-ok 悬朝唯一写口·夺门复辟清位
@@ -413,6 +437,7 @@
     G = G || global.GM;
     if (!G) return;
     try { fillCaptors(G); } catch (e0) { _captureErr(e0, 'CaptiveCourt.fillCaptors'); }        // 档里没记执者的先按所在之地补记
+    if (_byReferee()) return;
     try { releaseOrphans(G); } catch (e) { _captureErr(e, 'CaptiveCourt.releaseOrphans'); }   // 执者那家灭了的先放回
     var player = _player(G);
     if (!player) return;
@@ -439,7 +464,7 @@
   }
 
   var API = { tick: tick, courtScene: courtScene, _applyCourtOutcome: _applyCourtOutcome, _heirCandidates: _heirCandidates, _recentEdicts: _recentEdicts,
-    release: release, releaseOrphans: releaseOrphans, inferCaptor: inferCaptor, fillCaptors: fillCaptors, HOWS: HOWS,
+    release: release, releaseOrphans: releaseOrphans, signs: signs, standing: standing, inferCaptor: inferCaptor, fillCaptors: fillCaptors, HOWS: HOWS,
     enabled: enabled, FALLBACK_PROCLAIM_TURNS: FALLBACK_PROCLAIM_TURNS, CRACKDOWN_COOLDOWN: CRACKDOWN_COOLDOWN };
   global.TM = global.TM || {};
   global.TM.CaptiveCourt = API;

@@ -1059,15 +1059,11 @@
   // ── 刀C-玩家侧：官报雾浮到界面（奏疏读 reported 粉饰 / 鸿雁门生密报读真相）──────────
   var ZOU_CAP = 12, MI_CAP = 8; // 每回合最多 N 道役政奏报 / 门生密报（按危情取重·防刷屏；dedup 后总数恒≤种子省数）
   function _ensureArr(GM, key) { if (!Array.isArray(GM[key])) GM[key] = []; return GM[key]; }
-  // 过回合：种子省有事者→奏疏（官报粉饰口径）；真情严峻且与官报有落差者→门生密报（真值·读私信者更早见螺旋）。皆 dedup 刷新·非堆积。
-  function spawnReportedChannels(GM, Pp) {
-    Pp = Pp || _P();
-    if (!GM || !GM.renli) return;
-    var ls = leaves(Pp, GM).filter(function (l) { return l && l.renliSeed; });
-    if (!ls.length) return;
-    var govMap = _governorMap(Pp);
+  // 缺粮、逃亡、役重、抛荒的省，最重的在前；太平无事的不列
+  function _strained(GM, Pp) {
     var cands = [];
-    ls.forEach(function (leaf) {
+    if (!GM || !GM.renli) return cands;
+    leaves(Pp, GM).filter(function (l) { return l && l.renliSeed; }).forEach(function (leaf) {
       var pd = popOf(leaf); if (!pd) return;
       var rid = regionIdOf(leaf), r = getRegion(GM, rid); if (!r) return;
       var ding = Math.max(0, num(pd.ding, 0));
@@ -1080,8 +1076,21 @@
       cands.push({ leaf: leaf, pd: pd, r: r, rid: rid, name: leaf.name || rid, fleeRatio: fleeRatio, corveeRate: corveeRate,
         deficit: deficit, deficitRatio: deficitRatio, sev: deficitRatio + fleeRatio + Math.max(0, corveeRate - CORVEE_LINE) });
     });
+    return cands.sort(function (a, b) { return b.sev - a.sev; });
+  }
+  /** 苗头：缺粮、逃亡、役重、抛荒的地方，实数 */
+  function signs(GM) {
+    return _strained(GM, _P()).map(function (c) {
+      return c.name + '：' + [c.deficit > 0 ? '缺粮 ' + Math.round(c.deficitRatio * 100) + '%' : '', c.fleeRatio > 0.01 ? '丁口逃了 ' + Math.round(c.fleeRatio * 100) + '%' : '', c.corveeRate > CORVEE_LINE ? '役负 ' + Math.round(c.corveeRate * 100) + '%' : '', num(c.r.fallowLand, 0) > 0 ? '有田抛荒' : ''].filter(Boolean).join('、');
+    });
+  }
+  // 过回合：种子省有事者→奏疏（官报粉饰口径）；真情严峻且与官报有落差者→门生密报（真值·读私信者更早见螺旋）。皆 dedup 刷新·非堆积。
+  function spawnReportedChannels(GM, Pp) {
+    Pp = Pp || _P();
+    var S = typeof TM !== 'undefined' && TM && TM.Referee && TM.Referee.Signs;
+    if (S && S.on()) return; // 裁判开着：地方官怎么报、有没有人密启实情，由裁判判、由本人上疏写信（规划稿 0.7），见 signs
+    var cands = _strained(GM, Pp), govMap = _governorMap(Pp);
     if (!cands.length) return;
-    cands.sort(function (a, b) { return b.sev - a.sev; });
     var mems = _ensureArr(GM, 'memorials'), letters = _ensureArr(GM, 'letters');
     cands.slice(0, ZOU_CAP).forEach(function (c) {
       var rep = (GM.renli.reported && GM.renli.reported[c.rid]) || null;
@@ -1179,7 +1188,7 @@
   var api = {
     ALLOC_KEYS: ALLOC_KEYS, SEED_DEFAULTS: SEED_DEFAULTS,
     RHO_STAR: RHO_STAR, RHO_MIN: RHO_MIN, BASE_YIELD: BASE_YIELD, STRENGTH_CAP: STRENGTH_CAP,
-    CORVEE_LINE: CORVEE_LINE, SUBSIST: SUBSIST, foodEvidence:_foodEvidence,
+    CORVEE_LINE: CORVEE_LINE, SUBSIST: SUBSIST, foodEvidence:_foodEvidence, signs: signs,
     leaves: leaves, popOf: popOf, presentDing: presentDing,
     ensureLeafFields: ensureLeafFields, ensureRegion: ensureRegion, ensureDefaults: ensureDefaults, prime:prime, forMapRegion:forMapRegion,
     seedRegion: seedRegion, ledgerPush: ledgerPush, getRegion: getRegion,

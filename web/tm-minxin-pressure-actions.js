@@ -461,7 +461,8 @@
         TM.MinxinLedger.maintain(root, { turn: options.turn, source: options.source || 'minxin-pressure-actions' });
       }
     } catch (_) {}
-    var result = scan(root, options);
+    var S = TM.Referee && TM.Referee.Signs;
+    var result = S && S.on() ? { scanned: 0, spawned: 0 } : scan(root, options); // 裁判开着：谁为民情上疏、写信、求见，由裁判判（规划稿 0.7）
     root._minxinPressureActionsMaintenance = {
       turn: Number(options.turn != null ? options.turn : root.turn) || 0,
       source: options.source || 'minxin-pressure-actions',

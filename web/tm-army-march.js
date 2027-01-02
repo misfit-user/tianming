@@ -489,7 +489,13 @@
   }
 
   global.TM = global.TM || {};
-  global.TM.ArmyMarch = { usable: usable, plan: plan, start: start, advance: advance, pace: pace, activeOrder: activeOrder,
+  /** 苗头：在围的城各到了哪一步，快破的在前（围城的账在 tm-military.js 的 SiegeSystem） */
+  function siegeSigns(g) {
+    return (g && g.activeSieges || []).filter(function(s) { return s && s.status === 'ongoing'; }).sort(function(a, b) { return b.progress - a.progress; }).map(function(s) {
+      return (s.attackerFaction || '') + '围着' + s.targetCity + '：攻到 ' + Math.round(Math.min(1, s.progress) * 10) + ' 成，守军 ' + Math.round(s.garrison) + '、士气 ' + Math.round(s.garrisonMorale) + '，' + (s.garrisonSupply > 0 ? '存粮 ' + Math.round(s.garrisonSupply / 10) + ' 成' : '粮已经断了');
+    });
+  }
+  global.TM.ArmyMarch = { siegeSigns: siegeSigns, usable: usable, plan: plan, start: start, advance: advance, pace: pace, activeOrder: activeOrder,
     nearby: nearby, daysLeft: daysLeft, promptText: promptText, contact: contact, hostile: hostile, markInferenceDone: markInferenceDone, KM_PER_DAY: KM_PER_DAY };
 
   // 排在 MarchSystem（33）之前：先把旧令换成逐块行军，余下没地块的旧令仍由它推进。

@@ -40,6 +40,8 @@
   // 主动铨选一名虚拟官员实体化(复用 office_spawn 同套:slot 实体化 + GM.chars 造人)。
   function tick(GM, P) {
     if (!_enabled()) return;
+    var S = typeof TM !== 'undefined' && TM.Referee && TM.Referee.Signs;
+    if (S && S.on()) return; // 裁判开着：久悬的缺补不补、补谁，由裁判判（规划稿 0.7）；官缺在朝局那一面
     if (!GM || !Array.isArray(GM.officeTree)) return;
     var turn = _num(GM.turn, 0);
     if (turn < 12) return;       // 前 12 回合让 AI office_spawn 先来

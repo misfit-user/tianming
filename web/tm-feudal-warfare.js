@@ -1069,6 +1069,8 @@ var SchemeSystem = (function() {
       // 进度增量clamp到合理范围，防止大回合剧本(1年/回合)一回合完成全部进度
       var progressIncrement = Math.min(30, baseProgress * monthScale);
       scheme.progress = Math.min(100, scheme.progress + progressIncrement);
+      // 裁判开着：只往前走日子；谁告密、败没败露、走不走下一步、成没成，由裁判判（规划稿 0.7），见 signs
+      if (typeof TM !== 'undefined' && !!TM.Referee && !!TM.Referee.Signs && TM.Referee.Signs.on()) return;
 
       // 5.5: 阴谋暴露——关系弱的参与者更易告密
       if (scheme.participants && scheme.status === 'active') {
@@ -1165,6 +1167,13 @@ var SchemeSystem = (function() {
     GM._feudalSchemes = GM._feudalSchemes.filter(function(s){return s.status==='active';});
   }
 
+  /** 苗头：在走的密谋，快成的在前 */
+  function signs(g) {
+    return (g && g._feudalSchemes || []).filter(function(s) { return s && s.status === 'active'; }).sort(function(a, b) { return (b.progress || 0) - (a.progress || 0); }).map(function(s) {
+      var ph = s.phase || {}, step = ph.total > 1 ? '第 ' + ph.current + ' 步（共 ' + ph.total + ' 步）' : '';
+      return '密谋：' + s.schemer + '对' + s.target + '的' + (s.typeName || '图谋') + '，' + step + '走到 ' + Math.round(s.progress || 0) + ' 分（满 100）' + (s.successRate != null ? '，照旧例有 ' + Math.round(s.successRate) + ' 分成算' : '') + ((s.participants || []).length ? '；同谋' + s.participants.join('、') : '');
+    });
+  }
   function getPromptInjection() {
     _ensureFeudal();
     var lines = [];
@@ -1190,7 +1199,7 @@ var SchemeSystem = (function() {
     return lines.length > 0 ? lines.join('\n') : '';
   }
 
-  return { initiate:initiate, advanceAll:advanceAll, getPromptInjection:getPromptInjection };
+  return { initiate:initiate, advanceAll:advanceAll, signs:signs, getPromptInjection:getPromptInjection };
 })();
 
 // 注册阴谋推进

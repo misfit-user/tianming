@@ -5,7 +5,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { installFakeDom, copyModules } = require('./lib/workshop-fake-dom.js');
+const { installFakeDom, installBrush, copyModules } = require('./lib/workshop-fake-dom.js');
 
 let passed = 0;
 function check(cond, msg) {
@@ -16,6 +16,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
   installFakeDom();
+  installBrush();
+  Object.getPrototypeOf(document.body).animate = () => ({ finished: new Promise(() => {}) });      // 案上的风另有一支测（smoke-newui-feng.js）
   globalThis.location = new URL('file:///game/index.html?ui=new');
   document.fonts.load = async () => [];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tm-title-'));

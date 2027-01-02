@@ -1,6 +1,7 @@
-"""启幕与选卷底下那张画案：正俯着看的一幅，朝日自左上的窗格斜进来。Cycles 渲成两张图，直接进 git：
+"""启幕与选卷底下那张画案：正俯着看的一幅，朝日自左上的窗格斜进来。Cycles 渲成三张图，直接进 git：
   an.webp        案子：花梨心板、大边嵌银丝，左下端砚与墨，右下笔山搁两支笔，两头还有水盂、印泥，几瓣落梅
-  an-guang.webp  光：只有窗格与竹影的浓淡，半透明，界面里盖在案、卷、纸的最上头
+  an-guang.webp  光：只有窗格的浓淡，半透明，界面里盖在案、卷、纸的最上头
+  an-liang.webp  哪儿照得着日头：界面里拿它当遮罩，竹影只落在亮处
 
 用法：blender -b --factory-startup -P build_an.py -- [输出目录] [高=1440] [采样=88] [只=案|光]
   · 米制，案面 z=0，x 往右、y 往画的上边。画幅二十一比九，窗再窄都按高铺满、只裁两头；
@@ -238,7 +239,7 @@ def desk():
     box('di', -4, 4, -4, 4, -0.80, -0.79, stuff('di', (0.012, 0.010, 0.009), 0.6)[0])
 
 
-# ---------------- 窗：灯笼锦的格子，外头几枝斜竹 ----------------
+# ---------------- 窗：灯笼锦的格子（窗外的竹影会动，界面里另画，见 web/ui/screens/feng.js） ----------------
 def window():
     wall, _ = stuff('qiang', (0.35, 0.30, 0.24), 0.9)
     x0, x1, z0, z1 = WIN
@@ -264,29 +265,6 @@ def window():
                 if c == 0:
                     bar(a, cx - hw, cz - t, cz + t)
                 bar(cx - t, cx + t, cz + hh, cz + ch - hh)
-    r, v, f = np.random.default_rng(5), [], []
-
-    def leaf(p, d, up, long, half):
-        s, n = d.cross(up).normalized() * half, len(v)
-        for t, k in ((0, 0.12), (0.18, 0.75), (0.42, 1.0), (0.72, 0.62), (1, 0.0)):
-            c = p + d * (long * t) + Vector((0, 0, -0.22 * long * t * t))
-            v.extend([c - s * k, c + s * k])
-        f.extend((n + 2 * i, n + 2 * i + 1, n + 2 * i + 3, n + 2 * i + 2) for i in range(4))
-
-    for _ in range(13):                                                                                    # 一枝自上斜垂下来，两侧三五片一簇
-        x, z, ang = r.uniform(x0 - 0.6, x1 + 0.1), r.uniform(1.5, 3.0), r.uniform(-0.5, 0.5) - math.pi / 2 + 0.35
-        p, step = Vector((x, WIN_Y + 0.55 + r.uniform(-0.25, 0.35), z)), Vector((math.cos(ang), 0, math.sin(ang))) * 0.085
-        for _k in range(int(r.integers(8, 15))):
-            q = p + step
-            step = (step + Vector((r.normal(0, .012), 0, r.normal(0, .008)))).normalized() * 0.085
-            s, n = (q - p).normalized().cross(Vector((0, 1, 0))).normalized() * 0.0022, len(v)
-            v.extend([p - s, p + s, q + s, q - s])
-            f.append((n, n + 1, n + 2, n + 3))
-            p = q
-            for _l in range(int(r.integers(2, 5))):
-                a = math.atan2(step.z, step.x) + r.normal(0, 0.62)
-                leaf(p, Vector((math.cos(a), r.normal(0, .25), math.sin(a))).normalized(), Vector((r.normal(0, .5), 1, r.normal(0, .5))).normalized(), r.uniform(0.09, 0.17), r.uniform(0.008, 0.0135))
-    mesh('zhu', v, f, wall)
 
 
 # ---------------- 光与镜头 ----------------
@@ -540,9 +518,16 @@ def guang():
     px = np.empty((h, w, 4), np.float32)
     px[..., :3] = np.where((lit > 0.5)[..., None], np.array((255, 236, 196)) / 255, np.array((26, 12, 4)) / 255)
     px[..., 3] = np.round((0.12 * np.clip(lit * 2 - 1, 0, 1) + 0.17 * np.clip(1 - lit * 2, 0, 1)) * 127.5) / 127.5
+    save('an-guang.webp', px)
+    px[..., :3], px[..., 3] = 0, np.round(np.clip(lit * 1.25 - 0.18, 0, 1) * 24) / 24                       # 竹影只落在亮处：界面里拿它当遮罩
+    save('an-liang.webp', px)
+
+
+def save(name, px):
+    h, w = px.shape[:2]
     out = bpy.data.images.new('out', w, h, alpha=True)
     out.pixels.foreach_set(px.ravel())
-    out.filepath_raw, out.file_format = os.path.join(OUT_DIR, 'an-guang.webp'), 'WEBP'
+    out.filepath_raw, out.file_format = os.path.join(OUT_DIR, name), 'WEBP'
     out.save(quality=70)
 
 

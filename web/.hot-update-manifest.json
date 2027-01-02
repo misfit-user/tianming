@@ -7121,8 +7121,8 @@
     },
     {
       "path": "ui/boot.js",
-      "sha256": "b2d6d00531a14147b2df5577c17f3a27e05aa365fb12ad3e7f580dc5a5574a10",
-      "size": 5423
+      "sha256": "80ef8b4c27469fe68d91c2daef1b9b573ac0dbd2e01fe6f15823b74e06350895",
+      "size": 5443
     },
     {
       "path": "ui/core/bus.js",
@@ -7241,13 +7241,18 @@
     },
     {
       "path": "ui/img/an-guang.webp",
-      "sha256": "782411f85003b4a268850f0d44e20648a23e36c9b09ca28f54086ff30a6310f4",
-      "size": 63026
+      "sha256": "1072d225cd525b1e43ca773df282a8401297060c253182ed402e2aa4431f4a23",
+      "size": 57614
+    },
+    {
+      "path": "ui/img/an-liang.webp",
+      "sha256": "93bc821bf656bfe56ea9606b60074496717078e173c2b8452395a0ffca8f247e",
+      "size": 37616
     },
     {
       "path": "ui/img/an.webp",
-      "sha256": "e5a06990758a2675a4cb2ae389a83a1884203de4b4715f9e8d1141a7febf39e0",
-      "size": 233590
+      "sha256": "2b0e40acdeeca119573bf50e466e41541a936575ec0f38c93a6c46830fbb37f3",
+      "size": 236574
     },
     {
       "path": "ui/kit/brush.js",
@@ -7626,13 +7631,13 @@
     },
     {
       "path": "ui/screens/changjuan.css",
-      "sha256": "22ef067758df5fc27608ff874337d4a38194cd2e2da5409c7ceaab0d6daab7e1",
-      "size": 2403
+      "sha256": "e972fbe8a325a384ab18b70cf4981e9feaccc5aa54ad8d418beeb47a7276c4de",
+      "size": 2453
     },
     {
       "path": "ui/screens/changjuan.js",
-      "sha256": "c9916d6e8dc015400c9426124fe89da8439b9a05189b6a7c6a87f9d2f180d53e",
-      "size": 2956
+      "sha256": "5324c03c33464562539b89dc624e0a0d900db1a17149fd024117ea0e04200c39",
+      "size": 3375
     },
     {
       "path": "ui/screens/court.css",
@@ -7688,6 +7693,16 @@
       "path": "ui/screens/fangzhi.js",
       "sha256": "10374bdc0ddd0d43f5bb807f53e0359fb3a59068bd36a7e25056e5bccfee70cb",
       "size": 46697
+    },
+    {
+      "path": "ui/screens/feng.css",
+      "sha256": "07f8f4fed1c12c06c7b416c6af4a256828a72e867492401342839b518510f3c1",
+      "size": 2298
+    },
+    {
+      "path": "ui/screens/feng.js",
+      "sha256": "4bdbab0a632e55c0fe6be141c026a26bd8e8c51b5aa56c45e2b53990282783e2",
+      "size": 9768
     },
     {
       "path": "ui/screens/fiscal.css",

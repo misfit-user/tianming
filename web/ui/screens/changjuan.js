@@ -4,6 +4,7 @@
 // 走动全在 transform 上（changjuan.css）：别处忙着铺图、占住主线程的时候，卷身照样走得稳。
 import { h } from '../core/dom.js';
 import { juanshen, tiao } from '../kit/index.js';
+import { createFeng, zhuying } from './feng.js';
 
 const MS = 1400;
 
@@ -12,10 +13,16 @@ export function createChangjuan({ root, onPull }) {
   const an = h('div.cj-an');
   const gun = tiao(h('button.cj-gun.q-shen', { type: 'button', onclick: onPull }, juanshen('天命', '回启幕')), () => (rolled ? null : { text: '卷起来，看案上诸卷' }));
   // 窗格漏进来的光：不随卷走，案上、卷上、纸上落着的是同一片
-  const guang = h('img.cj-guang', { src: new URL('../img/an-guang.webp', import.meta.url).href, alt: '', draggable: 'false' });
+  const guang = h('div.cj-guang', h('img', { src: new URL('../img/an-guang.webp', import.meta.url).href, alt: '', draggable: 'false' }));
   const el = h('div.cj', { '--ms': `${MS}ms` }, h('div.cj-chuang', an), gun, guang);
   root.append(el);
-  let rolled = false, turn = 0;
+  let rolled = false, turn = 0, feng = null;
+  try {
+    const nong = zhuying('nong'), dan = zhuying('dan');
+    an.append(nong.el);
+    guang.append(dan.el);
+    feng = createFeng({ root: an, layers: [nong, dan], open: () => rolled });
+  } catch (err) { console.warn('[newui] 竹影没画成', err); }      // 不过是案上少一点动静，启幕照开
 
   // 走一趟要多久（毫秒）；典章里把动静调少了的，不走，一步到位
   const ms = () => (document.documentElement.dataset.motion === 'less' ? 0 : MS);
@@ -51,8 +58,9 @@ export function createChangjuan({ root, onPull }) {
       el.style.setProperty('--gai', `${ms}ms`);
       el.classList.remove('zou');
       el.classList.add('on');
+      feng?.begin();
       return settled(el, ms);
     },
-    clear() { turn++; el.classList.remove('on', 'zou'); set(false); }
+    clear() { turn++; el.classList.remove('on', 'zou'); set(false); feng?.stop(); }
   };
 }

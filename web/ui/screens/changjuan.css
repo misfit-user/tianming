@@ -5,7 +5,8 @@
 .cj.on { display: block; }
 @keyframes cj-gai { from { opacity: 0; } }
 .cj-chuang, .cj-an { position: absolute; inset: 0; }
-.cj-guang { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; opacity: .55; }          /* 画铺着的时候淡些，不抢山水 */
+.cj-guang { position: absolute; inset: 0; opacity: .55; }          /* 画铺着的时候淡些，不抢山水 */
+.cj-guang > img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
 .cj.he > .cj-guang { opacity: 1; }
 .cj-chuang { overflow: clip; visibility: hidden; transform: translateX(-100%); }
 .cj-an { background: var(--an-mian); transform: translateX(100%); }

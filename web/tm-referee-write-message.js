@@ -1,12 +1,11 @@
 // tm-referee-write-message.js — 裁判的写口：发消息（推演两分·M1）
 //
 // 按三层消息口径投递风闻与邸报消息：
-//   · world（天下公开）：落公开事件簿（addEB），若给发端人同步进风闻扩散；
-//   · local（地方风闻）：落地方风闻事件簿，若给发端人同步进风闻扩散；
-//   · rumor（暗事风声）：只进既有风闻队列（TM.Gossip.enqueue），绝不写入公开事件簿，
-//     且至少须有一位在世实名发端人（无发端者不凭空造谣）；
+//   · world（天下公开）、local（一地的事）：落公开事件簿（addEB），同时进消息册（TM.Knowing），各地照路程听到；
+//   · rumor（暗事风声）：只进知情账（TM.Knowing），写明的那几位知道，绝不写入公开事件簿，
+//     且至少须有一位在世实名的人（无发端者不凭空造谣）；
 //   · edict（发旨）：把玩家这道令的原文发给外地的人，走驿信，路上按日子走。发给谁由裁判定，字句只能是玩家的原文。
-// 预留 Writes.setMessageSink 接缝，待消息子系统（消1）独立落账后平滑承接。
+// 消息册没装上时退回风闻队列（TM.Gossip.enqueue）。
 (function(global) {
   'use strict';
   var TM = global.TM = global.TM || {};
@@ -15,6 +14,7 @@
 
   var W = Referee.Writes;
   var LAYERS = ['world', 'local', 'rumor', 'edict'];
+  var REACH = ['县', '省', '国'];
   var LAYER_LABEL = { world: '天下公开', local: '地方风闻', rumor: '暗事风声' };
   var TEXT_MIN = 4;
   var TEXT_MAX = 300;
@@ -33,6 +33,8 @@
     if (p && p.it) return str(p.it.name) || s;
     var f = kit.find('fac', s);
     if (f && f.it) return str(f.it.name) || s;
+    var c = kit.find('char', s);               // 从某个人嘴里传出的
+    if (c && c.it) return str(c.it.name) || s;
     return s;
   }
 
@@ -92,6 +94,9 @@
       return stop('size 须为 1 至 5 的整数（波及烈度）');
     }
 
+    var reach = str(input.reach);
+    if (reach && (layer !== 'local' || REACH.indexOf(reach) < 0)) return stop('reach 只在 local 里写，是县、省、国之一');
+
     var seedNames = [];
     if (input.seeds !== undefined) {
       if (!Array.isArray(input.seeds)) return stop('seeds 须为人物编号或姓名列表');
@@ -121,6 +126,7 @@
         origin: origin,
         subject: subject,
         size: size,
+        reach: reach,
         seeds: seedNames,
         evidence: evidence
       }
@@ -149,7 +155,7 @@
       changed: true,
       text: '已发出' + LAYER_LABEL[s.layer] + (s.origin ? '（源起' + s.origin + '）' : '') + '：「' + s.text + '」；已入' + channelText +
         (r.evtRef ? '（凭据：' + r.evtRef + '）' : '') +
-        (s.seeds.length ? '（发端：' + s.seeds.join('、') + '）' : '') + '。',
+        (r.note ? '（' + r.note + '）' : s.seeds.length ? '（发端：' + s.seeds.join('、') + '）' : '') + '。',
       entry: entry
     };
   }
@@ -157,17 +163,18 @@
   W.define({
     name: 'message',
     field: 'fengwen_snippets',
-    description: '发消息，不动账。world 天下公开；local 一地风闻，进公开事件簿；rumor 暗里的风声，只在人和人之间传，要写 seeds。edict 把玩家这道令发给外地的人：走驿信，到了他才知道，要写 seeds。',
+    description: '发消息，不动账。world 天下公开；local 一地的事，各处照路程听到；rumor 暗事被谁知道了，只有 seeds 里写的人知道，别处查不到。edict 把玩家这道令发给外地的人：走驿信，到了他才知道，要写 seeds。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
         layer: { type: 'string', enum: LAYERS },
         text: { type: 'string', description: '正文，4 到 300 字；edict 照抄令的原文，不写就发整道' },
-        origin: { type: 'string', description: '从哪里、哪一方传出' },
+        origin: { type: 'string', description: '从哪里、哪一方传出；rumor 写是谁说出去的，没人说就不写' },
         subject: { type: 'string', description: '说的是谁、什么事' },
+        reach: { type: 'string', enum: REACH, description: 'local 传到多远：县是只在当地，省是一省，国是一国；不写按 size' },
         size: { type: 'integer', description: '波及多大，1 到 5，不写是 2' },
-        seeds: { type: 'array', description: '最先知道的人，至多 5 位；edict 写发给谁，至多 20 位' },
+        seeds: { type: 'array', description: '最先知道的人，至多 5 位；rumor 是谁知道了这件暗事；edict 写发给谁，至多 20 位' },
         evidence: { type: 'string', description: '凭什么说，2 到 160 字，edict 不用写' },
         matter: Referee.Writes.MATTER
       },

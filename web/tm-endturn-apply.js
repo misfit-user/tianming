@@ -625,7 +625,7 @@
       var _loyClamp = (typeof _getModeParams === 'function') ? _getModeParams().loyaltyClamp : 20;
       var _loyDelta = clamp(parseInt(cu.loyalty_delta)||0, -_loyClamp, _loyClamp);
       if (typeof adjustCharacterLoyalty === 'function') {
-        adjustCharacterLoyalty(ch, _loyDelta, cu.reason || '', { source:'ai-char-updates', ai:true, defaultReason:'AI\u63A8\u6F14', maxAbs:_loyClamp });
+        adjustCharacterLoyalty(ch, _loyDelta, cu.reason || '', { source:'ai-char-updates', ai:true, defaultReason:'AI\u63A8\u6F14', maxAbs:_loyClamp, memory: !(how.referee && global.TM.Actors && global.TM.Actors.on(GM)) }); // 人物自己动：裁判的缘由不抄给本人，变成怎样由演员线告诉他
       } else if (cu.reason) {
         ch.loyalty = clamp(((typeof ch.loyalty === 'number' && isFinite(ch.loyalty)) ? ch.loyalty : 50) + _loyDelta, 0, 100);
         if (Math.abs(cu.loyalty_delta) >= 5) recordChange('characters', name, 'loyalty', oldL, ch.loyalty, cu.reason || 'AI推演');
@@ -1114,7 +1114,7 @@
         if (gu.context != null) g.context = String(gu.context);
       } else {
         list.splice(list.indexOf(g), 1);
-        addEB('目标', ch.name + (action === 'complete' ? '达成：' : '放弃：') + g.longTerm);
+        if (!gu.own) addEB('目标', ch.name + (action === 'complete' ? '达成：' : '放弃：') + g.longTerm); // own：他自己心里改的，不上大事记
       }
     } else return '不认得的 action';
     ch.personalGoals = list;
@@ -1664,7 +1664,7 @@
                 if (typeof AffinityMap !== 'undefined') AffinityMap.add(act.target, act.name, 3, '被拉拢');
                 if (typeof NpcMemorySystem !== 'undefined') {
                   NpcMemorySystem.remember(act.target, act.name + '暗中拉拢示好', '平', 6, act.name);  // ★5→6 被拉拢方知情记忆过推演门槛
-                  NpcMemorySystem.remember(act.name, '试探' + act.target + '的立场', '平', 4, act.target);
+                  NpcMemorySystem.remember(act.name, '试探' + act.target + '的立场', '平', 4, act.target, { _noMirror: true });  // 心里的盘算，对方不知道（对方那条是上一行）
                 }
               }
               mechanicallyExecuted = true;
@@ -1694,7 +1694,7 @@
               // NPC 密谋串联
               if (typeof AffinityMap !== 'undefined' && act.target) AffinityMap.add(act.name, act.target, 8, '密谋同盟');
               if (typeof NpcMemorySystem !== 'undefined') {
-                NpcMemorySystem.remember(act.name, '暗中串联' + (act.target||''), '平', 6, act.target||'');
+                NpcMemorySystem.remember(act.name, '暗中串联' + (act.target||''), '平', 6, act.target||'', { _noMirror: true });
                 if (act.target) NpcMemorySystem.remember(act.target, act.name + '来联络密事', '平', 6, act.name);  // ★5→6 被联络方知情记忆过推演门槛
               }
               mechanicallyExecuted = true;
@@ -4944,7 +4944,7 @@
               scheme.progressPct = _pctA; scheme.progress = _pctToStageC1(_pctA);
               scheme.lastTurn = GM.turn;   // 刀丁1·advance 刷新 lastTurn
               addEB('阴谋', scheme.schemer + '的' + _tnC1 + '被推进(' + sa.reason + ')');
-              if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(scheme.schemer, _tnC1 + '计划推进顺利', '喜', 5, scheme.target);
+              if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(scheme.schemer, _tnC1 + '计划推进顺利', '喜', 5, scheme.target, { _noMirror: true });  // 没败露以前，对方不知道
             } else if (sa.action === 'disrupt') {
               var _disAmt = Math.abs(parseInt(sa.amount) || 30);
               var _pctD = (typeof scheme.progressPct === 'number') ? scheme.progressPct : (_stagePctC1[scheme.progress] || 30);
@@ -4952,11 +4952,11 @@
               scheme.progressPct = _pctD; scheme.progress = _pctToStageC1(_pctD);
               scheme.lastTurn = GM.turn;   // 刀丁1·disrupt 刷新 lastTurn
               addEB('阴谋', scheme.schemer + '的' + _tnC1 + '受阻(' + sa.reason + ')');
-              if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(scheme.schemer, _tnC1 + '计划受阻：' + (sa.reason || ''), '忧', 6, scheme.target);
+              if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(scheme.schemer, _tnC1 + '计划受阻：' + (sa.reason || ''), '忧', 6, scheme.target, { _noMirror: true });
             } else if (sa.action === 'abort') {
               scheme.status = 'failure';
               addEB('阴谋', scheme.schemer + '的' + scheme.typeName + '被迫中止(' + sa.reason + ')');
-              if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(scheme.schemer, scheme.typeName + '计划被迫中止', '忧', 8, scheme.target);
+              if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(scheme.schemer, scheme.typeName + '计划被迫中止', '忧', 8, scheme.target, { _noMirror: true });
             } else if (sa.action === 'expose') {
               scheme.status = 'exposed';
               scheme.discovered = true;

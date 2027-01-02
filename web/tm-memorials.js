@@ -122,7 +122,24 @@ function _memMergeTaskReports(next){
  var keep=(GM.memorials||[]).filter(function(m){return m&&m._taskLedgerGenerated&&!m._playerRead&&!m.read;});
  var seen=new Set();return keep.concat(next||[]).filter(function(m){var key=m&&(m._taskReportId||m.id);if(key&&seen.has(key))return false;if(key)seen.add(key);return !!m;});
 }
+/**
+ * 「人物自己动」开着：奏疏由有事的人自己上（行动单「文」），这里不再替他们写一批（推演两分·演5a）。
+ * 案头只收拾：批定了的收走，没批的留着；至多留 60 道，再多先放下最早的。积在账上等人管的两样交到该管的人手里。
+ */
+function _memDeskByActors() {
+  var open = (GM.memorials || []).filter(function(m) { return m && (!/^(approved|rejected|annotated|referred|court_debate|invalid_presenter)$/.test(m.status || '') || !m._commitApplied && m.turn === GM.turn); });
+  GM.memorials = _memMergeTaskReports(open.slice(-60)); // arch-ok 奏疏自己的入口：换节时收拾案头
+  // 开局候选的事，交给那位经手的人，写不写由他
+  if (GM.turn <= 3) (GM._candidateEvents || []).forEach(function(e) {
+    if (e && !e._fired && (e.type === 'memorial' || e.type === 'urgent_memorial') && TM.Actors.hand(GM, e.presenter, { id: 'event:' + e.title, title: '眼下有一件事落在你这里', text: String(e.title || '') + '：' + String(e.payload || '') })) e._fired = true;
+  });
+  // 等着授官的进士，归管铨选的人
+  var quan = (GM._kejuPendingAssignment || []).length && typeof findOfficeByFunction === 'function' ? findOfficeByFunction('铨选') : null;
+  if (quan && quan.holder) TM.Actors.hand(GM, quan.holder, { id: 'quan:' + GM.turn, title: '有进士等着授官', text: GM._kejuPendingAssignment.map(function(p) { return p.name + '（第' + p.rank + '名）'; }).join('、') });
+  renderMemorials();
+}
 function generateMemorials(){
+  if (typeof TM !== 'undefined' && TM.Actors && TM.Actors.on(GM)) { _memDeskByActors(); return; }
   // tokens 预算 16000·原 2-4 份奏疏利用不足·按 tokens 量力而为生成更多
   // 默认提高到 6-10 份·玩家在编辑器可通过 memorialMin/memorialMax 覆盖
   var minCount = P.conf.memorialMin || 6;
@@ -216,6 +233,16 @@ function _memNoteVerdict(m) {
     { call: 'verdict:' + m.id, did: [{ what: words[m.status], ref: 'memorial:' + m.id + ':verdict' }], told: ch && !m._replyLetterSent ? [ch] : [] });
 }
 
+/** 中枢首席给递到御前的一道疏附一句怎么批；批定了的、别人拟过的不再附 */
+function _tmAttachNiyi(id, ch, text) {
+  var m = (GM.memorials || []).find(function(x) { return x && String(x.id) === String(id); });
+  if (!m || m._fuchenNiyi || !/^(pending|pending_review)$/.test(m.status || '')) return false;
+  m._fuchenNiyi = String(text).slice(0, 120);
+  m._niyiBy = ch.name;
+  renderMemorials();
+  return true;
+}
+
 /**
  * 某人自己拿主意递上来的一道奏疏（行动单「文」，推演两分·演1）：在京的当日到案头，在外的走驿路。
  * 回 { ok, memorial, day } 或 { ok:false, why }。臣子才上奏疏，照奏疏那条路现有的规矩认
@@ -225,7 +252,7 @@ function _tmSendMemorial(ch, spec) {
   if (!ch || ch.alive === false) return { ok: false, why: '其人不在' };
   if (_memIsIllegalPresenterName(ch.name) || !_memSameFactionAsPlayer(ch)) return { ok: false, why: '不是本朝臣子，递不上奏疏' };
   var capital = (typeof _ltHerePlace === 'function' ? _ltHerePlace() : (GM._capital || '京城'));
-  var mem = { id: uid(), from: ch.name, fromId: String(ch.id == null ? '' : ch.id), title: String(spec.title || ''), type: String(spec.type || '政务'), subtype: '题本', content: String(spec.content || ''), status: 'pending', turn: GM.turn, reply: '', reliability: 'high', _sid: GM.sid };
+  var mem = { id: uid(), from: ch.name, fromId: String(ch.id == null ? '' : ch.id), title: String(spec.title || ''), type: String(spec.type || '政务'), subtype: spec.secret || spec.type === '密奏' ? '密折' : '题本', content: String(spec.content || ''), status: 'pending', turn: GM.turn, reply: '', reliability: 'high', _sid: GM.sid };
   var day = (typeof getCurrentGameDay === 'function') ? getCurrentGameDay() : (GM.turn - 1) * 30;
   if (ch.location && !_isSameLocation(ch.location, capital)) { _memSendByRoad(mem, ch, capital); day = mem._deliveryDay; }
   else { mem._arrivedTurn = GM.turn; (GM.memorials = GM.memorials || []).push(mem); } // arch-ok 奏疏自己的入口：在京的当日到案头

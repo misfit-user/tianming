@@ -1058,6 +1058,7 @@ function getValidAge(subject, fallback) {
   }
 
   function _recordLoyaltyMemory(ch, oldValue, newValue, reason, source, opts) {
+    if (opts && opts.memory === false) return; // 缘由不该让本人知道的，不抄进他的记忆
     if (!ch || !ch.name || oldValue === newValue) return;
     var delta = newValue - oldValue;
     var sign = delta > 0 ? '+' + delta : String(delta);

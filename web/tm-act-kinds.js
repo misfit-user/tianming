@@ -44,9 +44,10 @@
   function letterOf(G, ref) { var id = str(ref).replace(/^letter:/, ''); return arr(G.letters).filter(function (l) { return l && str(l.id) === id; })[0] || null; }
   function reader(G, t) { var ch = charOf(G, t); return !living(ch) ? no(t.name + '已不在人世') : OK; }
   // 寄一封：因哪封来信而写的，照回信办，来信那头跟着算复了
+  var URGENT = { 急: 'urgent', 特急: 'extreme' };
   function mail(G, sheet, ctx, to, text, how) {
     var CL = TM.CourierLetters, cause = /^letter:/.test(sheet.cause || '') ? letterOf(G, sheet.cause) : null, res;
-    var spec = { fromChar: ctx.ch, toChar: to, content: text, letterType: how.type, urgency: sheet.urgency || how.urgency || 'normal', replyExpected: how.reply };
+    var spec = { fromChar: ctx.ch, toChar: to, content: text, letterType: how.type, urgency: URGENT[sheet.urgency] || sheet.urgency || how.urgency || 'normal', replyExpected: how.reply, subjectLine: how.subject };
     if (cause && str(cause.fromId) === str(to.id) && CL.canReply(G, cause, ctx.ch)) res = CL.submitReply(G, cause.id, Object.assign({ actor: ctx.ch }, spec));
     else res = CL.dispatch(G, spec);
     if (!res.ok) return res;
@@ -72,14 +73,15 @@
       if (to.some(function (t) { return sameId(t, sheet.who); })) return no('不能寄给自己');
       return !sheet.text ? no('信里没有话') : bad || OK;
     },
-    act: function (G, sheet, ctx) { return mailAll(G, sheet, ctx, sheet.text, { type: 'personal', what: '寄出', reply: true }); },
+    act: function (G, sheet, ctx) { return mailAll(G, sheet, ctx, sheet.text, { type: 'personal', what: '寄出', reply: true, subject: sheet.title }); },
     leave: function () { return []; },
     news: function () { return []; },
     title: function (s) { return '致' + names(s) + '书'; }
   });
 
   // ─── 文：公文。发出，按路程到收文的人；贴在外头给众人看的（告示），看众人怎么应 ───
-  function forCrowd(sheet) { return !people(sheet).length; }
+  // 「拟议」是中枢首席给递到御前的奏疏附的一句怎么批（演5a）：不另发文，附在那道疏上
+  function forCrowd(sheet) { return sheet.sub !== '拟议' && !people(sheet).length; }
   register('文', {
     // 能写信就能递；下行的令没有权下的，写明缘故
     who: function (G, sheet, ctx) {
@@ -88,30 +90,47 @@
     },
     check: function (G, sheet) {
       if (!sheet.text) return no('文书里没有字');
+      if (sheet.sub === '拟议') return TM.ActorInbox && TM.ActorInbox.onDesk(G).some(function (m) { return 'memorial:' + m.id === str(sheet.on); }) ? OK : no('这道奏疏不在御前，或已经批过');
       if (forCrowd(sheet)) return sheet.to.length || sheet.sub === '告示' ? OK : no('没写发给谁、贴在哪');
       return people(sheet).map(function (t) { return reader(G, t); }).filter(function (r) { return !r.ok; })[0] || OK;
     },
     act: function (G, sheet, ctx) {
+      if (sheet.sub === '拟议') return root._tmAttachNiyi(str(sheet.on).replace(/^memorial:/, ''), ctx.ch, sheet.text) ? { ok: true, did: [{ what: '拟议附上', ref: str(sheet.on) + ':niyi' }], arrivals: [] } : no('没能附上');
       if (forCrowd(sheet)) return { ok: true, did: [{ what: '贴出', at: names(sheet) || sheet.at }], arrivals: [] };
-      // 答玩家来的那封信，照回信办，来信那头才算有了下文；另起一件的才是奏疏
-      var me = TM.Player && TM.Player.getCharacter(G), ask = /^letter:/.test(sheet.cause || '') ? letterOf(G, sheet.cause) : null, answering = ask && sameId({ id: ask.fromId }, me) && TM.CourierLetters.canReply(G, ask, ctx.ch);
+      // 答玩家来的那封信，照回信办，来信那头才算有了下文；另起一件的才是奏疏。朱批回传不是问话，接着再奏的还是奏疏
+      var me = TM.Player && TM.Player.getCharacter(G), ask = /^letter:/.test(sheet.cause || '') ? letterOf(G, sheet.cause) : null, answering = ask && !ask._memorialReply && sameId({ id: ask.fromId }, me) && TM.CourierLetters.canReply(G, ask, ctx.ch);
       var up = people(sheet).filter(function (t) { return sameId(t, me) && !answering && typeof root._tmSendMemorial === 'function'; })[0];
       if (!up) return mailAll(G, sheet, ctx, sheet.text, { type: 'report', what: '发出', urgency: 'urgent', reply: true });
-      var sent = root._tmSendMemorial(ctx.ch, { title: sheet.title, type: sheet.sub, content: sheet.text });
+      var sent = root._tmSendMemorial(ctx.ch, { title: sheet.title, type: sheet.sub, content: sheet.text, secret: sheet.secret });
       return sent.ok ? { ok: true, did: [{ what: '递上', ref: 'memorial:' + sent.memorial.id }], arrivals: [{ what: '奏疏', ref: 'memorial:' + sent.memorial.id, to: { id: str(up.id), name: up.name }, day: sent.day }] } : no(sent.why);
     },
     // 文里另下了令的，令的效果归同一道文书的「自由」，这里不重复立
     leave: function (s) { return forCrowd(s) && !(s.args && s.args.carries) ? [{ from: '自由', title: '「' + clip(s.title || s.text, 18) + '」贴出，收不收效，' + (names(s) || '本地') + '的人信不信' }] : []; },
     news: function (s) { return forCrowd(s) ? [{ layer: '地方', place: names(s) || s.at, text: '贴出' + (s.sub || '文书') + '：' + clip(s.title || s.text, 30), size: '中' }] : []; },
-    title: function (s) { return forCrowd(s) ? '出' + (s.sub || '告示') : (s.sub || '文书') + '致' + names(s); }
+    title: function (s) { return s.sub === '拟议' ? '给奏疏拟议' : forCrowd(s) ? '出' + (s.sub || '告示') : (s.sub || '文书') + '致' + names(s); }
   });
 
   // ─── 批：到本站文书的准、驳、转呈、压下。当场定，回批按路程走 ───
   var VERDICTS = ['准', '驳', '转呈', '压下'];
+  // 别国递来的约书（演5c）：答复走外交那本账，允是签字，改约是还价；两边都签了才成约
+  var PACT = { 允: 'accept', 不允: 'reject', 改约: 'counter', 缓议: 'defer' };
+  var PACT_WHY = { final_signature_authority_required: '他没有定约的权，只能递话', current_representative_authority_required: '他代表不了这一方', counter_terms_required: '改约要写明改成怎样', proposal_already_resolved: '这份约书已经了结' };
+  function pactOf(sheet, ch) {
+    var D = TM.FactionDiplomacy, id = /^pact:/.test(str(sheet.on)) ? str(sheet.on).slice(5) : '';
+    return id && D && D.awaiting ? D.awaiting().filter(function (r) { return r.id === id && r.actor === ch; })[0] || null : null;
+  }
+  function answerPact(sheet, ch) {
+    var r = pactOf(sheet, ch), bound = r && TM.PoliticalActions.bind(r.organization, str(ch.id), { source: 'actor', sourceId: 'pact:' + sheet.id }), got;
+    if (!bound) return no('这份约书他答不了');
+    got = TM.FactionDiplomacy.applyResponses(r.organization, [{ proposalId: r.id, proposalVersion: r.version, decision: PACT[sheet.verdict], counterTerms: sheet.verdict === '改约' ? sheet.text : undefined, reason: sheet.text }], null, { binding: bound }).results[0] || {};
+    if (got.outcome !== 'submitted' && got.outcome !== 'completed') return no(PACT_WHY[got.reason] || '没能答复');
+    return { ok: true, did: [{ what: got.outcome === 'completed' ? '两边都签了，约成' : '答复了约书：' + sheet.verdict, ref: str(sheet.on) }], arrivals: [] };
+  }
   register('批', {
-    who: channel('pi'),
+    who: function (G, sheet, ctx) { return /^pact:/.test(str(sheet.on)) ? OK : channel('pi')(G, sheet, ctx); },     // 答不答得了约书，外交那本账看他的权
     check: function (G, sheet, ctx) {
       var l = letterOf(G, sheet.on);
+      if (/^pact:/.test(str(sheet.on))) return !PACT[sheet.verdict] ? no('答约书写允、不允、改约、缓议之一') : pactOf(sheet, ctx.ch) ? OK : no('这份约书不在他手上，或已经了结');
       if (VERDICTS.indexOf(sheet.verdict) < 0) return no('批语写准、驳、转呈、压下之一');
       if (!l || str(l.toId) !== str(ctx.ch.id) || !TM.CourierLetters.canReply(G, l, ctx.ch)) return no('这件文书不在他案头，或已经批过');
       if (sheet.verdict === '转呈') return people(sheet).length ? reader(G, people(sheet)[0]) : no('没写转呈给谁');
@@ -119,6 +138,7 @@
     },
     act: function (G, sheet, ctx) {
       var l = letterOf(G, sheet.on), CL = TM.CourierLetters, r;
+      if (/^pact:/.test(str(sheet.on))) return answerPact(sheet, ctx.ch);
       if (sheet.verdict === '压下') {
         var wake = sheet.after > 0 ? sheet.day + Math.round(sheet.after) : null;
         CL.hold(G, l.id, wake, sheet.text);
@@ -137,14 +157,17 @@
     // 准了的是一道令：落到实处怎样归裁判。批奏疏由奏疏那一路立案，这里不重复立
     leave: function (s) { return s.verdict === '准' && /^letter:/.test(s.on || '') ? [{ from: '令下', title: '准了' + (s.title ? '「' + s.title + '」' : '来文所请') + '，落到实处怎样' }] : []; },
     news: function () { return []; },
-    title: function (s) { return (s.verdict || '批') + '了' + (s.title ? '「' + s.title + '」' : '来文'); }
+    title: function (s) { return /^pact:/.test(str(s.on)) ? '答复约书：' + s.verdict : (s.verdict || '批') + '了' + (s.title ? '「' + s.title + '」' : '来文'); }
   });
 
-  // ─── 见：同在一地才见得成。说出口的话成为在场者的共知 ───
+  // ─── 见：同在一地才见得成。先登门，见不见由对方定，他另交一张「应见」「不见」；说出口的话成为在场者的共知，想探的、想瞒的只归本人（演4）───
+  var DOOR = /^(应见|不见)$/;
+  function audience(sheet) { return /^(问对|求见)$/.test(sheet.sub); }
   register('见', {
     who: channel('jian'),
     check: function (G, sheet, ctx) {
       var to = people(sheet), bad = '';
+      if (DOOR.test(sheet.sub)) return !TM.Acts.atDoor(G, sheet.cause, ctx.ch) ? no('门上没有等他见的这一位') : sheet.sub === '应见' && !sheet.text ? no('没写当面说的话') : OK;
       if (!to.length) return no('没写见谁');
       to.forEach(function (t) {
         var ch = charOf(G, t);
@@ -155,11 +178,23 @@
       });
       return bad ? no(bad) : OK;
     },
-    act: function (G, sheet) { return { ok: true, did: [{ what: '见了面', at: sheet.at }], arrivals: [] }; },
-    // 问对是玩家当面问、他当面答，说完就完了；登门去见、密会谈出什么结果归裁判
-    leave: function (s) { return s.sub === '问对' ? [] : [{ from: '会面', title: (s.secret ? '密会' : '见') + names(s) + '，谈出什么结果' }]; },
-    news: function (s) { return local(s, s.who.name + '过访' + names(s)); },
-    title: function (s) { return (s.secret ? '密会' : '见') + names(s); }
+    act: function (G, sheet, ctx) {
+      var me = TM.Player && TM.Player.getCharacter(G), up, r;
+      if (DOOR.test(sheet.sub)) { TM.Acts.answerVisit(G, sheet.cause, ctx.ch, sheet); return { ok: true, did: [{ what: sheet.sub === '应见' ? '见了面' : '没有见', at: sheet.at }], arrivals: [] }; }
+      // 求见玩家的，递进问对的「待见」名单，见不见由玩家
+      up = people(sheet).filter(function (t) { return sameId(t, me); })[0];
+      if (up) {
+        r = typeof root.executeSeekAudienceBehavior === 'function' ? root.executeSeekAudienceBehavior(ctx.ch, null, { reason: sheet.text || '请见陈事', topic: sheet.title, actionId: sheet.id }) : null;
+        if (!r || r.outcome !== 'submitted') return no('递不进求见的名帖' + (r && r.reason === 'foreign_court' ? '：外邦的人要走使节' : ''));
+        sheet.sub = '求见';
+        if (!arr(r.operationRefs).some(function (x) { return x && x.kind === 'audience'; })) return { ok: true, did: [{ what: '不在一处，改递了一封书' }], arrivals: [] };
+      }
+      return { ok: true, did: [{ what: '登门求见', at: sheet.at }], arrivals: [], meet: people(sheet).map(function (t) { return { id: t.id, name: t.name, state: '候见' }; }) };   // 对方的话已经写在单子上的，是见过了才补记的（tm-acts.js）
+    },
+    // 问对、求见是玩家当面的事，说完就完了；别的登门去见、密会谈出什么结果归裁判
+    leave: function (s) { return audience(s) || DOOR.test(s.sub) ? [] : [{ from: '会面', title: (s.secret ? '密会' : '见') + names(s) + '，谈出什么结果' }]; },
+    news: function (s) { return DOOR.test(s.sub) ? [] : local(s, s.who.name + '过访' + names(s)); },
+    title: function (s) { return DOOR.test(s.sub) ? (s.sub === '应见' ? '见了来客' : '没有见来客') : (s.secret ? '密会' : '见') + names(s); }
   });
 
   // ─── 行：人上路，按日走。路上不太平的，出不出事归裁判 ───
@@ -322,6 +357,12 @@
     return !!d && (!d.need || d.need.some(function (k) { return sheet.amounts[k] > 0; }));
   }
 
+  // 体裁、缘起写中文，照文苑的记法存；名单外的照原样
+  var GENRES = { 诗: 'shi', 词: 'ci', 曲: 'qu', 赋: 'fu', 歌行: 'ge', 文: 'wen', 记: 'ji', 祭文碑铭: 'ritual', 序跋: 'paratext' };
+  var MOTIVES = { 自抒: ['self_express', 'mood'], 送别: ['farewell', 'social'], 酬答: ['response', 'social'], 哀悼: ['mourning', 'private'], 讽谕: ['critique', 'times'], 颂扬: ['celebration', 'times'], 干谒: ['flattery', 'career'], 应制: ['duty', 'duty'], 纪念: ['memorial', 'private'] };
+  // 谁的文章传得远：名望在外的传一省、一国〔初值〕
+  function renown(ch) { var n = Number(ch && ch.resources && ch.resources.fame) || 0; return n >= 60 ? '大' : n >= 30 ? '中' : '小'; }
+
   // ─── 作：诗文题记。存进文苑，赠人的照「书」送去；刺没刺、刺谁，由作者自己标，代码不读字眼 ───
   register('作', {
     who: function () { return OK; },                    // 下狱、丁忧、贬谪照样写
@@ -332,12 +373,13 @@
     act: function (G, sheet, ctx) {
       var land = TM.Endturn && TM.Endturn.AI && TM.Endturn.AI.apply && TM.Endturn.AI.apply.landCulturalWork, a = sheet.args || {};
       if (typeof land !== 'function') return no('文苑没装上');
-      var work = land(Object.assign({}, a, { title: sheet.title, content: sheet.text, location: sheet.at, dedicatedTo: people(sheet).map(function (t) { return t.name; }), satireTarget: sheet.thorn ? str(sheet.thorn) : '' }), ctx.ch, { id: 'work:' + sheet.id });
+      var why = MOTIVES[str(a.motive)] || [], learned = Number(ctx.ch.scholarship) || Number(ctx.ch.intelligence) || 0;
+      var work = land(Object.assign({}, a, { genre: GENRES[sheet.sub] || sheet.sub, motivation: why[0], triggerCategory: why[1], narrativeContext: str(a.about), quality: learned, politicalRisk: sheet.thorn ? 'high' : 'low', title: sheet.title, content: sheet.text, location: sheet.at, dedicatedTo: people(sheet).map(function (t) { return t.name; }), satireTarget: sheet.thorn ? str(sheet.thorn) : '' }), ctx.ch, { id: 'work:' + sheet.id });
       var sent = people(sheet).filter(function (t) { return !sameId(t, sheet.who) && living(charOf(G, t)); }).length ? mailAll(G, sheet, ctx, '《' + sheet.title + '》：' + sheet.text, { type: 'personal', what: '寄赠', reply: false }) : { did: [], arrivals: [] };
       return { ok: true, did: [{ what: '存进文苑', ref: 'work:' + work.id }].concat(sent.did), arrivals: sent.arrivals };
     },
     leave: function (s) { return s.thorn ? [{ from: '众人', title: '《' + s.title + '》' + (typeof s.thorn === 'string' ? '刺' + s.thorn : '语带讥刺') + '，旁人怎么看、会不会因言获罪', keys: ['work:work:' + s.id] }] : []; },
-    news: function (s) { return local(s, s.who.name + '作《' + s.title + '》，有人传诵'); },
+    news: function (s, ctx) { return local(s, s.who.name + '作《' + s.title + '》，有人传诵', renown(ctx && ctx.ch)); },
     title: function (s) { return '作《' + s.title + '》'; }
   });
 

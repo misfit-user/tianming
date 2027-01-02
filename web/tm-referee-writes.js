@@ -32,7 +32,7 @@
 
   var KINDS = []; // 登记的写口，create 照登记的先后出工具
   var NEAR = 5;   // 近似候选至多几个
-  var messageSink = null; // 消1 预留消息账落账回调，由消息子系统接入时经 setMessageSink 注册
+  var messageSink = null; // 消息册和知情账（消1，tm-knowing.js）登记的落账入口；没装上时照旧进风闻队列
 
   function str(v) { return v == null ? '' : String(v).trim(); }
   function copy(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
@@ -825,15 +825,19 @@
       var size = Number(spec.size) || 2;
       var evidence = str(spec.evidence);
       var delivered = [];
-      var duplicate = false;
+      var duplicate = false, note = '';
 
-      // 消1 预留接缝：若消息子系统已注册独立消息账回调，优先交它落
-      if (typeof messageSink === 'function') {
-        var nr = messageSink(g, { layer: layer, text: text, origin: origin, subject: subject, seeds: seeds, size: size, evidence: evidence, matter: str(spec.matter) });
-        if (nr && nr.ok) delivered.push('news');
+      // 消息册和知情账装上了就落那里：谁先知道由裁判写明，不再投进风闻队列叫程序掷骰子传
+      var booked = typeof messageSink === 'function';
+      if (booked) {
+        var nr = messageSink(g, { layer: layer, text: text, origin: origin, subject: subject, seeds: seeds, size: size, reach: str(spec.reach), evidence: evidence, matter: str(spec.matter) });
+        if (!nr || !nr.ok) return { ok: false, reason: '消息没落：' + str(nr && nr.reason) };
+        if (nr.duplicate) return { ok: true, duplicate: true, delivered: [] };
+        delivered.push('news');
+        note = str(nr.note);
       }
       // 暗事风声（rumor）或带明确发端者的消息，进既有风闻队列（不把暗事泄入公开事件簿）
-      if ((layer === 'rumor' || seeds.length > 0) && TM.Gossip && typeof TM.Gossip.enqueue === 'function') {
+      if (!booked && (layer === 'rumor' || seeds.length > 0) && TM.Gossip && typeof TM.Gossip.enqueue === 'function') {
         var gossipText = origin ? origin + '：' + text : text;
         var fact = { text: gossipText, subject: subject || origin || '', seeds: seeds, importance: size, budget: Math.min(6, Math.max(1, size + 1)) };
         var dedupKey = str(fact.subject) + '|' + str(fact.text) + '|' + fact.seeds.join(',');
@@ -876,7 +880,7 @@
       var msgRow = { layer: layer, origin: origin, subject: subject, size: size, text: text, seeds: seeds, delivered: delivered };
       if (evtRef) msgRow.evtRef = evtRef;
       landed.push({ field: 'fengwen_snippets', row: msgRow });
-      return { ok: true, delivered: delivered, evtRef: evtRef };
+      return { ok: true, delivered: delivered, evtRef: evtRef, note: note };
     };
     // 把玩家的旨发给一个外地的人：立一封驿信，和颁诏时发的是同一种（tm-endturn-prep.js 的 _sendEdictLetter），到以前他不知道
     kit.sendEdict = function(matter, ch, text) {

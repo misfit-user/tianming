@@ -62,7 +62,7 @@ module.exports = async function ({ win, root, check }) {
       return{first:a.ok,second:b.ok,same:JSON.stringify([GM.officeTree,GM.guoku,GM.dynamicInstitutions])===before};})()`);
     assert(!r.first && !r.second && r.same, JSON.stringify(r));
   });
-  await js(`window.__officeCreate=rows=>EdictParser.executeOfficeCreation(rows.map(row=>Object.assign({action:'reform',reformDetail:'增设'},row)),{createdBy:'edict'});0`); // 末尾的 0：窗口里的函数传不回来
+  await js(`(window.__officeCreate=rows=>EdictParser.executeOfficeCreation(rows.map(row=>Object.assign({action:'reform',reformDetail:'增设'},row)),{createdBy:'edict'}),0)`); // 逗号后的 0：窗口里的函数传不回来
   await check('creation given as explicit fields makes nested department and post in the same real tree', async () => {
     const r = await js(`(()=>{const a=__officeCreate([{dept:__officeTest.parent,newDept:'实测税核司',newRank:'正五品',reason:'掌钱粮簿籍'}]),b=__officeCreate([{dept:'实测税核司',position:'实测稽核官',newRank:'正七品',establishedCount:2,reason:'掌账簿'}]);
       const parent=GM.officeTree.find(n=>n.name===__officeTest.parent),n=(parent.subs||[]).find(n=>n.name==='实测税核司');__officeTest.nodeId=n&&n.id;

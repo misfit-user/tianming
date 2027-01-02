@@ -296,7 +296,7 @@ function load(file) {
     text: 'Put Farmers levy relief before court and ask Relief Party to sponsor it.'
   });
   assert(playerSignals.length === 1, 'player operation should be recorded before submit');
-  assert(sandbox.GM._socialPoliticalSignals.items.some(s => s && s.sourceSystem === 'player-action' && s.linkedIssue === 'issue-levy'), 'player operation should mirror into the social/political ledger');
+  assert(!sandbox.GM._socialPoliticalSignals && sandbox.GM.classes[0].satisfaction === initialSatisfaction, '玩家说了什么只记原话，不照字眼动阶层');
 
   await sandbox._runPreSubmitPartyClassCalibration();
 

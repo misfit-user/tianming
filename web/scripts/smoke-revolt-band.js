@@ -530,16 +530,7 @@ part('八·战斗引擎认军先认编号；地形折键', () => {
   ok(tk('山地丘陵') === 'mountain' && tk('mountain') === 'mountain' && tk('') === 'plains' && tk('不知') === 'plains', '几样取最利守的；英文键原样；认不出当平原');
 });
 
-part('九·接线：补录工具认首领下场；旧名、旧写法都不在了（按什么顺序装、过回合在哪步调，由启动清单测试与实跑核）', () => {
-  // 补录工具：把 tm-ai-schema.js 装起来，看 record_revolt_events 的参数
-  const sc = { window: {}, console: { log() {}, warn() {}, error() {} } };
-  sc.window.window = sc.window;
-  vm.createContext(sc);
-  vm.runInContext(read('tm-ai-schema.js'), sc, { filename: 'tm-ai-schema.js' });
-  const tool = (sc.window.TM_AI_SCHEMA.reconcileTools || []).filter((t) => t && t.name === 'record_revolt_events')[0];
-  const props = tool && tool.parameters.properties.events.items.properties;
-  ok(props && props.leaderFate && props.leaderFate.enum.join(',') === 'captured,killed,escaped', '补录工具多一个首领下场（被擒、伏诛、脱身）');
-  ok(props && !props.army && props.action.enum.join(',') === 'start,suppress,appease', '补录工具去掉出兵军名，动作照旧三样');
+part('九·接线：旧名、旧写法都不在了（按什么顺序装、过回合在哪步调，由启动清单测试与实跑核）', () => {
   // 旧名、旧写法：否定式
   ok(!read('index.html').includes('tm-revolt-suppress.js'), 'index.html 不再装剿令模块');
   ['tm-endturn-systems.js', 'tm-endturn-apply.js', 'tm-endturn-apply-stages.js', 'tm-revolt-rising.js', 'tm-authority-complete.js', 'tm-endturn-ai.js'].forEach((f) => {

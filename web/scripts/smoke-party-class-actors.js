@@ -54,7 +54,7 @@ const actionTypes = Actors.getActionTypes();
 const root = {
   turn: 11,
   partyState: {},
-  currentIssues: [{ id: 'issue-levy', title: 'Emergency levy', category: 'finance', status: 'pending' }],
+  currentIssues: [{ id: 'issue-levy', title: 'Emergency levy', category: 'finance', status: 'pending', className: 'Farmers' }],
   classes: [
     {
       name: 'Farmers',

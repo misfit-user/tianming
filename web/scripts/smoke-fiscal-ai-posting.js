@@ -23,6 +23,7 @@ function fixture(legacy=false,money='贯'){
 function fa(id,kind,resource,amount,target='guoku',extra={}){return {id,target,kind,resource,amount,name:'同名交割',recurring:false,sourceTag:kind==='income'?'qita':'junxiang',...extra};}
 function apply(c,rows,extra={}){return c.applyAITurnChanges({fiscal_adjustments:rows,...extra});}
 function leaf(c){return c.GM.adminHierarchy.player.divisions[0];}
+function grant(c,terms){const raw=Object.assign({action:'transfer_to_region',regionId:'r',amount:200,purpose:'disaster_relief'},terms);return c.EdictParser.tryExecute('',raw,{field:'central_local_actions',raw});}
 function run(name,fn){fn();cases++;console.log('  PASS '+name);}
 
 run('real central-local bridge resolves current division and charges the declared palace account once',()=>{
@@ -192,22 +193,20 @@ run('environment spending waits for actual batch income and still rejects insuff
  else{ok(!result.ok&&result.rolledBack,'insufficient funds reject entire batch');ok(result.applied.failed.some(x=>/帑廪不足/.test(x.reason)),'underlying rejection is visible');eq(JSON.stringify(c.GM),before,'income and environment changes both roll back');}
  }
 });
-run('plain edicts debit their explicitly named palace or central source and survive a later AI sync',()=>{
+run('a structured grant debits its named palace or central source and survive a later AI sync',()=>{
  for(const [label,account,other]of [['内帑','neitang','guoku'],['国库','guoku','neitang']]){
- const c=fixture();for(const f of ['tm-number-parser.js','tm-economy-engine.js','tm-edict-parser.js'])vm.runInContext(fs.readFileSync(path.join(web,f),'utf8'),c,{filename:f});c.FiscalEngine.addToNeitang({money:1000},'fixture');
+ const c=fixture();for(const f of ['tm-economy-engine.js','tm-edict-parser.js'])vm.runInContext(fs.readFileSync(path.join(web,f),'utf8'),c,{filename:f});c.FiscalEngine.addToNeitang({money:1000},'fixture');
  c.GM.fiscal={regions:{r:{name:'本州',ledgers:{money:100,grain:50,cloth:20}}}};leaf(c).fiscal=c.GM.fiscal.regions.r;
  const before=c.GM[account].money,untouched=c.GM[other].money;
- const r=c.EdictParser.tryExecute('诏令：从'+label+(account==='guoku'?'拨钱200贯':'拨银200两')+'，赈济本州。',{},{});ok(r.ok,JSON.stringify(r));eq(c.GM[account].money,before-200,label+' pays its own funds');eq(c.GM[other].money,untouched,'other account unchanged');
+ const r=grant(c,{fromAccount:account+'.money'});ok(r.ok,JSON.stringify(r));eq(c.GM[account].money,before-200,label+' pays its own funds');eq(c.GM[other].money,untouched,'other account unchanged');
  ok(apply(c,[]).ok,'later normal AI writeback');eq(c.GM[account].money,before-200,'posted debit survives scalar-ledger reconciliation');eq(c.GM[account].balance,before-200,'balance mirror');eq(c.GM[account].ledgers.money.stock,before-200,'ledger mirror');
  }
 });
-run('ambiguous, conflicting and unavailable funding never silently charge another account',()=>{
- const cases=[['诏令：从内帑拨银200两，赈济本州。',{fromAccount:'guoku.money'},false],['诏令：从内帑和国库各拨银200两，赈济本州。',{},false],['诏令：不得从内帑拨银200两，赈济本州。',{},false],['诏令：计划从内帑拨银200两，赈济本州。',{},false],['诏令：从内帑拨银200两，赈济本州。',{},true],['诏令：从内帑拨银200两，赈济本州。',{},'low-palace']];
- for(const [text,params,missing]of cases){const c=fixture();for(const f of ['tm-number-parser.js','tm-economy-engine.js','tm-edict-parser.js'])vm.runInContext(fs.readFileSync(path.join(web,f),'utf8'),c,{filename:f});c.GM.fiscal={regions:{r:{name:'本州',ledgers:{money:100,grain:50,cloth:20}}}};leaf(c).fiscal=c.GM.fiscal.regions.r;c.FiscalEngine.addToNeitang({money:1000},'fixture');if(missing===true)c.EconomyLinkage=null;if(missing==='low-palace')ok(c.FiscalEngine.trySpendFromAccount({game:c.GM,ref:'neitang',amounts:{money:1050},reason:'fixture',transactionId:'fixture-deplete'}).ok,'deplete palace only');const before=[c.GM.guoku.money,c.GM.neitang.money];const r=c.EdictParser.tryExecute(text,params,{});ok(!r.ok,'non-executable request rejected: '+text+' '+JSON.stringify(r));eq([c.GM.guoku.money,c.GM.neitang.money],before,'both sources unchanged');eq((c.GM.transferOrders||[]).length,0,'no fake transfer order');}
-});
-run('player edict report carries the real paid receipt into later inference',()=>{
- const c=fixture();for(const f of ['tm-number-parser.js','tm-economy-engine.js','tm-edict-parser.js'])vm.runInContext(fs.readFileSync(path.join(web,f),'utf8'),c,{filename:f});c.GM.fiscal={regions:{r:{name:'本州',ledgers:{money:100,grain:50,cloth:20}}}};leaf(c).fiscal=c.GM.fiscal.regions.r;c.FiscalEngine.addToNeitang({money:1000},'fixture');c.computeExecutionPipeline=()=>({summary:'执行情境'});
- require('./lib-player-error-regression').extracted(c,'tm-endturn-edict.js',['processEdictEffects']);const r=c.processEdictEffects('诏令：从内帑拨银200两，赈济本州。','政');eq(c.GM.neitang.money,900,'actual palace debit');ok(r.executionSummary.includes('neitang.money')&&r.executionSummary.includes('不得再次扣款')&&r.executionSummary.includes(c.GM.transferOrders[0].id),'exact receipt reaches original edict prompt context');
- c.GM=copy(c.GM);ok(apply(c,[]).ok,'restored save still reconciles');eq(c.GM.neitang.money,900,'debit persists after serialization and sync');
+run('unavailable funding never silently charges another account',()=>{
+ for(const [terms,setup,why]of [[{fromAccount:'neitang.money'},c=>{c.EconomyLinkage=null;},/未加载/],[{fromAccount:'neitang.money',amount:999999},()=>{},/资金不足/],[{fromAccount:'乌有库.money'},()=>{},/不支持的调拨账户/],[{amount:0},()=>{},/amount/]]){
+  const c=fixture();for(const f of ['tm-economy-engine.js','tm-edict-parser.js'])vm.runInContext(fs.readFileSync(path.join(web,f),'utf8'),c,{filename:f});
+  c.GM.fiscal={regions:{r:{name:'本州',ledgers:{money:100,grain:50,cloth:20}}}};leaf(c).fiscal=c.GM.fiscal.regions.r;c.FiscalEngine.addToNeitang({money:1000},'fixture');setup(c);
+  const books=()=>JSON.stringify([c.GM.guoku,c.GM.neitang,c.GM.transferOrders||[]]),was=books(),r=grant(c,terms);ok(!r.ok&&why.test(r.reason),JSON.stringify(r));eq(books(),was,'nothing charged');
+ }
 });
 console.log('[smoke-fiscal-ai-posting] PASS '+cases+' cases / '+checks+' assertions');

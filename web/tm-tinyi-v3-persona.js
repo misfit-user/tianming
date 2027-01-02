@@ -43,47 +43,9 @@ var TYPE_TO_TAG = {
   'other':        []
 };
 
-function _ty3_inferTopicTags(topicType, topicText) {
-  var tags = {};  // use object as Set (compat)
-  // 1·按 topicType 默认 tag
-  var typeT = TYPE_TO_TAG[topicType] || [];
-  typeT.forEach(function(t) { tags[t] = true; });
-  // 2·按 topicText keyword 扩 (v1.4 扩 27 tag)
-  var t = String(topicText || '');
-  if (/盐|税|赋|关税|榷|商/.test(t))    tags['finance'] = true;
-  if (/赏|奖|加封|爵/.test(t))          tags['reward'] = true;
-  if (/田|清丈|纳粮/.test(t))           tags['land-tax'] = true;
-  if (/钞|银|铜|铸钱|宝泉/.test(t))     tags['currency'] = true;
-  if (/漕|船|粮运|海运/.test(t))        tags['canal-transport'] = true;
-  if (/兵|将|师|战/.test(t))            tags['military-command'] = true;
-  if (/边|九边|塞|关/.test(t))          tags['border-affairs'] = true;
-  if (/海防|倭|海寇|水师/.test(t))      tags['coastal-defense'] = true;
-  if (/北防|蒙|虏|马匪/.test(t))        tags['northern-defense'] = true;
-  if (/诛|斩|赦免|逮/.test(t))          tags['execution'] = true;
-  if (/魏珰|阉党|奸|戮/.test(t))        tags['regicide-pursuit'] = true;
-  if (/吏|选|铨|官/.test(t))            tags['personnel'] = true;
-  if (/选官|廷推|铨选/.test(t))         tags['official-selection'] = true;
-  if (/察|按察|巡按/.test(t))           tags['inspection'] = true;
-  if (/劾|参|纠|论劾|疏纠/.test(t))     tags['impeachment-process'] = true;  // v2.6 polish·补 impeachment-process
-  if (/罪|刑|罚|株/.test(t))            tags['penal-harsh'] = true;
-  if (/法|律|典/.test(t))               tags['law-reform'] = true;
-  if (/储|嗣|太子/.test(t))             tags['succession'] = true;
-  if (/礼|仪|祠|大祀/.test(t))          tags['ritual'] = true;
-  if (/朔|历|大礼/.test(t))             tags['ritual-major'] = true;
-  if (/拜|揖|趋/.test(t))               tags['etiquette'] = true;
-  if (/经筵|讲读|进讲/.test(t))         tags['imperial-lecture'] = true;
-  if (/谶|纬|妖言|天象/.test(t))        tags['prophecy'] = true;
-  if (/历|时宪|交食|星象/.test(t))      tags['calendar'] = true;
-  if (/河|水利|堤|渠|湖|江工/.test(t))  tags['river-works'] = true;
-  if (/夷|使|和亲|互市/.test(t))        tags['foreign-policy'] = true;
-  if (/灾|疫|旱|涝|蝗|饥/.test(t))      tags['relief'] = true;
-  // G2·BB7·恩科 tag·让 tinyi NPC 见 topic 含恩科·走 enke 党友/敌路径
-  if (/恩科|特赐|开恩|蒙恩|科赐/.test(t))   tags['enke'] = true;
-  if (/反恩科|节恩典|讥滥赏/.test(t))       tags['anti-enke'] = true;
-  // G3·武举 tag·让 tinyi NPC 见 topic 含武举 / 武进士 / 边事 → 走 武勋派友/敌路径
-  if (/武举|武科|武进士|边事|边镇|武勋/.test(t))     tags['wuju'] = true;
-  if (/反武举|罢武人|裁武|节军费/.test(t))            tags['anti-wuju'] = true;
-  return Object.keys(tags);
+/** 议题的性质只照起议时写明的题类（topicType）取，不从题目的字里猜 */
+function _ty3_inferTopicTags(topicType) {
+  return (TYPE_TO_TAG[topicType] || []).slice();
 }
 
 // expose (Slice 0.5 expose 块外暴露·跟其他 helper 一致)
@@ -851,15 +813,6 @@ var TRAIT_TO_MODE_BIAS = {
   scarred: { mode: 'martyr', weight: 0.2 }, depressed: { mode: 'soften', weight: 0.2 }
 };
 
-// ─── §5.5.3·emperor 发言 mode bias (Slice 9 emperor cue +) ───
-var EMPEROR_INTENT_BIAS = {
-  punish:   { martyr: +0.3 },
-  praise:   { second: +0.4 },
-  doubt:    { soften: +0.3 },
-  arbitrate:{ pivot:  +0.2 },
-  dispatch: {}
-};
-
 // ─── §5.5.5·tone modulation·5 class × tone hint·prompt 段注入 (Slice 6 DoD #4) ───
 function _ty3_buildToneHint(ch) {
   if (!ch) return '';
@@ -892,14 +845,6 @@ function _ty3_modulateModeByPersona(ch, dims, topicTags, currentMode, ctx) {
     ch.traitIds.forEach(function(t) {
       var b = TRAIT_TO_MODE_BIAS[t]; if (!b) return;
       scores[b.mode] = (scores[b.mode] || 0) + b.weight;
-    });
-  }
-
-  // 3·emperor cue bias (Slice 9·_lastEmperorIntent)
-  var emperorIntent = (typeof CY !== 'undefined' && CY._ty3 && CY._ty3._lastEmperorIntent) || null;
-  if (emperorIntent && EMPEROR_INTENT_BIAS[emperorIntent]) {
-    Object.keys(EMPEROR_INTENT_BIAS[emperorIntent]).forEach(function(m) {
-      scores[m] = (scores[m] || 0) + EMPEROR_INTENT_BIAS[emperorIntent][m];
     });
   }
 
@@ -939,7 +884,6 @@ function _ty3_modulateModeByPersona(ch, dims, topicTags, currentMode, ctx) {
 if (typeof window !== 'undefined') {
   window.TINYI_MODE_RULES = TINYI_MODE_RULES;
   window.TRAIT_TO_MODE_BIAS = TRAIT_TO_MODE_BIAS;
-  window.EMPEROR_INTENT_BIAS = EMPEROR_INTENT_BIAS;
   window._ty3_modulateModeByPersona = _ty3_modulateModeByPersona;
   window._ty3_buildToneHint = _ty3_buildToneHint;
 }
@@ -1057,14 +1001,12 @@ function _ty3_renderConfrontFooter() {
 function _ty3_assistConfront(side) {
   var chain = CY._ty3 && CY._ty3._confrontChain;
   if (!chain || !chain.active) return;
-  // assist·该侧 NPC mode=force-rebut·对方 mode=force-soften
   var helper = side === 'A' ? chain.A : chain.B;
   var opponent = side === 'A' ? chain.B : chain.A;
   if (typeof addCYBubble === 'function') {
     addCYBubble('皇帝', '朕助 ' + helper + '·' + opponent + ' 卿且听。', false);
   }
-  // 标 force·下次 NPC 发言时·Slice 6 RULES anti-塌缩 guard 看到
-  CY._ty3._confrontAssist = { helper: helper, opponent: opponent, turn: (GM && GM.turn) || 0 };
+  CY._ty3_pendingSummon = helper; // 下一位就由他说
 }
 
 // hotkey·[ 助 A·] 助 B·Slice 8.5 集成

@@ -215,22 +215,8 @@
     return isFinite(n) ? n : null;
   }
 
-  function enrichRawWithEcology(root, raw) {
-    if (raw && (raw.skipEcology || raw.disableEcologyEnrichment)) return raw;
-    try {
-      if (TM.PartyClassEcology && typeof TM.PartyClassEcology.enrichSignalRaw === 'function') {
-        return TM.PartyClassEcology.enrichSignalRaw(root, raw, {
-          turn: raw && raw.turn != null ? raw.turn : root && root.turn,
-          source: raw && (raw.sourceSystem || raw.source || raw.kind)
-        });
-      }
-    } catch (_) {}
-    return raw;
-  }
-
   function buildSignal(root, raw, seq) {
     raw = raw || {};
-    raw = enrichRawWithEcology(root, raw) || raw;
     var sourceSystem = compact(raw.sourceSystem || raw.system || raw.source || 'unknown', 80);
     var kind = compact(raw.kind || raw.type || raw.action || raw.event || sourceSystem, 80);
     var reason = compact(raw.reason || raw.text || raw.summary || raw.detail || raw.title || raw.topic, 220);
@@ -1049,26 +1035,8 @@
     return summary;
   }
 
-  function classSearchText(cls) {
-    return [
-      classNameOf(cls),
-      cls && cls.className,
-      cls && cls.id,
-      cls && cls.demands,
-      cls && cls.currentDemand,
-      cls && cls.currentAgenda,
-      cls && cls.shortGoal,
-      cls && cls.economicRole,
-      cls && cls.status,
-      cls && cls.description,
-      cls && cls.desc,
-      toArray(cls && (cls.tags || cls.labels || cls.keywords)).join(' '),
-      toArray(cls && (cls.aliases || cls.alias || cls.altNames || cls.otherNames)).join(' ')
-    ].map(textOf).join(' ').toLowerCase();
-  }
-
   function scoreClassForTokens(cls, tokens) {
-    var text = classSearchText(cls);
+    var text = classIdentityText(cls);
     var score = 0;
     tokens.forEach(function(token) {
       token = String(token || '').toLowerCase();
@@ -1082,11 +1050,6 @@
     return getClasses(root).map(function(cls) {
       if (!cls) return null;
       var score = scoreClassForTokens(cls, tokens || []);
-      try {
-        if (TM.PartyClassEcology && typeof TM.PartyClassEcology.scoreClass === 'function') {
-          score = Math.max(score, Number(TM.PartyClassEcology.scoreClass(root, cls, tokens || [])) || 0);
-        }
-      } catch (_) {}
       if (score <= 0) return null;
       var impact = buildImpact(cls, score);
       if (!impact) return null;
@@ -1133,26 +1096,14 @@
     }).filter(Boolean);
   }
 
-  function partySearchText(party) {
-    return [
-      partyNameOf(party),
-      party && party.partyName,
-      party && party.id,
-      party && party.currentAgenda,
-      party && party.shortGoal,
-      party && party.longGoal,
-      party && party.ideology,
-      party && party.stance,
-      party && party.description,
-      party && party.desc,
-      toArray(party && (party.tags || party.labels || party.keywords)).join(' '),
-      toArray(party && (party.aliases || party.alias || party.altNames || party.otherNames)).join(' '),
-      toArray(party && (party.socialBase || party.social_base || party.baseClasses)).join(' ')
-    ].map(textOf).join(' ').toLowerCase();
+  // 只看剧本给它定的身份（名字、标签、靠谁撑着），不看诉求、议程、说明这些会改写的话
+  function partyIdentityText(party) {
+    return [partyNameOf(party), party && party.partyName, party && party.id, party && party.tags, party && party.labels, party && party.keywords,
+      party && (party.socialBase || party.social_base || party.baseClasses)].map(textOf).join(' ').toLowerCase();
   }
 
   function scorePartyForTokens(party, tokens) {
-    var text = partySearchText(party);
+    var text = partyIdentityText(party);
     var score = 0;
     tokens.forEach(function(token) {
       token = String(token || '').toLowerCase();
@@ -1166,11 +1117,6 @@
     return getParties(root).map(function(party) {
       if (!party) return null;
       var score = scorePartyForTokens(party, tokens || []);
-      try {
-        if (TM.PartyClassEcology && typeof TM.PartyClassEcology.scoreParty === 'function') {
-          score = Math.max(score, Math.abs(Number(TM.PartyClassEcology.scoreParty(root, party, tokens || [])) || 0));
-        }
-      } catch (_) {}
       if (score <= 0) return null;
       var impact = buildImpact(party, score);
       if (!impact) return null;
@@ -1377,41 +1323,6 @@
     return total ? affected / total : 0;
   }
 
-  function linkedIssueForTokens(root, tokens) {
-    var issueLists = [
-      root && root.currentIssues,
-      root && root._pendingTinyiTopics,
-      root && root.pendingTinyiTopics,
-      root && root._partyClassCourtIssues,
-      root && root._courtRecords
-    ];
-    var wanted = toArray(tokens).map(function(x) { return String(x || '').toLowerCase(); }).filter(Boolean);
-    var best = null;
-    issueLists.forEach(function(list) {
-      toArray(list).forEach(function(issue) {
-        if (!issue || best) return;
-        var text = textOf([
-          issue.id,
-          issue.issueId,
-          issue.topic,
-          issue.title,
-          issue.category,
-          issue.tags,
-          issue.content,
-          issue.summary
-        ]).toLowerCase();
-        if (!text) return;
-        for (var i = 0; i < wanted.length; i += 1) {
-          if (text.indexOf(wanted[i]) >= 0) {
-            best = issue.id || issue.issueId || issue.topic || issue.title || '';
-            break;
-          }
-        }
-      });
-    });
-    return compact(best, 100);
-  }
-
   function readCorruptionIndex(root) {
     var c = root && root.corruption;
     if (typeof c === 'number' && isFinite(c)) return c;
@@ -1499,7 +1410,6 @@
       raw.kind = kind;
       raw.sourceSystem = raw.sourceSystem || source;
       raw.turn = turn;
-      raw.linkedIssue = raw.linkedIssue || linkedIssueForTokens(root, toArray(raw.tags).concat([kind, raw.reason]));
       if (!toArray(raw.affectedClasses).length && !toArray(raw.affectedParties).length && !toArray(raw.relationAdjustments).length) return;
       if (!shouldScanRecord(root, source, kind, turn)) return;
       var signal = record(root, raw);
@@ -1623,7 +1533,6 @@
     if (isFinite(corruption) && corruption >= corruptionThreshold) {
       var cSeverity = clamp((corruption - 60) / 40, 0, 1);
       emit('corruption-high', {
-        classImpactsAuthoritative: true,
         tags: ['corruption', 'office', 'merchant', 'scholar'],
         intensity: cSeverity,
         confidence: 0.78,
@@ -1776,7 +1685,6 @@
     if (isFinite(arrears) && arrears >= arrearsThreshold) {
       var mSeverity = clamp((arrears - 0.45) / 0.55, 0, 1);
       emit('military-wage-arrears', {
-        classImpactsAuthoritative: true,
         sourceSystem: 'military',
         tags: ['military', 'wage', 'arrears', 'mutiny', 'soldier'],
         intensity: mSeverity,
@@ -1801,7 +1709,6 @@
     if (isFinite(revoltRisk) && revoltRisk >= revoltRiskThreshold) {
       var rSeverity = clamp((revoltRisk - revoltRiskBase) / Math.max(0.01, 1 - revoltRiskBase), 0, 1);
       emit('local-revolt-risk', {
-        classImpactsAuthoritative: true,
         sourceSystem: 'local',
         tags: ['local', 'revolt', 'rebellion', 'unrest', 'peasant'],
         intensity: rSeverity,
@@ -1823,36 +1730,6 @@
     return out;
   }
 
-  function turnResultPayload(input) {
-    input = input || {};
-    if (input.results || input.record || input.apply || input.followup) {
-      return {
-        result: (input.results && input.results.aiResult) || {},
-        record: input.record || {},
-        apply: input.apply || {},
-        followup: input.followup || {}
-      };
-    }
-    return { result: input, record: input, apply: {}, followup: {} };
-  }
-
-  function turnResultTextParts(payload) {
-    var result = payload.result || {};
-    var record = payload.record || {};
-    var followup = payload.followup || {};
-    var parts = [
-      result.turnSummary, result.shizhengji, result.zhengwen, result.shiluText,
-      result.szjTitle, result.szjSummary, result.playerStatus, result.playerInner,
-      record.turnSummary, record.shizhengji, record.zhengwen, record.shiluText,
-      record.szjTitle, record.szjSummary, record.playerStatus, record.playerInner,
-      toArray(result.personnelChanges).map(textOf).join(' '),
-      toArray(record.personnelChanges).map(textOf).join(' '),
-      toArray(result.events || result.eventLog || result.structuredEvents).map(textOf).join(' '),
-      toArray(followup._changeSummary || followup.changeSummary).map(textOf).join(' ')
-    ].map(textOf).filter(Boolean);
-    return uniqueTexts(parts).slice(0, 12);
-  }
-
   function turnChangesEvidence(root, key) {
     var tc = root && root.turnChanges && root.turnChanges[key];
     return toArray(tc).map(function(row) {
@@ -1867,19 +1744,10 @@
     }).filter(Boolean);
   }
 
-  function recordTurnResult(rootOrResult, maybeResult, maybeOptions) {
-    var root;
-    var turnResult;
-    var options;
-    if (maybeResult === undefined || (maybeResult && (maybeResult.source || maybeResult.turn) && !maybeResult.results && !maybeResult.record && !maybeResult.turnSummary && !maybeResult.shizhengji)) {
-      root = pickRoot();
-      turnResult = rootOrResult || {};
-      options = maybeResult || {};
-    } else {
-      root = pickRoot(rootOrResult);
-      turnResult = maybeResult || {};
-      options = maybeOptions || {};
-    }
+  /** 这一回合真落了账的阶层、党派变动记一笔来由，供「近因」和下回合的推演看；不加减任何数，也不读推演写的正文。 */
+  function recordTurnResult(rootOrResult, result, options) {
+    var root = pickRoot(rootOrResult);
+    options = options || {};
     var source = options.source || 'turn-result-ai';
     var turn = Number(options.turn != null ? options.turn : root.turn) || 0;
     if (!root._socialPoliticalTurnResultKeys || typeof root._socialPoliticalTurnResultKeys !== 'object') root._socialPoliticalTurnResultKeys = {};
@@ -1887,165 +1755,13 @@
     var out = { recorded: 0, kinds: [], signals: [] };
     if (root._socialPoliticalTurnResultKeys[batchKey]) return out;
     root._socialPoliticalTurnResultKeys[batchKey] = true;
-
-    var payload = turnResultPayload(turnResult);
-    var parts = turnResultTextParts(payload);
-    var text = parts.join(' ').toLowerCase();
-    var evidence = parts.slice(0, 8);
-    function has(re) { return re.test(text); }
-    function positive(re) { return re.test(text); }
     function emit(kind, raw) {
-      raw = raw || {};
       raw.sourceSystem = 'turn-result';
       raw.kind = kind;
       raw.turn = turn;
-      raw.confidence = raw.confidence == null ? 0.74 : raw.confidence;
-      raw.evidence = uniqueTexts(toArray(raw.evidence).concat(evidence)).slice(0, 8);
-      if (!raw.reason) raw.reason = compact(evidence.join(' '), 220) || kind;
-      if (!toArray(raw.affectedClasses).length && !toArray(raw.affectedParties).length && !toArray(raw.relationAdjustments).length) return;
-      var signal = record(root, raw);
       out.recorded++;
       out.kinds.push(kind);
-      out.signals.push(signal);
-    }
-
-    if (has(/tax|levy|arrear|rent|corvee|tenant|quota|赋|税|租|役|欠粮|加派|催科|催征/)) {
-      var taxRelief = positive(/relief|remit|remission|reduce|lower|exempt|减免|蠲|赈|抚/);
-      var taxStress = has(/unrest|complain|anger|pressed|tighten|caused|pressure|new levy|加派|催|怨|困|骚动|民变/);
-      var taxSign = taxRelief && !taxStress ? 1 : (taxStress ? -1 : 0);   // \u4e2d\u6027(\u65e0\u7ebe\u89e3\u65e0\u538b)\u21920\u00b7\u4e0d\u518d\u65e0\u8111\u5224\u574f
-      emit('turn-result-tax-pressure', {
-        tags: ['turn-result', 'tax', 'levy', 'peasant', 'merchant'],
-        intensity: taxSign > 0 ? 0.42 : 0.68,
-        reason: compact(evidence.join(' '), 220),
-        affectedClasses: inferClassImpacts(root, ['tax', 'levy', 'arrear', 'rent', 'tenant', 'peasant', 'farmer', 'merchant', 'guild', '\u7a0e', '\u8d4b', '\u79df', '\u6c11'], function() {
-          return {
-            satisfactionDelta: taxSign > 0 ? 3 : (taxSign < 0 ? -4 : 0),
-            influenceDelta: taxSign < 0 ? 1 : (taxSign > 0 ? -1 : 0),        // \u7ebe\u89e3\u2192\u9000\u6f6e\u8dcc\u5f71\u54cd(\u4fee\u65e0\u8111\u5347)
-            unrestDelta: { grievance: taxSign > 0 ? 2 : (taxSign < 0 ? -3 : 0), petition: taxSign > 0 ? 1 : (taxSign < 0 ? -2 : 0) },
-            demand: taxSign > 0 ? 'preserve tax and levy relief' : 'reduce tax and levy pressure',
-            reason: 'AI turn result tax/levy pressure'
-          };
-        }),
-        affectedParties: inferPartyImpacts(root, ['tax', 'levy', 'relief', 'tenant', 'peasant', 'merchant'], function() {
-          return {
-            influenceDelta: taxSign < 0 ? 1 : (taxSign > 0 ? -1 : 0),        // \u53cc\u5411
-            cohesionDelta: taxSign > 0 ? 1 : 0,
-            shortGoal: taxSign > 0 ? 'defend turn-result tax relief' : 'respond to turn-result tax pressure',
-            reason: 'AI turn result tax/levy pressure'
-          };
-        })
-      });
-    }
-
-    if (has(/land|tenant|estate|annexation|field|田|地|佃|兼并|庄田/)) {
-      var landRelief = positive(/protect|survey|check|restrain|清丈|抑兼并|保护|均田|安抚/);
-      var landStress = has(/annexation|seize|encroach|displace|兼并|夺|侵占|失地|流离|逼佃/);
-      var landSign = landRelief ? 1 : (landStress ? -1 : 0);   // 「田/地」常中性出现·无兼并压则不判坏(中性→0)
-      emit('turn-result-land-pressure', {
-        tags: ['turn-result', 'land', 'tenant', 'peasant'],
-        intensity: landRelief ? 0.4 : 0.64,
-        affectedClasses: inferClassImpacts(root, ['land', 'tenant', 'field', 'peasant', 'farmer', '\u7530', '\u5730', '\u4f43'], function() {
-          return {
-            satisfactionDelta: landSign > 0 ? 3 : (landSign < 0 ? -4 : 0),
-            unrestDelta: { grievance: landSign > 0 ? 2 : (landSign < 0 ? -3 : 0) },
-            demand: landRelief ? 'keep land protection credible' : 'check land annexation and protect tenants',
-            reason: 'AI turn result land pressure'
-          };
-        })
-      });
-    }
-
-    if (has(/military|soldier|garrison|wage|arrear|mutiny|conscription|army|兵|军|饷|欠饷|哗变|强征|征发/)) {
-      var milRelief = positive(/pay|paid|repaid|settle|补饷|发饷|给饷|安抚/);
-      var milStress = has(/arrear|mutiny|unpaid|complain|欠饷|哗变|强征|怨/);
-      var milSign = milRelief && !milStress ? 1 : (milStress ? -1 : 0);   // \u4e2d\u6027\u21920
-      emit('turn-result-military-arrears', {
-        classImpactsAuthoritative: true,
-        sourceSystem: 'turn-result',
-        tags: ['turn-result', 'military', 'wage', 'arrears', 'soldier'],
-        intensity: milSign > 0 ? 0.42 : 0.7,
-        affectedClasses: inferScopedClassImpacts(root, 'military', function() {
-          return {
-            satisfactionDelta: milSign > 0 ? 3 : (milSign < 0 ? -5 : 0),
-            influenceDelta: milSign < 0 ? 1 : (milSign > 0 ? -1 : 0),
-            unrestDelta: { grievance: milSign > 0 ? 2 : (milSign < 0 ? -4 : 0), revolt: milSign > 0 ? 1 : (milSign < 0 ? -3 : 0) },
-            demand: milSign > 0 ? 'keep military pay current' : 'pay military wage arrears',
-            reason: 'AI turn result military arrears'
-          };
-        }),
-        affectedParties: inferPartyImpacts(root, ['military', 'soldier', 'wage', 'arrears'], function() {
-          return {
-            influenceDelta: milSign < 0 ? 1 : (milSign > 0 ? -1 : 0),
-            shortGoal: milSign > 0 ? 'defend wage settlement' : 'press for wage arrears settlement',
-            reason: 'AI turn result military arrears'
-          };
-        })
-      });
-    }
-
-    if (has(/keju|exam|admission|scholar|degree|科举|科场|录取|士子|生员|举人|舞弊/)) {
-      var kejuRelief = positive(/fair|restore|open|admit|enke|公平|开科|恩科|录取|澄清/);
-      var kejuStress = has(/fraud|anger|unfair|tight|distorted|舞弊|怨|不公|壅滞/);
-      var kejuSign = kejuRelief && !kejuStress ? 1 : (kejuStress ? -1 : 0);   // \u4e2d\u6027\u21920
-      emit('turn-result-keju-pressure', {
-        sourceSystem: 'turn-result',
-        tags: ['turn-result', 'keju', 'exam', 'scholar', 'office'],
-        intensity: kejuSign > 0 ? 0.42 : 0.64,
-        affectedClasses: inferClassImpacts(root, ['keju', 'exam', 'admission', 'scholar', 'student', 'office', '\u79d1\u4e3e', '\u58eb', '\u751f\u5458'], function() {
-          return {
-            satisfactionDelta: kejuSign > 0 ? 3 : (kejuSign < 0 ? -4 : 0),
-            unrestDelta: { grievance: kejuSign > 0 ? 1 : (kejuSign < 0 ? -3 : 0), petition: kejuSign > 0 ? 1 : (kejuSign < 0 ? -3 : 0) },
-            demand: kejuSign > 0 ? 'preserve credible exam access' : 'restore fair exam access',
-            reason: 'AI turn result keju pressure'
-          };
-        }),
-        affectedParties: inferPartyImpacts(root, ['keju', 'exam', 'scholar', 'office'], function() {
-          return {
-            influenceDelta: kejuSign < 0 ? 1 : (kejuSign > 0 ? -1 : 0),
-            shortGoal: kejuSign > 0 ? 'claim credit for exam access' : 'push exam admission review',
-            reason: 'AI turn result keju pressure'
-          };
-        })
-      });
-    }
-
-    if (has(/corruption|bribe|fraud|embezzle|贪|腐|贿|舞弊|侵吞/)) {
-      var clean = positive(/clean|punish|audit|investigate|肃贪|惩贪|清查|审计|问责/);
-      emit('turn-result-corruption-pressure', {
-        classImpactsAuthoritative: true,
-        sourceSystem: 'turn-result',
-        tags: ['turn-result', 'corruption', 'office', 'merchant', 'scholar'],
-        intensity: clean ? 0.42 : 0.62,
-        affectedClasses: inferScopedClassImpacts(root, 'corruption', function() {
-          return {
-            satisfactionDelta: clean ? 2 : -3,
-            unrestDelta: { grievance: clean ? 1 : -2 },
-            demand: clean ? 'keep anti-corruption enforcement visible' : 'clean administration and punish corrupt brokers',
-            reason: 'AI turn result corruption pressure'
-          };
-        })
-      });
-    }
-
-    if (has(/revolt|rebellion|uprising|unrest|riot|famine|refugee|民变|起义|骚乱|流民|饥/)) {
-      var resultLocalPressure = readLocalRevoltPressure(root);
-      emit('turn-result-local-unrest', {
-        classImpactsAuthoritative: true,
-        sourceSystem: 'turn-result',
-        tags: ['turn-result', 'local', 'revolt', 'unrest', 'peasant'],
-        intensity: 0.72,
-        affectedClasses: inferScopedClassImpacts(root, 'local', function(cls) {
-          var exposure = localClassExposure(root, cls, resultLocalPressure);
-          if (exposure <= 0) return null;
-          return {
-            satisfactionDelta: -round2(5 * exposure),
-            influenceDelta: round2(exposure),
-            unrestDelta: { grievance: -round2(4 * exposure), revolt: -round2(4 * exposure) },
-            demand: 'relieve local exactions before unrest spreads',
-            reason: 'AI turn result local unrest'
-          };
-        })
-      });
+      out.signals.push(record(root, raw));
     }
 
     var classEvidence = turnChangesEvidence(root, 'classes').map(function(x) {

@@ -86,7 +86,6 @@ ctx.CharArcs = {
 };
 [
   'aiGenerateCompleteCharacter', 'edictRecruitCharacter',
-  'parseEdictRecruitPatterns', 'handleEdictTextForRecruit',
   'crystallizePendingCharacter', 'addPendingCharacter',
   'scanMentionedCharacters', 'wrapPendingName', 'decoratePendingInDom',
   'purgeBlacklistedCharacters',
@@ -158,7 +157,6 @@ assert(TM.Char.arcs.buildForSysP === ctx.CharArcs.buildForSysP, 'Char arcs build
 
 [
   'aiGenerateCompleteCharacter', 'edictRecruitCharacter',
-  'parseEdictRecruitPatterns', 'handleEdictTextForRecruit',
   'crystallizePendingCharacter', 'addPendingCharacter',
   'scanMentionedCharacters', 'wrapPendingName', 'decoratePendingInDom',
   'purgeBlacklistedCharacters'

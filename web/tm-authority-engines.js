@@ -6,7 +6,7 @@
 //   §2 皇权   8 升 + 8 降 + 3 段 + 四象限 · 选择性衰减（按前因判定回暖·无信号绝不假回血）
 //   §3 民心   14 来源 + 5 级 + 8 传导 + 分区分阶层
 //   §4 联动   7×6=42 项联动矩阵：帑廪/内帑/户口/腐败/民心/皇权/皇威 → 其他
-//   其他   applyTyrantExecutionAmplification · checkDecreeRealtime · PhaseF1
+//   其他   applyTyrantExecutionAmplification · PhaseF1
 // ─────────────────────────────────────────────
 /**
  * tm-authority-engines.js — 皇威/皇权/民心三系统 + 变量联动
@@ -599,34 +599,6 @@
     };
   }
 
-  function checkDecreeRealtime(text) {
-    var handler = getUnifiedHuangquanPhaseHandler();
-    if (!handler) return { ok: true };
-    if (handler.decreeMode !== 'fiveElementsStrict') {
-      return { ok: true, mode: handler.decreeMode, suggest: 'AI 将按朝代惯例补全' };
-    }
-    var source = String(text || '');
-    var elements = {
-      time:  /(春|夏|秋|冬|月|日|岁|限|期|即日|立|年底|半年)/,
-      place: /(京|省|府|县|道|路|州|全国|天下|边|畿|江南|河北|中原)/,
-      who:   /(尚书|侍郎|令|丞|御史|将军|总督|巡抚|知|提督|宣抚|节度|刺史)/,
-      money: /(帑|银|钱|粮|布|万|石|支|拨|出|自.*出|由.*支)/,
-      audit: /(限|考|核|验|察|赏|罚|功|过|黜陟|迁)/
-    };
-    var labels = { time: '时日', place: '地点', who: '执行人', money: '经费', audit: '考核' };
-    var missing = [];
-    Object.keys(elements).forEach(function(k) {
-      if (!elements[k].test(source)) missing.push(labels[k]);
-    });
-    return {
-      ok: missing.length === 0,
-      mode: 'fiveElementsStrict',
-      missing: missing,
-      phase: handler.name,
-      suggest: missing.length > 0 ? ('陛下此诏，尚缺 ' + missing.join('、') + '，请圣裁。') : '五要素具备，可即下。'
-    };
-  }
-
   function adjustHuangquanDimension(dimension, delta, reason, opts) {
     var hq = _ensureHuangquan();
     if (!hq || !isIndependentAuthorityLedger()) return { ok:false, reason:'legacy-accounting' };
@@ -1034,22 +1006,11 @@
         });
       });
     } catch (_e) {}
-    // 玩家本回合是否亲下赈灾诏（御案/诏书→PlayerActionSignals 带 relief 标签·确定的玩家代码路径）。
-    //   若是·则本回合这些赈灾 act 算"奉旨"满额(1.0)·否则纯地方官自发 5 折。这样御案赈灾诏不会被当自发打折。
-    //   （要务决断那条赈灾另在 tm-endturn-helpers._chooseIssueOption 直接路由 disasterRelief 满额·与此互不重叠。）
-    var _playerOrderedRelief = false;
-    try {
-      var _pasItems = G._playerActionSignals && Array.isArray(G._playerActionSignals.items) ? G._playerActionSignals.items : [];
-      _playerOrderedRelief = !(global.TM && TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()) && _pasItems.some(function(s) { // 裁判开着不照诏里的字猜是不是奉旨
-        return s && s.turn === G.turn && Array.isArray(s.policyTags) && s.policyTags.indexOf('relief') >= 0;
-      });
-    } catch (_e2) {}
     var P_ZV7_RELIEF_LOCAL_W = 0.5;   // 地方官自发赈灾权重·可调
     var P_ZV7_RELIEF_PER = 50000;     // 每多少两白银折满一档对冲·可调
     if (_zfReliefSpend > 0) {
-      var _zfW = _playerOrderedRelief ? 1.0 : P_ZV7_RELIEF_LOCAL_W;   // 玩家本回合下了赈灾诏→奉旨满额·否则地方自发 5 折
-      var _zfGain = Math.min(1.5, _zfReliefSpend / P_ZV7_RELIEF_PER * 0.6) * _zfW * mr;
-      if (_zfGain > 0) adjustMinxin('disasterRelief', +_zfGain, _playerOrderedRelief ? '奉诏赈灾（实政对冲·满额）' : '地方赈灾·自发（实政对冲·5折）');
+      var _zfGain = Math.min(1.5, _zfReliefSpend / P_ZV7_RELIEF_PER * 0.6) * P_ZV7_RELIEF_LOCAL_W * mr;
+      if (_zfGain > 0) adjustMinxin('disasterRelief', +_zfGain, '地方赈灾·自发（实政对冲·5折）');
     } else if (G.vars && G.vars.disasterLevel > 0.3) {
       adjustMinxin('disasterRelief', -0.5 * mr, '灾起未赈');
     }
@@ -1531,43 +1492,10 @@
     _ensureMinxin();
   }
 
-  // ── P-ZV7 罪己诏（批2·关键词触发·6回合限1次）：玩家本回合诏书含"罪己"→认错示天下：
-  //   −8皇威(进drain·随0.5衰回血) ＋ +5民心(imperialVirtue 君德·随稳定器淡·与皇威损对称会衰) ＋ 核心重臣 loyalty各+4。
-  //   冷却存 hw._selfBlameLastTurn。trade 数·冷却·重臣判定正则·可调。
-  function _tickSelfBlameEdict(ctx) {
-    var G = global.GM;
-    var hw = _ensureHuangwei();
-    if (!hw || !G) return;
-    if (global.TM && TM.Referee && TM.Referee.Harness && TM.Referee.Harness.isEnabled()) return; // 裁判开着：下没下罪己诏、天下信不信，裁判读原文落账
-    var SELFBLAME_COOLDOWN = 6, SELFBLAME_HW = -8, SELFBLAME_MX = 5, SELFBLAME_MINISTER = 4;
-    var turn = ctx.turn || G.turn || 0;
-    var last = (typeof hw._selfBlameLastTurn === 'number') ? hw._selfBlameLastTurn : -999;
-    if ((turn - last) < SELFBLAME_COOLDOWN) return;
-    var items = (G._playerActionSignals && Array.isArray(G._playerActionSignals.items)) ? G._playerActionSignals.items : [];
-    var hit = items.some(function(s) {
-      return s && s.turn === G.turn && /罪己/.test(String(s.text || '') + ' ' + String(s.topic || '') + ' ' + String(s.action || ''));
-    });
-    if (!hit) return;
-    hw._selfBlameLastTurn = turn;
-    adjustHuangwei('selfBlame', SELFBLAME_HW, '下罪己诏·认错示天下');                          // −8皇威·进 drains.selfBlame·随衰
-    if (typeof adjustMinxin === 'function') adjustMinxin('imperialVirtue', SELFBLAME_MX, '罪己诏·收揽人心', { persist: true });
-    var bumped = 0;
-    (G.chars || []).forEach(function(c) {
-      if (!c || c.alive === false) return;
-      var t = String(c.officialTitle || c.title || '');
-      if (t && /首辅|次辅|辅臣|大学士|阁|尚书|都御史|督师|总督|太师|太傅|太保/.test(t)) {
-        c.loyalty = Math.max(0, Math.min(100, (Number(c.loyalty) || 50) + SELFBLAME_MINISTER));
-        bumped++;
-      }
-    });
-    if (global.addEB) global.addEB('皇威', '下罪己诏：皇威 −8、民心 +5、' + bumped + ' 位核心重臣感念（忠诚 +4）');
-  }
-
   function tick(ctx) {
     ctx = ctx || {};
     var mr = ctx.monthRatio || 1;
     try { _tickHuangwei(ctx, mr); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'auth] hw:') : console.error('[auth] hw:', e); }
-    try { _tickSelfBlameEdict(ctx); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'auth] selfBlame:') : console.error('[auth] selfBlame:', e); }
     try { _tickHuangquan(ctx, mr); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'auth] hq:') : console.error('[auth] hq:', e); }
     try { _tickMinxin(ctx, mr); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'auth] mx:') : console.error('[auth] mx:', e); }
     try { _tickVarLinkage(ctx, mr); } catch(e) { (window.TM && TM.errors && TM.errors.capture) ? TM.errors.capture(e, 'auth] linkage:') : console.error('[auth] linkage:', e); }
@@ -1653,7 +1581,6 @@
     MINXIN_SOURCES_14: MINXIN_SOURCES_14,
     _updatePerceivedHuangwei_f1: _updatePerceivedHuangwei,
     getUnifiedHuangquanPhaseHandler: getUnifiedHuangquanPhaseHandler,
-    checkDecreeRealtime: checkDecreeRealtime,
     getVariableLinkageMatrix: getVariableLinkageMatrix,
     getVariableLinkageSummary: getVariableLinkageSummary,
     VARIABLE_LINKAGE_VARIABLES: VARIABLE_LINKAGE_VARIABLES,
@@ -1666,7 +1593,6 @@
 
   global.applyTyrantExecutionAmplification = applyTyrantExecutionAmplification;
   global.filterQueryOptionsByPhase = filterQueryOptionsByPhase;
-  global.checkDecreeRealtime = checkDecreeRealtime;
   global.PhaseF1 = {
     init: function(){},
     tick: function(){},
@@ -1679,7 +1605,6 @@
       return global.PhaseD.COUNTER_STRATEGIES.rotate_officials.effect(G);
     },
     getUnifiedHuangquanPhaseHandler: getUnifiedHuangquanPhaseHandler,
-    checkDecreeRealtime: checkDecreeRealtime,
     VERSION: 2
   };
 

@@ -103,15 +103,13 @@ function load(file) {
 
   const snap = Signals.snapshot(root, { limit: 5 });
   assert(snap.signals.length === 2, 'snapshot should include recent player action signals');
-  assert(snap.candidateClasses.some(x => x && x.name === 'Shopkeepers'), 'snapshot should infer candidate classes from scenario names/demands/tags');
-  assert(snap.candidateParties.some(x => x && x.name === 'Market Party'), 'snapshot should infer candidate parties from social base and agendas');
-  assert(snap.policyTags.includes('tax') || snap.policyTags.includes('market'), 'snapshot should aggregate policy tags');
+  assert(['candidateClasses', 'candidateParties', 'policyTags'].every((k) => !(k in snap)) && first.policyTags.length === 0, '程序不从玩家的话里认阶层、党派和题目');
+  assert(!root._socialPoliticalSignals && root.classes.every((x) => x.satisfaction === undefined), '记一笔流水不牵动阶层党派');
   assert(/reduce stall fees/.test(snap.summaryText), 'snapshot summary should include action text evidence');
 
   const prompt = Signals.formatForPrompt(root, { limit: 5 });
   assert(/Player Action Signals/.test(prompt), 'prompt formatter should use a stable section heading');
-  assert(/Shopkeepers/.test(prompt), 'prompt formatter should expose matched class evidence');
-  assert(/Market Party/.test(prompt), 'prompt formatter should expose matched party evidence');
+  assert(/reduce stall fees for East Market/.test(prompt) && !/Market Party/.test(prompt), '推演看到的是玩家的原话，不夹程序认出来的党派');
 
   load('tm-party-class-llm-calibrator.js');
   const Cal = sandbox.TM && sandbox.TM.PartyClassLlmCalibrator;

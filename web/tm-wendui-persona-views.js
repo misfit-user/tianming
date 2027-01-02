@@ -158,7 +158,7 @@ function _wdConsortContext(ch) {
         _spouseCtx += '  在 JSON 中加字段 {"requestOvernight":true} 表达此请求·reply 文本内也要含相关话语\n';
       }
       // 注入最近问对记录（自有记忆里）
-      var _recentHist = (typeof _tmFilterWenduiEntries === 'function') ? _tmFilterWenduiEntries((GM.wenduiHistory && GM.wenduiHistory[ch.name]) || [], GM) : ((GM.wenduiHistory && GM.wenduiHistory[ch.name]) || []);   /* 刀B·生死矛盾问对条不注入后妃承续上下文 */
+      var _recentHist = (GM.wenduiHistory && GM.wenduiHistory[ch.name]) || [];
       if (_recentHist.length > 0) {
         var _lastFew = _recentHist.slice(-4);
         _spouseCtx += '\n  【最近问对记录·请自然承续】';
@@ -459,10 +459,6 @@ function _wdBuildPrompt(ch, name) {
   p += '\n※ JSON返回中必须包含emotionState字段：镇定/从容/恭敬/紧张/不安/焦虑/恐惧/崩溃/激动/愤怒——反映此人当前情绪。';
   // NPC 认知画像注入（由 sc07 在上回合 endturn 生成·反映此人"当下知道什么、想什么"）（心里有数）
   p += F.cognition(name, { speakerOnly: true });
-  if (TM.MemoryIssueGovernance && TM.MemoryIssueGovernance.payNote) {
-    var note = TM.MemoryIssueGovernance.payNote(GM, ch);
-    if (note) p += '\n【军饷核对，优先于旧奏与旧记忆】' + note + '\n';
-  }
   // ★ 时空约束·防 NPC 说还活着的人已死/用未来史实
   if (typeof _buildTemporalConstraint === 'function') {
     try {

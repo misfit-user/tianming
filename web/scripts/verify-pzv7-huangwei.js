@@ -69,7 +69,7 @@ assert(hw.drains.militaryDefeat === 18, 'G 削平·军败 drain 40 → 夹回 18
 assert(hw.index === 42, 'G2 削平·超额 22 回血 index（20→42）·实得 ' + hw.index);
 assert(r.adjusted >= 1, 'G3 regularize 报告调整项数·实得 ' + r.adjusted);
 
-// H 罪己诏·关键词触发：本回合诏书含"罪己"→ −8皇威(进drain) + 民心 + 核心重臣 loyalty+4
+// H 诏书里写着「罪己」：程序不照字眼扣皇威、加民心（下没下、天下信不信，由推演判）
 sandbox.GM = {
   turn: 10,
   minxin: { trueIndex: 60, perceivedIndex: 60, phase: 'peace', sources: {}, byRegion: {}, prophecy: { intensity: 0 } },
@@ -84,25 +84,9 @@ AE.init();
 sandbox.GM.huangwei.index = 60;
 AE.tick({ turn: 10, monthRatio: 1 });
 hw = sandbox.GM.huangwei;
-assert(hw.index === 52, 'H 罪己诏触发 → 皇威 −8（60→52）·实得 ' + hw.index);
-assert(hw.drains.selfBlame === 8, 'H2 −8 进 drains.selfBlame·实得 ' + hw.drains.selfBlame);
-assert(hw._selfBlameLastTurn === 10, 'H3 冷却时间戳记 turn 10·实得 ' + hw._selfBlameLastTurn);
-assert(sandbox.GM.chars[0].loyalty === 54, 'H4 核心重臣(首辅) loyalty +4（50→54）·实得 ' + sandbox.GM.chars[0].loyalty);
-assert(sandbox.GM.chars[1].loyalty === 50, 'H5 非重臣(知县) loyalty 不动（仍 50）·实得 ' + sandbox.GM.chars[1].loyalty);
-assert((Number(sandbox.GM.minxin.sources.imperialVirtue) || 0) >= 4, 'H6 民心 imperialVirtue 源 +5（罪己收揽人心）·实得 ' + sandbox.GM.minxin.sources.imperialVirtue);
+assert(hw.index > 55, 'H 诏书写「罪己」→ 皇威不扣那 8 点·实得 ' + hw.index);
+assert(!(hw.drains.selfBlame > 0), 'H2 不进 drains.selfBlame·实得 ' + hw.drains.selfBlame);
+assert(sandbox.GM.chars[0].loyalty === 50, 'H3 重臣忠诚不动·实得 ' + sandbox.GM.chars[0].loyalty);
+assert(!(Number(sandbox.GM.minxin.sources.imperialVirtue) >= 4), 'H4 民心不加那 5 点·实得 ' + sandbox.GM.minxin.sources.imperialVirtue);
 
-// I 冷却：下回合再下罪己诏不触发
-sandbox.GM.turn = 11;
-sandbox.GM._playerActionSignals.items = [{ turn: 11, text: '再下罪己诏' }];
-var loyBefore = sandbox.GM.chars[0].loyalty;
-AE.tick({ turn: 11, monthRatio: 1 });
-assert(hw._selfBlameLastTurn === 10, 'I 冷却中(11-10<6)→不再触发(时间戳仍10)·实得 ' + hw._selfBlameLastTurn);
-assert(sandbox.GM.chars[0].loyalty === loyBefore, 'I2 冷却中重臣 loyalty 不再加·实得 ' + sandbox.GM.chars[0].loyalty);
-
-// J 冷却满(6回合)后可再下
-sandbox.GM.turn = 16;
-sandbox.GM._playerActionSignals.items = [{ turn: 16, text: '三下罪己诏' }];
-AE.tick({ turn: 16, monthRatio: 1 });
-assert(hw._selfBlameLastTurn === 16, 'J 冷却满(16-10=6)→重新可触发(时间戳→16)·实得 ' + hw._selfBlameLastTurn);
-
-console.log('\nALL PASS · ' + passed + ' assertions · 皇威 ③①⑤ + 罪己诏 生效');
+console.log('\nALL PASS · ' + passed + ' assertions · 皇威 ③①⑤ 生效，罪己诏不认字');

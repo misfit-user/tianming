@@ -156,7 +156,6 @@ assert(dry4.ok === false && dry4.kind === 'ghost', 'dry-run should flag ghost-ke
 const dry5 = context._wtDryRunHardChange('仙丹数量', { allowCreate: true });
 assert(dry5.ok === true && dry5.kind === 'generic', 'dry-run allowCreate should mirror absolute freedom');
 
-const inferred = context._wtAugmentParsedHardChange('天意让袁崇焕所在地改为京师', { category: 'absolute', structured: {} }, 'absolute');
-assert(inferred.hardChange && inferred.hardChange.path === 'chars.袁崇焕.location' && inferred.hardChange.value === '京师', 'Tianyi location text should infer hardChange payload');
+assert(typeof context._wtAugmentParsedHardChange === 'undefined', '模型没写明改哪一项，程序不照玩家的话猜');
 
 console.log('[smoke-wentian-hardchange] PASS');

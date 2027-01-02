@@ -141,27 +141,6 @@ function assertTrinity(game, label) {
   assert(!ctx.GM.guoku.ledgers, 'failed full spending must restore the pre-call guoku shape');
 }
 
-// Investigation is created only after its fixed cost commits.
-{
-  const ctx = makeContext(makeGame(3200, 0));
-  ctx.GM._pendingMemorials = [{ id: 'memo-low', status: 'drafted', drafter: '御史甲', typeName: '核查' }];
-  const denied = ctx.EdictComplete.processImperialAssentExtended('memo-low', 'investigate', {});
-  assert(denied.ok === false && denied.code === 'insufficient-guoku-money',
-    'underfunded investigation should fail before world mutation');
-  assert(!ctx.GM._investigations, 'underfunded investigation must not create an investigation record');
-  assert(ctx.GM._pendingMemorials[0].status === 'drafted', 'underfunded investigation must not change memorial status');
-
-  ctx.GM.guoku.balance = 10000;
-  ctx.GM.guoku.money = 10000;
-  const approved = ctx.EdictComplete.processImperialAssentExtended('memo-low', 'investigate', {});
-  assert(approved.ok === true && ctx.GM._investigations.length === 1,
-    'funded investigation should create exactly one record');
-  assertTrinity(ctx.GM, 'investigation');
-  assert(ctx.GM.guoku.money === 5000, 'funded investigation should deduct its exact fixed cost');
-  assert(ctx.GM.guoku.ledgers.money.sinks['诏令·御史核查'] === 5000,
-    'investigation cost should be named in the central sink ledger');
-}
-
 // Initial institution funding uses all-or-nothing spending.
 {
   const ctx = makeContext(makeGame(3000, 0));
@@ -178,7 +157,7 @@ function assertTrinity(game, label) {
     id: 'inst-yearly', name: '漕运司', stage: 'running', annualBudget: 5000,
     effectiveness: 1, corruption: 10, history: []
   }];
-  ctx.PhaseC.tick({ turn: ctx.GM.turn, monthRatio: 1 });
+  ctx.EdictParser.tick({ turn: ctx.GM.turn, monthRatio: 1 });
   assert(ctx.GM.dynamicInstitutions[0].stage === 'underfunded',
     'yearly institution funding failure should mark the institution underfunded');
   assert(ctx.GM.guoku.money === 3000, 'yearly funding failure must not partially deduct funds');

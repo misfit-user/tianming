@@ -85,7 +85,6 @@ function load(file) {
 
 load('tm-office-system.js');
 load('tm-ai-change-pathutils.js'); load('tm-ai-change-army.js'); load('tm-ai-change-narrative.js'); load('generated/tm-ai-change-applier.bundle.js');
-load('tm-endturn-edict.js');
 
 function resetState() {
   context.GM.turn = 12;
@@ -106,21 +105,6 @@ function resetState() {
     ], subs: [] }
   ];
 }
-
-resetState();
-let parsed = context.extractEdictActions('命兼官者以侍郎加兼尚书。');
-assert(parsed.appointments.length === 1, 'edict parser should find concurrent appointment');
-assert(parsed.appointments[0].concurrent === true, 'edict parser should mark 加兼 as concurrent');
-context.applyEdictActions(parsed);
-
-let shangshu = context.GM.officeTree[0].positions[0];
-let shilang = context.GM.officeTree[0].positions[1];
-let concurrentChar = context.findCharByName('兼官者');
-assert(shangshu.holder === '兼官者', 'concurrent edict should seat character in new office');
-assert(shilang.holder === '兼官者', 'concurrent edict should keep original office holder');
-assert(concurrentChar.officialTitle === '侍郎', 'concurrent edict should keep original title as primary');
-assert(Array.isArray(concurrentChar.concurrentTitles) && concurrentChar.concurrentTitles.indexOf('尚书') >= 0, 'concurrent edict should record new office as concurrent title');
-assert(Array.isArray(concurrentChar.officialTitles) && concurrentChar.officialTitles.indexOf('侍郎') >= 0 && concurrentChar.officialTitles.indexOf('尚书') >= 0, 'concurrent edict should expose all offices');
 
 resetState();
 let normal = context.onAppointment('调任者', '尚书', { dept: '吏部' });

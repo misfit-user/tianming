@@ -359,7 +359,7 @@
     const hist=rows(g.wenduiHistory?.[c.name]);
     const idx=hist.length-(hist.at(-1)?.role==='player'?2:1);
     const last=hist[idx],ask=hist[idx-1];
-    if (!last || last.role!=='npc' || last.mode!=='private' || last._confrontWith || last._histConflict ||
+    if (!last || last.role!=='npc' || last.mode!=='private' || last._confrontWith ||
         !when(last.turn,g) || last.turn<(g._successionEvent?.turn||0) || ask?.role!=='player') return null;
     const prev=find(String(ask.content||'')) ?? find(String(last.content||''));
     if (!prev) return null;
@@ -400,7 +400,7 @@
     for (const [name,lines] of books) for (const entry of rows(lines)) {
       const mark=entry?._shown;
       if (mark?.version!==1 || entry.role!=='npc' || entry.mode!=='private' || entry._confrontWith ||
-          entry._histConflict || !equal(mark.term,term) || mark.at!==entry.turn || !when(mark.at,g) ||
+          !equal(mark.term,term) || mark.at!==entry.turn || !when(mark.at,g) ||
           mark.at<term[4] || !Array.isArray(mark.refs) || !mark.refs.length || !mark.refs.every(validHash) ||
           new Set(mark.refs).size!==mark.refs.length || peer(g,mark.actor)?.name!==name) continue;
       out.push({name,at:mark.at,refs:mark.refs.slice()});
@@ -507,7 +507,7 @@
   function viewing(g,term,c,entry) {
     const rec=entry?._letterView;
     if (!c || rec?.version!==1 || !rec.id || entry.role!=='npc' || entry.mode!=='private' ||
-        entry._confrontWith || entry._histConflict || rec.actor!==c.id || !equal(rec.term,term) ||
+        entry._confrontWith || rec.actor!==c.id || !equal(rec.term,term) ||
         rec.at!==entry.turn || !when(rec.at,g) || rec.at<term[4]) return null;
     const sent=letter(g,rec.id);
     return sent && sent.to===c.id && sent.doc.发信===rec.writer && sent.doc.收讫回合<=rec.at ? sent : null;

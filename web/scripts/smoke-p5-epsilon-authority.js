@@ -70,7 +70,6 @@ ctx.AuthorityEngines = {
   MINXIN_SOURCES_14: [],
   _updatePerceivedHuangwei_f1: fn('updatePerceived'),
   getUnifiedHuangquanPhaseHandler: fn('unifiedHandler'),
-  checkDecreeRealtime: fn('checkDecree'),
   VERSION: 1
 };
 
@@ -87,7 +86,6 @@ ctx.PhaseG1 = { init: fn('phaseG1Init'), tick: fn('phaseG1Tick') };
 ctx._adjAuthority = fn('adjAuthority');
 ctx.applyTyrantExecutionAmplification = ctx.AuthorityEngines.applyTyrantExecutionAmplification;
 ctx.filterQueryOptionsByPhase = ctx.AuthorityEngines.filterQueryOptionsByPhase;
-ctx.checkDecreeRealtime = ctx.AuthorityEngines.checkDecreeRealtime;
 
 // ─── CorruptionEngine (R9 p2/p4 merged·v1·16 keys) ───
 ctx.CorruptionEngine = {
@@ -155,8 +153,6 @@ assert(typeof TM.Authority.engines.adjustHuangquan === 'function');
 assert(typeof TM.Authority.engines.adjustMinxin === 'function');
 assert(typeof TM.Authority.engines.applyTyrantExecutionAmplification === 'function',
   'R12c phase-f1 inline·applyTyrantExecutionAmplification');
-assert(typeof TM.Authority.engines.checkDecreeRealtime === 'function',
-  'R12c phase-f1 inline·checkDecreeRealtime');
 
 // ─── 3·TM.Authority.legacy·_buildWindowRefGroup ───
 assert(typeof TM.Authority.legacy.has === 'function');
@@ -164,7 +160,7 @@ assert(TM.Authority.legacy.PhaseF1 === ctx.PhaseF1, 'legacy.PhaseF1 alias');
 assert(TM.Authority.legacy.PhaseF4 === ctx.PhaseF4, 'legacy.PhaseF4');
 assert(TM.Authority.legacy.PhaseG1 === ctx.PhaseG1, 'legacy.PhaseG1');
 assert(TM.Authority.legacy._adjAuthority === ctx._adjAuthority, 'legacy._adjAuthority helper');
-assert(TM.Authority.legacy.list().length === 7, 'Authority.legacy 7 entries');
+assert(TM.Authority.legacy.list().length === 6, 'Authority.legacy 6 entries');
 
 // ─── 4·TM.Corruption.engine ───
 assert(TM.Corruption.engine === ctx.CorruptionEngine, 'Corruption.engine === CorruptionEngine');

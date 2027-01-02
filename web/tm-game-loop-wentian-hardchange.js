@@ -339,62 +339,6 @@ function _wtAfterHardChange(normalizedPath, oldVal, newVal) {
   if (typeof addEB === 'function') addEB('\u95EE\u5929', '\u76F4\u6539 ' + normalizedPath + ' \u00B7 ' + oldVal + '\u2192' + newVal);
 }
 
-function _wtCleanHardChangeToken(v) {
-  return String(v || '').trim()
-    .replace(/^[\s，。；、：:,.!?！？"'“”「」『』《》【】\[\]（）()]+/, '')
-    .replace(/[\s，。；、：:,.!?！？"'“”「」『』《》【】\[\]（）()]+$/, '');
-}
-
-function _wtCanonicalLocationHardChangeValue(v) {
-  var loc = _wtCleanHardChangeToken(v);
-  if (!loc) return '';
-  if (/^(京|京城|在京|入京|赴京)$/.test(loc)) {
-    try { return (GM && GM._capital) || '京师'; } catch(_) { return '京师'; }
-  }
-  return loc;
-}
-
-function _wtInferCharacterLocationHardChange(raw) {
-  var text = String(raw || '');
-  if (!/(所在地|所在|位置|地点|地點|迁|遷|移|抵达|抵達|到达|到達|入京|赴京|召.*京)/.test(text)) return null;
-  var chars = [];
-  _wtHardChangeCharacterLists().forEach(function(entry) {
-    entry.list.forEach(function(ch) {
-      if (ch && ch.name) chars.push(ch);
-    });
-  });
-  chars.sort(function(a, b){ return String(b.name || '').length - String(a.name || '').length; });
-  for (var i = 0; i < chars.length; i++) {
-    var name = String(chars[i].name || '');
-    var at = name ? text.indexOf(name) : -1;
-    if (at < 0) continue;
-    var after = text.slice(at + name.length);
-    var m = after.match(/(?:所在地|所在|位置|地点|地點|当前所在地|目前所在地)(?:设为|设置为|改为|改到|改至|变为|變為|为|為|=|：|:)([^，。；、\s]{1,20})/);
-    if (!m) m = after.match(/(?:迁到|迁至|遷到|遷至|移到|移至|抵达|抵達|到达|到達|赴|去|入|到|至)([^，。；、\s]{1,20})/);
-    var target = m ? _wtCanonicalLocationHardChangeValue(m[1]) : '';
-    if (!target && /(入京|赴京|召.*入京|召.*赴京)/.test(text)) target = _wtCanonicalLocationHardChangeValue('京');
-    if (target) return { path: 'chars.' + name + '.location', op: 'set', value: target };
-  }
-  return null;
-}
-
-function _wtAugmentParsedHardChange(raw, parsed, forcedCategory) {
-  parsed = parsed || {};
-  var cat = forcedCategory || parsed.category || '';
-  if (cat !== 'hardChange' && cat !== 'absolute') return parsed;
-  if (parsed.hardChange && parsed.hardChange.path) return parsed;
-  var inferred = _wtInferCharacterLocationHardChange(raw);
-  if (!inferred) return parsed;
-  parsed.hardChange = inferred;
-  if (!parsed.structured) parsed.structured = {};
-  parsed.structured.target = parsed.structured.target || String(inferred.path).split('.')[1] || '';
-  parsed.structured.action = parsed.structured.action || '修改人物所在地';
-  parsed.structured.scope = parsed.structured.scope || 'GM.chars';
-  parsed.interpretation = parsed.interpretation || ('将' + parsed.structured.target + '的所在地直接改为' + inferred.value);
-  parsed.plan = parsed.plan || '确认后立即写入人物所在地，并清理旧在途状态';
-  return parsed;
-}
-
 function _wtSetNumericIfPossible(obj, key, value) {
   if (!obj) return;
   var n = Number(value);

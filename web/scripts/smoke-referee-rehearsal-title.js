@@ -40,7 +40,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       const shelf = root.find((x) => x.has('jz')), menu = (label) => all(root.children.find((x) => x.has('scr-title')), (x) => x.tagName === 'BUTTON' && words(x).includes(label))[0];
       const choose = async () => { if (shelf.has('on')) { root.find((x) => x.has('cj-gun')).click(); await wait(20); } menu('開卷').click(); await wait(20); };
       const rolls = () => all(shelf, (x) => x.has('jz-gun')).map((x) => x.getAttribute('aria-label')), said = () => words(shelf.find((x) => x.has('jz-none')));
-      const go = shelf.find((x) => x.has('jz-ru'));
+      const go = shelf.find((x) => x.has('aj-zi'));
 
       menu('續卷').click();
       assert.deepEqual(loads, [false], '續卷读本窗的存档');

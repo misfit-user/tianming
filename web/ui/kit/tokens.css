@@ -51,7 +51,7 @@ html { font-size: var(--ui-rem, 16px) !important; }   /* 根字号归 core/viewp
   --f-kai: 'TM-WenKai', 'KaiTi', 'STKaiti', serif;
   --f-title: 'TM-MaShanZheng', 'TM-WenKai', serif;
   --f-print: 'TM-Qiji', 'TM-WenKai', serif;
-  --f-shu: 'TM-Syuku', 'TM-MaShanZheng', serif;
+  --f-shu: 'TM-Syuku', 'TM-MaShanZheng', 'TM-WenKai', serif;
   --f-bian: 'TM-Boku', 'TM-Syuku', serif;
   --f-xing: 'TM-Xing', 'TM-WenKai', serif;
   --f-seal: 'TM-Seal', 'TM-MaShanZheng', serif;

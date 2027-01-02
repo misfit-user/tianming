@@ -61,6 +61,13 @@ export function createChangjuan({ root, onPull }) {
       feng?.begin();
       return settled(el, ms);
     },
+    // 案上正办着事（读卷、落座），卷身不应声
+    hold(on) { gun.inert = on; },
+    // 案面连同案上的东西一道淡去，露出底下的
+    async lift(ms) {
+      await el.animate?.({ opacity: [1, 0] }, { duration: this.ms && ms, easing: 'ease-in-out' }).finished;
+      this.clear();
+    },
     clear() { turn++; el.classList.remove('on', 'zou'); set(false); feng?.stop(); }
   };
 }

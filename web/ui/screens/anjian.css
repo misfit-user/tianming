@@ -1,0 +1,29 @@
+/* 案笺：压着铜镇尺的一张笺（anjian.js）。搁在哪儿由用的地方定 */
+.aj { position: relative; display: flex; align-items: center; gap: 2.5rem; padding: .75rem 5.5rem .875rem 2.25rem; color: #221710; font-family: var(--f-kai);
+  background: var(--paper-grain), linear-gradient(172deg, #f5ebd2, #e6d6b0); box-shadow: 0 1px 2px rgba(8, 3, 0, .55), .25rem .375rem .75rem rgba(8, 3, 0, .45); }
+.aj::before { content: ''; position: absolute; inset: .4375rem; border: 1px solid rgba(138, 90, 50, .55); pointer-events: none; }
+.aj::after { content: ''; position: absolute; right: 1.5rem; top: -.875rem; bottom: -.875rem; width: 1.75rem; border-radius: .125rem; box-shadow: .3125rem .4375rem .75rem rgba(8, 3, 0, .55);
+  background: linear-gradient(180deg, transparent .4375rem, rgba(48, 26, 6, .5) 0 .5rem, transparent 0 calc(100% - .5rem), rgba(48, 26, 6, .5) 0 calc(100% - .4375rem), transparent 0),
+    linear-gradient(90deg, #4c3513, #b18a45 14%, #ecd596 30%, #a9823c 52%, #7b5a26 80%, #3a280e); }
+/* 大字与圈 */
+.aj-zi { position: relative; appearance: none; margin: 0; padding: 0; border: 0; background: none; color: #1a110b; cursor: pointer; outline: none; }
+.aj-zi > b { display: block; padding: .5rem 1.75rem .625rem; font: 400 3.75rem/1.1 var(--f-shu); letter-spacing: .12em; text-indent: .12em; animation: aj-lai .5s var(--ease-out); transition: transform var(--t-2) var(--ease-out); }
+.aj-zi:not([aria-busy]):hover > b { transform: scale(1.04); }
+.aj-zi:not([aria-busy]):active > b { transform: scale(.98); }
+.aj-zi[aria-busy] { cursor: default; }
+/* 右头：一页换一页 */
+.aj-ye { display: grid; align-items: center; width: max(25rem, 296px); }
+.aj-ye > * { grid-area: 1 / 1; animation: aj-lai .5s var(--ease-out) both; }
+.aj-ye > .qu { animation: aj-qu .24s both; pointer-events: none; }
+@keyframes aj-lai { from { opacity: 0; transform: translateY(.375rem); } }
+@keyframes aj-qu { to { opacity: 0; } }
+.aj-bu b { display: block; font-weight: 400; font-size: 1.75rem; line-height: 1.5; letter-spacing: .08em; }
+.aj p { margin: 0; min-height: 1.7em; font-size: max(1.0625rem, 13px); line-height: 1.7; letter-spacing: .06em; color: #4a3626; }
+/* 办完的几步，各打一个朱勾 */
+.aj-bu span::before { content: ''; display: inline-block; width: 1em; height: .9em; margin-right: .2em; background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 18'%3E%3Cpath fill='%23a3281b' d='M2.2 8.600c1.700.5 3.400 2.300 4.500 4.500C9.300 8 13 3.800 18.600 1.200 14 5.600 10.600 10.400 7.800 16.400c-.5.9-1.500.8-1.900-.2C4.900 13.600 3.500 11.200 1.600 9.800c-.6-.6-.2-1.400.6-1.200z'/%3E%3C/svg%3E"); }
+.aj-bu span { white-space: nowrap; }
+.aj-bu span + span { margin-left: .75em; }
+/* 手机横屏 */
+:root[data-layout='compact'] .aj { gap: 1.25rem; padding: .5rem 4.25rem .625rem 1.75rem; }
+:root[data-layout='compact'] .aj::after { right: 1.25rem; }
+:root[data-layout='compact'] .aj-zi > b { font-size: 2.75rem; padding: .375rem 1.25rem .5rem; }

@@ -130,13 +130,13 @@ async function main(){
     await launch.locator('.jz-juan.kai .jz-gun[aria-label*="'+needle+'"]').waitFor();
     await launch.getByText('隔离的离线裁判预演',{exact:true}).click();
     console.log('selected original launch',sid);
-    const opening=page.locator('.q-juan').filter({has:page.locator('.opening')});
-    await opening.waitFor({state:'visible',timeout:180000});
-    await opening.locator('footer button').first().click();
+    await page.locator('.jz[data-step="open"]').waitFor({state:'visible',timeout:180000});
+    assert.equal(await launch.getByRole('button',{name:'收回来，另挑一卷'}).count(),0,'the grant is used up, no way back from the opening');
+    await launch.locator('.aj-zi').click();
     await page.waitForFunction(s=>GM?.sid===s&&GM.running===true&&window.__newui.game.refereeTrial.isWorld()&&document.querySelector('.q-clock .tuiyan')?.offsetParent,sid,{timeout:240000});
     console.log('settled as original player',sid);
-    // The normal transition still owns the title veil until map and desk settle.
-    await page.locator('.scr.scr-load.veil').waitFor({state:'hidden',timeout:180000});
+    // The table stays on top until map and desk settle.
+    await page.locator('.cj.on').waitFor({state:'hidden',timeout:180000});
     const welcome=page.getByRole('dialog',{name:'天下大势',exact:true});
     await welcome.waitFor({state:'visible',timeout:45000});
     assert.match(await welcome.innerText(),/离线裁判预演，不需要密钥/);

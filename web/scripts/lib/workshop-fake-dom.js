@@ -227,7 +227,9 @@ function installBrush() {
   document.createElement = (t) => {
     const el = make(t);
     if (t !== 'canvas') return el;
-    const pen = new Proxy({}, { get: (o, k) => (k in o ? o[k] : () => {}), set: (o, k, v) => { o[k] = v; return true; } });
+    // 量字给个十见方，调渐变给个接得住颜色的，别的动作应一声就是
+    const reply = { width: 10, actualBoundingBoxLeft: 0, actualBoundingBoxRight: 10, actualBoundingBoxAscent: 10, actualBoundingBoxDescent: 0, addColorStop() {} };
+    const pen = new Proxy({}, { get: (o, k) => (k in o ? o[k] : () => reply), set: (o, k, v) => { o[k] = v; return true; } });
     el.getContext = (kind) => (kind === '2d' ? pen : null);
     el.toDataURL = () => 'data:image/png;base64,';
     return el;

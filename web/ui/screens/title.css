@@ -50,14 +50,14 @@
   background: var(--paper-grain), linear-gradient(180deg, #f6eedb, #e8dabb); box-shadow: 0 0 0 1px rgba(42, 29, 20, .5), 0 .25rem .625rem rgba(60, 38, 16, .25); }
 
 /* ---------- 亮相：山先出来，再落字、钤印、写卷目 ---------- */
-.kai .tt-ti h1 > span { -webkit-mask: linear-gradient(118deg, #000 42%, transparent 58%) 0 0 / 260% 100% no-repeat; animation: tt-bi 1s var(--ease-in-out) 1.1s both; }
-.kai .tt-ti h1 > span + span { animation-delay: 1.75s; }
+.scr-title.kai .tt-ti h1 > span { -webkit-mask: linear-gradient(118deg, #000 42%, transparent 58%) 0 0 / 260% 100% no-repeat; animation: tt-bi 1s var(--ease-in-out) 1.1s both; }
+.scr-title.kai .tt-ti h1 > span + span { animation-delay: 1.75s; }
 @keyframes tt-bi { from { -webkit-mask-position: 100% 0; } to { -webkit-mask-position: 0 0; } }
-.kai .kuan p { -webkit-mask: linear-gradient(180deg, #000 45%, transparent 55%) 0 0 / 100% 230% no-repeat; animation: tt-kuan 1.3s linear 2.6s both; }
+.scr-title.kai .kuan p { -webkit-mask: linear-gradient(180deg, #000 45%, transparent 55%) 0 0 / 100% 230% no-repeat; animation: tt-kuan 1.3s linear 2.6s both; }
 @keyframes tt-kuan { from { -webkit-mask-position: 0 100%; } to { -webkit-mask-position: 0 0; } }
-.kai .yin { animation: tt-yin .34s cubic-bezier(.3, .8, .4, 1) 3.8s both; }
+.scr-title.kai .yin { animation: tt-yin .34s cubic-bezier(.3, .8, .4, 1) 3.8s both; }
 @keyframes tt-yin { from { opacity: 0; transform: scale(1.5); } 60% { opacity: 1; transform: scale(.96); } to { opacity: 1; transform: none; } }
-.kai .tt-mu > button { animation: tt-xian .8s var(--ease-out) both; animation-delay: calc(1.9s + var(--i, 0) * .16s); }
-.kai .tt-yu, .kai .demo-note { animation: tt-xian .8s var(--ease-out) 2.8s both; }
+.scr-title.kai .tt-mu > button { animation: tt-xian .8s var(--ease-out) both; animation-delay: calc(1.9s + var(--i, 0) * .16s); }
+.scr-title.kai .tt-yu, .scr-title.kai .demo-note { animation: tt-xian .8s var(--ease-out) 2.8s both; }
 @keyframes tt-xian { from { opacity: 0; } }
 :root[data-motion='less'] .scr-title :is(.tt-yan, .tt-yan path, .kai *, h1 > span, .kuan p, .yin, .tt-mu > button, .tt-yu, .demo-note) { animation: none; -webkit-mask: none; }

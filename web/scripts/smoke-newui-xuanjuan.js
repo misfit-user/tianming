@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 'use strict';
 // 选卷（web/ui/screens/xuanjuan.js）：一个剧本一卷手卷。总有一卷展着，点别的、按左右键就换；舆图只给展着的那一卷画，画过不再画；
-// 眼下的模型接不住这一卷，入卷之前先说。界面用真的，内核与舆图给个记事的替身。
+// 眼下的模型接不住这一卷，入卷之前先说。入了卷，开场白接在画后头展，看完落座，或是合上另挑一卷。界面用真的，内核与舆图给个记事的替身。
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { installFakeDom, copyModules } = require('./lib/workshop-fake-dom.js');
+const { installFakeDom, installBrush, copyModules } = require('./lib/workshop-fake-dom.js');
 
 let passed = 0;
 function check(cond, msg) {
@@ -16,6 +16,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
   installFakeDom();
+  installBrush();
   globalThis.location = new URL('file:///game/index.html?ui=new');
   document.fonts.load = async () => [];
   const El = Object.getPrototypeOf(document.body);
@@ -35,7 +36,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
       { id: 'c', name: '我的一卷·初稿', era: '大明·天启八年', role: '', background: '', official: false }];
     const vols = { a: world('明'), b: world('宋'), c: { own: '', heart: null, needs: null, hero: null, realms: [] } };
     let key = true, fit = null, broken = false, slow = 0;
+    const ears = new Set();
     const game = {
+      on: (name, fn) => { ears.add([name, fn]); }, emit: (name, x) => ears.forEach(([n, fn]) => { if (n === name) fn(x); }), perspective: () => null,
       scenarios: () => books, volume: (id) => vols[id], fitFor: (id) => (fit && fit.id === id ? fit : null), config: { aiConfig: () => ({ configured: key }) }
     };
     const map = {
@@ -111,17 +114,65 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
     // ———— 入卷 ————
     log.length = 0;
-    all(el, (x) => x.getAttribute('role') === 'radio').find((x) => words(x) === '史实').click();
-    const ru = el.find((x) => x.has('jz-ru'));
+    const mode = (t) => all(el, (x) => x.getAttribute('role') === 'radio').find((x) => words(x) === t), ru = el.find((x) => x.has('aj-zi')), jian = el.find((x) => x.has('aj-ye'));
+    mode('史实').click();
     ru.click();
     ru.click();
     rolls()[0].click();
     press('Escape');
+    await wait(30);
     check(log.join() === '开 c strict_hist false' && open()[0] === juans()[2] && shelf.opened, '入的是展着的那一卷，照圈着的推演之法；一卷只开一回，开的当口别的都不动：' + log);
     shelf.resume();
     document.activeElement = null;
     press('Enter');
+    await wait(30);
     check(log.length === 2 && log[1] === log[0], '没开成，卷还展着，能再入');
+    shelf.resume();
+
+    // ———— 开场白接在画后头 ————
+    log.length = 0;
+    rolls()[1].click();
+    await wait(200);
+    const scene = (o) => ({ opening: '建炎元年八月初，秋风起。黄河以北尽失。', perspective: { tier: 'official', posts: [{ name: '枢密使' }] }, player: { clean: '韩某', title: '枢密使', portrait: '', bio: '' }, eyes: [{ ti: '南幸扬州·还都东京之争' }], begin: () => log.push('落座'), leave: () => log.push('不开了'), ...o });
+    ru.click();
+    game.emit('kernel:loading', { text: '读取官方剧本...', pct: 5 });
+    check(words(jian).includes('检阅卷宗'), '读着卷，笺上写着办到哪一步：' + words(jian));
+    await wait(30);
+    await shelf.read(scene());
+    check(open()[0].has('bai') && words(inside('kc')).includes('秋风起') && words(ru) === '視事' && words(jian).includes('以韩某之身入局'), '画后头接着展出开场白，笺上的大字照所入之身换：' + words(ru) + words(jian));
+    rolls()[0].click();
+    check(open()[0] === juans()[1], '看着开场白，别的卷点不动');
+    press('Escape');
+    await wait(30);
+    check(log.join() === '开 b strict_hist false,不开了' && !open()[0].has('bai') && shelf.opened && words(ru) === '入卷' && mode('史实').getAttribute('aria-checked') === 'true', '合上：回到画上，这一局作废，笺上照旧是入卷，推演之法还圈着原先那个：' + log);
+    rolls()[0].click();
+    rolls()[1].click();
+    check(open()[0] === juans()[1], '又能换卷了');
+
+    log.length = 0;
+    ru.click();
+    await wait(30);
+    await shelf.read(scene());
+    await wait(30);
+    check(all(open()[0], (x) => x.has('kc')).length === 1, '再入一回，开场白不会接着两段');
+    all(open()[0], (x) => x.has('jz-you'))[0].click();
+    check(log.pop() === '不开了', '点右头收着的画，也是合上');
+    ru.click();
+    await wait(30);
+    await shelf.read(scene(), false);
+    press('Escape');
+    check(el.dataset.step === 'open' && !all(open()[0], (x) => x.has('jz-you') && x.tagName === 'BUTTON').length, '只许开一回的那种，看了开场白就不能合上');
+    log.length = 0;
+    ru.click();
+    check(!open()[0].has('bai') && !log.length, '落座：先走回画上');
+    await wait(30);
+    check(log.join() === '落座', '画面换过了，才把主线程交给内核');
+    game.emit('kernel:loading', { text: '初始化地方区划...', pct: 20 });
+    game.emit('kernel:loading', { text: '[NPC] cache', pct: 30 });
+    check(words(jian).endsWith('勘定州县'), '内核的开发口吻不上笺：' + words(jian));
+    press('Escape');
+    check(log.join() === '落座' && shelf.opened, '落着座，按键不管用');
+    rolls()[0].click();
     shelf.resume();
     log.length = 0;
     press('Escape');
@@ -138,7 +189,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     check(open().length === 1 && open()[0] === juans()[1], '头一卷还没自己展开就点了别的，依点的那一卷');
     shelf.close();
     await wait(0);
-    check(!el.has('on') && !juans().length, '落座时墨幕铺着，当下就撤');
+    check(!el.has('on') && !juans().length, '落了座，案面已经淡去，当下就撤');
 
     // ———— 画不成、没有卷 ————
     broken = true;
@@ -146,6 +197,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await wait(620);
     check(open()[0] === juans()[1] && inside('jz-tu').has('wu') && words(inside('jz-tu')) === '舆图没能画出来', '点名要的那一卷先展开；舆图画不成，写明白，卷照样能入：' + words(inside('jz-tu')));
     ru.click();
+    await wait(120);
     check(log.pop() === '开 b strict_hist false', '照样入得');
     shelf.resume();
     broken = false;

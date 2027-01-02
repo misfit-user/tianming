@@ -6,7 +6,8 @@
 //      读空档清空防串档、回合提交剥离快照、读档回滚保原选、开新局不串选
 //   3. 奏疏未落签批语草稿（game.docket + _tmNewUiMemorialBridge）：存档落 GM._memorialDrafts（不改活 GM）、
 //      重启读档还原、读空档清空不反盖旧档、旧御案 memorialReplies 兜底与清空不复活、回合提交清稿、读档回滚保原稿、附身双角保全
-//   4. 借视角 viewAs 离局/读档复位；舆图 layerCache / settleCache 跨剧本同回合（同 _tmLoadGen）不串缓存；问天跨档隐藏旧 _wtPending
+//   4. 看完开场白又合上：这一局作废，开局那边回话 false，再开照常
+//   5. 借视角 viewAs 离局/读档复位；舆图 layerCache / settleCache 跨剧本同回合（同 _tmLoadGen）不串缓存；问天跨档隐藏旧 _wtPending
 'use strict';
 
 const assert = require('assert/strict');
@@ -154,6 +155,7 @@ function check(cond, msg) {
       document: documentStub,
       startGame: () => {},
       doActualStart: () => {},
+      _tmShowOpeningCeremony: () => {},
       _endTurnInternal: () => {},
       backToLaunch: () => true,
       addEventListener() {},
@@ -259,6 +261,8 @@ function check(cond, msg) {
     for (const n of ['_tmSaveSnapshotSkipKeys', '_autoSaveSnapshotGM', '_prepareGMForSave', '_buildSaveState', '_restoreSavedFields', '_tmCaptureLoadTransaction', '_tmRestoreLoadTransaction']) {
       vm.runInContext(extractFn(lifecycleSrc, n), ctx, { filename: 'tm-save-lifecycle.js' });
     }
+    const startSrc = fs.readFileSync(path.join(WEB, 'tm-patches-start.js'), 'utf8');
+    for (const n of ['_tmCancelPendingStartRequest', '_tmStartRequestCurrent']) windowStub[n] = vm.runInContext('(' + extractFn(startSrc, n) + ')', ctx, { filename: 'tm-patches-start.js' });
     for (const n of ['_endTurn_stripCommittedDraftsFromSnapshot', '_endTurn_clearCommittedInputs']) {
       vm.runInContext(extractFn(renderSrc, n), ctx, { filename: 'tm-endturn-render.js' });
     }
@@ -439,6 +443,17 @@ function check(cond, msg) {
     game.setViewAs('袁崇焕');
     await game.leave();
     check(game.viewAs === null, '离局（game.leave）自动复位借视角 viewAs');
+
+    // 看完开场白又合上：这一局作废，回话 false；再开一回，照常入局
+    const begun = [];
+    let token = 0, watch = null;
+    bus.on('game:opening', (o) => watch(o));
+    windowStub.startGame = (sid) => { token = windowStub._tmCancelPendingStartRequest(); windowStub._tmShowOpeningCeremony({ name: '甲卷', opening: '秋风起' }, sid, token); };
+    windowStub.doActualStart = (sid) => { begun.push(sid); hooks.emit('enterGame:after'); };
+    watch = (o) => { o.leave(); o.begin(); };
+    check(await game.newGame('sc-a') === false && !begun.length && !windowStub._tmStartRequestCurrent(token), '合上开场白：回话 false，内核那一趟作废，再催也不入局');
+    watch = (o) => { o.begin(); o.leave(); };
+    check(await game.newGame('sc-a') !== false && begun.join() === 'sc-a' && windowStub._tmStartRequestCurrent(token), '再开一回，看完入局；入了局就合不上了');
 
     // 官方剧本玩过一局，内存里换成了全文、挪到末尾、不再带懒加载的记号：回到启幕仍认得它是官方卷，照旧排在它的次序上
     const keptP = windowStub.P;

@@ -1,0 +1,31 @@
+/* 开场白：接在画后头的题跋（kaichang.js）。墨直接写在绢上，像也画在绢上，四边化进去。
+   次第：先展（--deng，展到位要多久），再一段一段点朱，眼前之事逐件圈点，像慢慢显出来，末了钤印 */
+.kc { --deng: 1.5s; --pai: .16s; position: relative; display: flex; flex-direction: row-reverse; height: 100%; color: #20150d; }
+.kc > * { flex: none; }
+.kc h3 { margin: 0 0 0 2.5rem; writing-mode: vertical-rl; font: 400 min(4.5rem, (100cqh - 3.5rem) / (var(--z) * 1.05))/1.15 var(--f-shu); letter-spacing: .04em; color: #1a110b; }
+.kc-wen { writing-mode: vertical-rl; font: 400 max(1.375rem, 14px)/1.9 var(--f-kai); letter-spacing: .05em; }
+.kc-wen p { margin: 0; }
+/* 段头一点朱，悬在天头上：各段的字还是齐着一线起 */
+.kc-wen p::before { content: ''; display: inline-block; width: .4em; height: .4em; margin-block: 0; margin-inline: -.9em .5em; border-radius: 50%; background: #a3281b; animation: kc-dian .28s var(--ease-out) calc(var(--deng) + var(--i) * var(--pai)) both; }
+@keyframes kc-dian { from { opacity: 0; transform: scale(2.2); } 60% { opacity: 1; transform: scale(.85); } }
+/* 名字、小传在上，眼前之事在下；高处不够，眼前之事就挪到左边去 */
+.kc-ren { writing-mode: vertical-rl; display: flex; flex-flow: row wrap; height: 100%; margin-right: 2.5rem; }
+.kc-ren > div { display: flex; flex-direction: column; }
+.kc-ren h3 { margin: 0 0 0 .75rem; font-size: min(4.25rem, 56cqh / (var(--z) * 1.19)); }
+.kc-ren h3 small { margin-bottom: 1rem; font: 400 max(1.25rem, 13px)/1 var(--f-kai); letter-spacing: .24em; color: #4a3626; }
+.kc-ren p { margin: 0; max-height: 20rem; font: 400 max(1.0625rem, 13px)/1.8 var(--f-kai); letter-spacing: .04em; color: #4a3626; }
+.kc-ren ol { margin: auto 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 1.125rem; }
+.kc-ren ol small { font: 400 max(1.0625rem, 13px)/1.6 var(--f-kai); letter-spacing: .3em; color: #a3281b; }
+.kc-ren li { display: flex; align-items: flex-end; }
+.kc-ren li b { font: 400 1.875rem/1.3 var(--f-shu); letter-spacing: .06em; text-emphasis: open circle #a3281b; text-emphasis-position: over right; }
+.kc-ren li span { margin: .5rem 0 0 .3125rem; font: 400 max(1.0625rem, 13px)/1.6 var(--f-kai); letter-spacing: .08em; color: #4a3626; }
+/* 像的四边：像颜料洇在绢上，不齐；脸上那一片不洇 */
+.kc-xiang { --yun: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 448 696' preserveAspectRatio='none'%3E%3Cfilter id='y' x='-20%25' y='-20%25' width='140%25' height='140%25'%3E%3CfeGaussianBlur in='SourceGraphic' stdDeviation='30' result='a'/%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.011 .009' numOctaves='5' seed='7' result='b'/%3E%3CfeDisplacementMap in='a' in2='b' scale='150' xChannelSelector='R' yChannelSelector='G'/%3E%3CfeGaussianBlur stdDeviation='5'/%3E%3C/filter%3E%3Cellipse cx='232' cy='345' rx='158' ry='268' filter='url(%23y)'/%3E%3Cfilter id='m' x='-40%25' y='-40%25' width='180%25' height='180%25'%3E%3CfeGaussianBlur stdDeviation='26'/%3E%3C/filter%3E%3Cellipse cx='230' cy='205' rx='92' ry='128' filter='url(%23m)'/%3E%3C/svg%3E"); position: relative; width: 26rem; margin: -1.5rem 0 -1.5rem -1.5rem; }
+.kc-xiang.wu { width: 5rem; }
+.kc-xiang img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; mix-blend-mode: multiply; -webkit-mask: var(--yun) 0 0 / 100% 100%, linear-gradient(90deg, transparent, #000 9%, #000 91%, transparent); -webkit-mask-composite: source-in; animation: kc-xian 2.2s var(--ease-in-out) calc(var(--deng) - .3s) both; }
+@keyframes kc-xian { from { opacity: 0; } }
+.kc .yin { position: absolute; left: 1rem; bottom: 2.5rem; animation: kc-yin .34s cubic-bezier(.3, .8, .4, 1) calc(var(--deng) + var(--n) * var(--pai) + .5s) both; }
+.kc .yin > canvas { display: block; width: 3.25rem; height: 3.25rem; }
+@keyframes kc-yin { from { opacity: 0; transform: scale(1.5); } 60% { opacity: 1; transform: scale(.96); } }
+:root[data-layout='compact'] .kc-wen p::before { margin-inline: -.68em .28em; }
+:root[data-motion='less'] .kc * { animation: none; }

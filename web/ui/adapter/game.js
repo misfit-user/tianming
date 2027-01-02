@@ -117,11 +117,13 @@ function scenarios() {
 }
 
 // 等某个事件，或超时、或内核报错（toast）时失败
-function until(event, { timeoutMs = 120000, failOn = null } = {}) {
+// quit：等的当口出了这件事，回话 false
+function until(event, { timeoutMs = 120000, failOn = null, quit = '' } = {}) {
   return new Promise((resolve, reject) => {
     const offs = [];
     const done = (fn, v) => { offs.forEach((off) => off()); fn(v); };
     offs.push(bus.on(event, (p) => done(resolve, p)));
+    if (quit) offs.push(bus.on(quit, () => done(resolve, false)));
     if (failOn) offs.push(bus.on('kernel:toast', (t) => { if (failOn.test(t.text)) done(reject, new Error(t.text)); }));
     const timer = setTimeout(() => done(reject, new Error(`等 ${event} 超时`)), timeoutMs);
     offs.push(() => clearTimeout(timer));
@@ -129,7 +131,7 @@ function until(event, { timeoutMs = 120000, failOn = null } = {}) {
 }
 
 // 开新局。opts：difficulty、useMap（用剧本地图，默认是）、gameMode（yanyi 演义 / strict_hist 严格史实）、refText、saveName。
-// 与老界面开局弹窗一样先把选项放进内核约定的几处，再调内核 startGame；进入游戏（enterGame 之后）时兑现
+// 与老界面开局弹窗一样先把选项放进内核约定的几处，再调内核 startGame；进入游戏（enterGame 之后）时兑现；看完开场白又合上了（opening 的 leave()），回话 false
 async function newGame(sid, { difficulty, useMap = true, gameMode = 'yanyi', refText = '', saveName, rehearsal = false } = {}) {
   await boot();
   if (!rehearsal && rehearse()?.partition()) throw new Error('此窗口只供独立离线预演。普通开卷请用正常窗口。');
@@ -150,10 +152,11 @@ async function newGame(sid, { difficulty, useMap = true, gameMode = 'yanyi', ref
   if (w.GM) w.GM.saveName = name;
   w._pendingSaveName = name;
   if (rehearsal && !rehearse()?.expect(rehearsalLease)) throw new Error('预演开卷资格已失效。');
-  const entered = until('game:entered', { timeoutMs: 600000, failOn: /未找到|剧本错误|剧本加载失败|剧本校验失败|已取消/ });
+  const entered = until('game:entered', { timeoutMs: 600000, failOn: /未找到|剧本错误|剧本加载失败|剧本校验失败|已取消/, quit: 'game:opening-left' });
   try {
     await w.startGame(sid);
     const result = await entered;
+    if (result === false) return false;
     if (rehearsal && (perspective().previewing || !await rehearse()?.bind(rehearsalLease)))
       throw new Error('已开卷，但未能核定隔离的传统回合与本位，裁判预演未开启。');
     return result;

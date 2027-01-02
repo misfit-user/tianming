@@ -11,7 +11,7 @@ async function ready(p, url, settle = 2000) {
   await wait(settle);
 }
 
-// at：走到「pick」（选卷，那一卷已展开）、「opening」（开场白）时叫一声，拍照用
+// at：走到「pick」（选卷，那一卷已展开）、「opening」（开场白，接在那一卷的画后头，已展到位）时叫一声，拍照用
 async function enter(p, which, { timeout = 300000, settle = 6000, at = async () => {} } = {}) {
   const click = (sel) => p.evaluate((s) => document.querySelector(s)?.click(), sel);
   await click('.board button.primary');
@@ -24,12 +24,12 @@ async function enter(p, which, { timeout = 300000, settle = 6000, at = async () 
   if (!name) throw new Error(`案上没有这一卷：${which}`);
   await wait(1500);
   await at('pick');
-  await click('.jz-ru');
-  await p.waitForSelector('.opening', { timeout: 120000 });
-  await wait(1500);
+  await click('.aj-zi');                                      // 入卷
+  await p.waitForSelector('.jz[data-step="open"]', { timeout: 120000 });
+  await wait(4500);
   await at('opening');
-  await click('.q-juan footer .q-yapai');
-  await p.waitForSelector('.scr-desk.on', { timeout });
+  await click('.aj-zi');                                      // 臨朝、视事……字随身份，钮还是那一个
+  await p.waitForFunction(() => document.querySelector('.scr-desk.on') && !document.querySelector('.cj.on'), null, { timeout });      // 主画面上来了，案面也撤了
   await wait(settle);
 }
 

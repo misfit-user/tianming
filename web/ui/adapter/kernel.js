@@ -60,7 +60,7 @@ export function legacy(name) {
   return originals[name] || w[name];
 }
 
-// 开场仪典：剧本、身份、开局戏眼、开场白交给新前端；新前端演完调 begin() 继续内核原流程（doActualStart）
+// 开场仪典：剧本、身份、开局戏眼、开场白交给新前端；新前端演完调 begin() 继续内核原流程（doActualStart），或调 leave() 不开了
 function installOpening() {
   swap('_tmShowOpeningCeremony', () => function (sc, sid, token) {
     if (typeof w._tmStartRequestCurrent === 'function' && !w._tmStartRequestCurrent(token)) return;
@@ -78,6 +78,13 @@ function installOpening() {
         if (done) return;
         cleanup();
         w.doActualStart(sid, token);
+      },
+      // 看完又合上，不开了：此刻局还没建，作废这一场就回到没开局的样子
+      leave() {
+        if (done) return;
+        cleanup();
+        w._tmCancelPendingStartRequest();
+        bus.emit('game:opening-left', { sid });
       }
     });
   });

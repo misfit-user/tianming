@@ -5,8 +5,10 @@ import { hant } from '../../core/hant.js';
 
 const tou = () => [h('i.tou'), h('i.tou')];
 
-// big、small：题签上的一大行、一小行；mark：画在纸背上的记号（没有就不给）
+// 只露纸背的一截（展着的卷，两头都是它）。mark：画在纸背上的记号（没有就不给）
+export const zhibei = (mark) => h('span.bei', tou(), mark);
+// big、small：题签上的一大行、一小行
 export const juanshen = (big, small, mark) => [
-  h('span.bei', tou(), mark),
+  zhibei(mark),
   h('span.jin', tou(), h('i.gan'), h('span.qian', h('b', hant(big)), small ? h('small', hant(small)) : null), h('i.dai'))
 ];

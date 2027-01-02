@@ -76,7 +76,12 @@ export async function startApp(root) {
   game.on('ui:settings', () => openSettings());
   const title = createTitle({
     root, stage, map, vista, study, game,
-    onEnter: async () => { title.hide(); await desk.show(); await desk.home(); showWelcome({ game, profile: () => desk.profile }); }
+    onEnter: async (lift) => {
+      title.hide();
+      try { await desk.show(); await desk.home(); } catch (err) { desk.hide(); throw err; }
+      await lift();
+      showWelcome({ game, profile: () => desk.profile });
+    }
   });
   // 启幕先落在幕后（一片绢色），再撤幕：山在绢色里慢慢出来
   await title.show();

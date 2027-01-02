@@ -199,7 +199,8 @@ const place = (name) => ({ type: 'region', id: 'r-' + name, name });
   });
 
   await test('说谎只他自己记着实情，旁人和案外都读不到；被拦下的他也记得缺什么', () => {
-    const r = go({ who: wei, kind: '见', to: cui, text: '问册子', said: [{ who: wei, text: '册子已进呈' }], lie: { truth: '册子还在厂里', to: cui.name, claim: '已进呈' } });
+    const r = go({ who: wei, kind: '见', to: cui, text: '册子已进呈', lie: { truth: '册子还在厂里', to: cui.name, claim: '已进呈' } });
+    assert.ok(!own(tq, cui).includes('册子已进呈'), '还没见着，话没听见'); go({ who: cui, kind: '见', sub: '应见', cause: r.id, text: '那便好' });
     assert.ok(own(tq, wei).includes('册子还在厂里')); assert.ok(!own(tq, cui).includes('还在厂里')); assert.ok(own(tq, cui).includes('册子已进呈'));
     const lie = tq.TM.OwnRecord.of(G, wei).find((e) => e.ref === r.id + ':lie');
     assert.equal(lie.layer, 'mind'); assert.equal(Array.from(lie.knowers || []).length, 0, '心思一格没有知情人');
@@ -211,11 +212,13 @@ const place = (name) => ({ type: 'region', id: 'r-' + name, name });
   await test('亲历的事记着还有谁知道、怎么知道的；告诉了别人，那人从这天起也知道，记得听谁说的', () => {
     const r = go({ who: wei, kind: '见', to: cui, secret: true, text: '密议撤换宣大总督' });
     const entry = () => tq.TM.OwnRecord.of(G, wei).find((e) => e.ref === r.id);
-    assert.equal(Array.from(entry().knowers, (k) => k.name + k.how).join(), '崔呈秀当面');
+    assert.equal(Array.from(entry().knowers, (k) => k.name + k.how).join(), '崔呈秀门上报');
+    assert.equal(Acts.tell(G, r.id, { to: yang, from: wei }).ok, true); assert.match(own(tq, yang), /魏忠贤密会崔呈秀/); assert.ok(!own(tq, yang).includes('宣大总督'), '还没见着，话没说出口'); assert.equal(go({ who: cui, kind: '见', sub: '应见', cause: r.id, text: '公公所虑极是' }).whyNot, undefined);
+    assert.equal(Array.from(entry().knowers, (k) => k.name + k.how).join(), '崔呈秀当面,杨鹤听说');
     assert.equal(Acts.tell(G, r.id, { to: hu, from: wang }).ok, false, '自己不知道的告诉不了人');
     assert.equal(Acts.tell(G, r.id, { to: hu, from: cui }).ok, true);
     assert.match(own(tq, hu), /听崔呈秀说，魏忠贤密会崔呈秀/);
-    assert.equal(Array.from(entry().knowers, (k) => k.name).join(), '崔呈秀,胡廷宴');
+    assert.equal(Array.from(entry().knowers, (k) => k.name).join(), '崔呈秀,杨鹤,胡廷宴');
     assert.ok(!own(tq, wang).includes('宣大总督'));
   });
 
@@ -265,7 +268,7 @@ const place = (name) => ({ type: 'region', id: 'r-' + name, name });
     await A.reload(tq);
     assert.equal(Array.from(tq.TM.Acts.pending(tq.GM), (p) => p.key).sort().join(), before);
     await A.walk(tq, 30);
-    assert.ok(own(tq, A.who(tq, '崔呈秀')).includes('三日内压下'));
+    assert.ok(tq.TM.OwnRecord.text(tq.GM, A.who(tq, '崔呈秀'), { topic: '压下册子' }).includes('三日内压下'));
     assert.ok(tq.TM.OwnRecord.text(tq.GM, A.who(tq, '魏忠贤'), { topic: '册子' }).includes('册子还在厂里'), '隔了一个月，说起册子还记得自己瞒了什么');
   });
 

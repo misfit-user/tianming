@@ -864,11 +864,11 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-api-settings.js?v=20260928-release1353"></script>
 <script src="tm-call-retry-policy.js?v=20260928-release1353"></script>
 <script src="tm-sim-time.js?v=20260930-character-travel"></script>
-<script src="tm-ai-infra-json.js?v=20270101-retire-engines12"></script>
-<script src="tm-ai-infra-retry.js?v=20270101-retire-engines12"></script>
-<script src="tm-ai-infra.js?v=20270101-retire-engines12"></script>
+<script src="tm-ai-infra-json.js?v=20270102-actor-merge"></script>
+<script src="tm-ai-infra-retry.js?v=20270102-actor-merge"></script>
+<script src="tm-ai-infra.js?v=20270102-actor-merge"></script>
 <!-- 勿动位置·第二十三拆：json → infra → model-detect 必须连续按序装载(顶层函数型保序切割) -->
-<script src="tm-ai-infra-model-detect.js?v=20270101-retire-engines12"></script>
+<script src="tm-ai-infra-model-detect.js?v=20270102-actor-merge"></script>
 <script src="tm-ai-continuation.js?v=20261108-continue1"></script><!-- 断处续·中转掐断的 JSON 回答接着写·回合推演(_callEndturnAI)调用期取用·只做文本与请求体 -->
 <script src="tm-ai-infra-conversation.js?v=20261206-referee1d2"></script><!-- 多轮调法 callAIConversation·推演两分的裁判用·发整条对话、思考原样带回、中转不认工具改走文字、后补的话另起一块不改原话·调用期取用接口层·推1a 起还没有地方调它 -->
 <script src="tm-memory-trace.js?v=20260928-release1353"></script>
@@ -899,7 +899,7 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-edict-lifecycle.js?v=20270101-retire-engines12"></script>
 <script src="tm-edict-efficacy.js"></script>
 <script src="tm-edict-outcomes.js?v=20270101-retire-engines12"></script>
-<script src="tm-matters.js?v=20261231-retire-engines11"></script><!-- 事的容器(甲1a)·只读把旧账整理成案单存 GM.matters·开关 mattersLedgerEnabled 默认关 -->
+<script src="tm-matters.js?v=20270102-actor-merge"></script><!-- 事的容器(甲1a)·只读把旧账整理成案单存 GM.matters·开关 mattersLedgerEnabled 默认关 -->
 <script src="tm-turn-ledger-facts.js?v=20261107-ledgerfacts1"></script><!-- 本回合账目实变·只读·史官成文(sc1d)时交给史官的数目依据 -->
 <script src="tm-edict-effects.js?v=20270101-retire-engines12"></script>
 <!-- 2026-04-30 Phase 4.1 时间工具：回合→干支年月日/相对时间/时辰 -->
@@ -1035,8 +1035,8 @@ console.log('天命游戏脚本开始加载...');
 <script src="tm-player-settings.js?v=20261230-actor-merge"></script>
 <script src="tm-player-core.js?v=20270101-retire-engines12"></script>
 <script src="tm-courier-letters.js?v=20270101-retire-engines12"></script>
-<script src="tm-act-kinds.js?v=20261230-actor-review"></script><!-- 行动的种类目录(推演两分·演1)·八种，每种六格 -->
-<script src="tm-acts.js?v=20261230-actor-review"></script><!-- 行动单(推演两分·演1)·所有人做事用同一张单子·须在鸿雁之后(同一封信先认鸿雁那本) -->
+<script src="tm-act-kinds.js?v=20270102-actor-meet"></script><!-- 行动的种类目录(推演两分·演1)·八种，每种六格 -->
+<script src="tm-acts.js?v=20270102-actor-meet"></script><!-- 行动单(推演两分·演1)·所有人做事用同一张单子·须在鸿雁之后(同一封信先认鸿雁那本) -->
 <script src="tm-hongyan-office.js?v=20270101-retire-engines12"></script>
 <script src="tm-game-ui-shell.js?v=20270101-retire-engines12"></script>
 <script src="tm-hongyan-edict-ui.js?v=20270101-retire-engines12"></script>
@@ -1435,10 +1435,11 @@ console.log('天命游戏脚本开始加载...');
 <!-- 推演按视角内核（换人·换3，2026-12-06）：世界层与视角层两分、上场两圈、三档词表、皇帝AI粗办与年谱邸报 -->
 <script src="tm-perspective-infer.js?v=20261206-perspective-phase3"></script>
 <script src="tm-actor-log.js?v=20261229-actor-kernel"></script><!-- 演员日志的本机存处(推演两分·演2) -->
-<script src="tm-actor-mind.js?v=20261229-actor-model"></script><!-- 演员线·他心里的东西:交接、扮演想法、常例、对人的看法 -->
-<script src="tm-actor-inbox.js?v=20261230-actor-review"></script><!-- 演员线·今天有什么到了谁手里 -->
-<script src="tm-actors.js?v=20261230-actor-review"></script><!-- 演员内核(推演两分·演2)·挂在日拍上·须在时间线、行动单、驿递、按视角推演之后 -->
-<script src="tm-actor-model.js?v=20261230-actor-review"></script><!-- 演员调模型(推演两分·演3)·拼他的请求、读他交回的主意 -->
+<script src="tm-actor-mind.js?v=20270102-actor-meet"></script><!-- 演员线·他心里的东西:交接、扮演想法、常例、对人的看法 -->
+<script src="tm-actor-inbox.js?v=20270102-actor-meet"></script><!-- 演员线·今天有什么到了谁手里 -->
+<script src="tm-actors.js?v=20270102-actor-meet"></script><!-- 演员内核(推演两分·演2)·挂在日拍上·须在时间线、行动单、驿递、按视角推演之后 -->
+<script src="tm-actor-model.js?v=20270102-actor-meet"></script><!-- 演员调模型(推演两分·演3)·拼他的请求、读他交回的主意 -->
+<script src="tm-actor-meet.js?v=20270102-actor-meet"></script><!-- NPC 之间的见(推演两分·演4)·说完了的整理一份纪要·须在演员调模型之后 -->
 <script src="tm-circuit-governance.js?v=20260928-release1353"></script>
 <script src="tm-circuit-governor-effects.js?v=20260928-release1353"></script>
 <!-- 地图标签几何/碰撞由正式地图首次渲染时通过 TM.Features 加载；地图可先用安全 fallback。 -->

@@ -77,13 +77,13 @@ const courierModules=['tm-courier-letters.js'];
 courierModules.forEach(name=>{assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once');assert(scriptNames.indexOf(name)<scriptNames.indexOf('tm-hongyan-office.js'),name+' precedes hongyan letter UI/service');assert(scriptNames.indexOf(name)<scriptNames.indexOf('tm-clock.js'),name+' precedes clock daily delivery hook');});
 // 本人言行记录（推演两分·演0）：紧跟人物实体，先于向它登记来处的驿递私信
 // 行动单（演1）：紧跟驿递私信；目录在前、单子在后，都要先于奏疏、问对这些补记单子的地方
-const actorModules=['tm-own-record.js','tm-act-kinds.js','tm-acts.js','tm-actor-log.js','tm-actor-mind.js','tm-actor-inbox.js','tm-actors.js','tm-actor-model.js'];
+const actorModules=['tm-own-record.js','tm-act-kinds.js','tm-acts.js','tm-actor-log.js','tm-actor-mind.js','tm-actor-inbox.js','tm-actors.js','tm-actor-model.js','tm-actor-meet.js'];
 actorModules.forEach(name=>assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once'));
 assert.strictEqual(scriptNames.indexOf('tm-own-record.js'),scriptNames.indexOf('tm-person.js')+1,'own record follows the person entity');
 assert(scriptNames.indexOf('tm-own-record.js')<scriptNames.indexOf('tm-courier-letters.js'),'own record precedes the ledgers that register with it');
 ['tm-act-kinds.js','tm-acts.js'].forEach((name,i)=>assert.strictEqual(scriptNames.indexOf(name),scriptNames.indexOf('tm-courier-letters.js')+1+i,name+' sits right after the courier letters'));
 // 演员内核（演2）：挂在日拍上，要时间线、按视角推演先装好；日志、心里的东西、收件在前，内核在后，调模型的（演3）接在内核上
-['tm-actor-log.js','tm-actor-mind.js','tm-actor-inbox.js','tm-actors.js','tm-actor-model.js'].forEach((name,i)=>assert.strictEqual(scriptNames.indexOf(name),scriptNames.indexOf('tm-perspective-infer.js')+1+i,name+' sits right after the perspective cast'));
+['tm-actor-log.js','tm-actor-mind.js','tm-actor-inbox.js','tm-actors.js','tm-actor-model.js','tm-actor-meet.js'].forEach((name,i)=>assert.strictEqual(scriptNames.indexOf(name),scriptNames.indexOf('tm-perspective-infer.js')+1+i,name+' sits right after the perspective cast'));
 // 附身引擎（换人·换1）：紧跟时钟执行器装载，依赖 tm-indices.js 与 tm-clock.js
 const possessModules=['tm-player-possess.js'];
 possessModules.forEach(name=>{assert.strictEqual(scriptNames.filter(src=>src===name).length,1,name+' loads once');assert(scriptNames.indexOf(name)>scriptNames.indexOf('tm-indices.js'),name+' follows player indices');assert(scriptNames.indexOf(name)>scriptNames.indexOf('tm-clock.js'),name+' follows clock executor');});

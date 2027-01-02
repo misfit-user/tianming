@@ -140,11 +140,14 @@
     title: function (s) { return (s.verdict || '批') + '了' + (s.title ? '「' + s.title + '」' : '来文'); }
   });
 
-  // ─── 见：同在一地才见得成。说出口的话成为在场者的共知 ───
+  // ─── 见：同在一地才见得成。先登门，见不见由对方定，他另交一张「应见」「不见」；说出口的话成为在场者的共知，想探的、想瞒的只归本人（演4）───
+  var DOOR = /^(应见|不见)$/;
+  function audience(sheet) { return /^(问对|求见)$/.test(sheet.sub); }
   register('见', {
     who: channel('jian'),
     check: function (G, sheet, ctx) {
       var to = people(sheet), bad = '';
+      if (DOOR.test(sheet.sub)) return !TM.Acts.atDoor(G, sheet.cause, ctx.ch) ? no('门上没有等他见的这一位') : sheet.sub === '应见' && !sheet.text ? no('没写当面说的话') : OK;
       if (!to.length) return no('没写见谁');
       to.forEach(function (t) {
         var ch = charOf(G, t);
@@ -155,11 +158,23 @@
       });
       return bad ? no(bad) : OK;
     },
-    act: function (G, sheet) { return { ok: true, did: [{ what: '见了面', at: sheet.at }], arrivals: [] }; },
-    // 问对是玩家当面问、他当面答，说完就完了；登门去见、密会谈出什么结果归裁判
-    leave: function (s) { return s.sub === '问对' ? [] : [{ from: '会面', title: (s.secret ? '密会' : '见') + names(s) + '，谈出什么结果' }]; },
-    news: function (s) { return local(s, s.who.name + '过访' + names(s)); },
-    title: function (s) { return (s.secret ? '密会' : '见') + names(s); }
+    act: function (G, sheet, ctx) {
+      var me = TM.Player && TM.Player.getCharacter(G), up, r;
+      if (DOOR.test(sheet.sub)) { TM.Acts.answerVisit(G, sheet.cause, ctx.ch, sheet); return { ok: true, did: [{ what: sheet.sub === '应见' ? '见了面' : '没有见', at: sheet.at }], arrivals: [] }; }
+      // 求见玩家的，递进问对的「待见」名单，见不见由玩家
+      up = people(sheet).filter(function (t) { return sameId(t, me); })[0];
+      if (up) {
+        r = typeof root.executeSeekAudienceBehavior === 'function' ? root.executeSeekAudienceBehavior(ctx.ch, null, { reason: sheet.text || '请见陈事', topic: sheet.title, actionId: sheet.id }) : null;
+        if (!r || r.outcome !== 'submitted') return no('递不进求见的名帖' + (r && r.reason === 'foreign_court' ? '：外邦的人要走使节' : ''));
+        sheet.sub = '求见';
+        if (!arr(r.operationRefs).some(function (x) { return x && x.kind === 'audience'; })) return { ok: true, did: [{ what: '不在一处，改递了一封书' }], arrivals: [] };
+      }
+      return { ok: true, did: [{ what: '登门求见', at: sheet.at }], arrivals: [], meet: people(sheet).map(function (t) { return { id: t.id, name: t.name, state: '候见' }; }) };   // 对方的话已经写在单子上的，是见过了才补记的（tm-acts.js）
+    },
+    // 问对、求见是玩家当面的事，说完就完了；别的登门去见、密会谈出什么结果归裁判
+    leave: function (s) { return audience(s) || DOOR.test(s.sub) ? [] : [{ from: '会面', title: (s.secret ? '密会' : '见') + names(s) + '，谈出什么结果' }]; },
+    news: function (s) { return DOOR.test(s.sub) ? [] : local(s, s.who.name + '过访' + names(s)); },
+    title: function (s) { return DOOR.test(s.sub) ? (s.sub === '应见' ? '见了来客' : '没有见来客') : (s.secret ? '密会' : '见') + names(s); }
   });
 
   // ─── 行：人上路，按日走。路上不太平的，出不出事归裁判 ───

@@ -200,7 +200,7 @@
     l.lastSettledTurn=turn;l.lastSettlement={turn:turn,periodDays:mr*30,income:income,expense:expense,unpaid:unpaid,items:items};
     ch._lastTickIncome={};ch._lastTickExpense={};items.forEach(function(e){var dst=e.direction==='income'?ch._lastTickIncome:ch._lastTickExpense;dst[e.label]=n(dst[e.label])+e.amount.money;});
     ch._lastTickNet=round(income.money-expense.money);
-    return {ok:true,income:income,expense:expense,unpaid:unpaid};
+    return {ok:true,periodDays:mr*30,income:income,expense:expense,unpaid:unpaid}; // 天数要带回去：起居健康照它折算，缺了就全成了不是数
   }
   function inherit(ch) {
     if(!ensure(ch))return {ok:false,reason:'legacy-accounting'};

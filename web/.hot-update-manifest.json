@@ -3211,7 +3211,7 @@
     },
     {
       "path": "editor.html",
-      "sha256": "2728792f9b5f2f2125c6dca6d5d7385cb90a0f7aaf57dc616bc0f6ff41ac0a78",
+      "sha256": "1cb69dac520c5a35698208f03f83638220036f70962295c4e4dfc60b17c1dba4",
       "size": 186547
     },
     {
@@ -3236,8 +3236,8 @@
     },
     {
       "path": "index.html",
-      "sha256": "9113e8db5e297b2365c911046e44060cdca73810c0264bc6d8f18b15c1d49569",
-      "size": 115900
+      "sha256": "c7cd9dd8428c31ec2ab98a3119291e8953ef23e5564a49e48427997fa315a2a3",
+      "size": 115902
     },
     {
       "path": "INDEX.md",
@@ -4446,8 +4446,8 @@
     },
     {
       "path": "tm-char-economy-ledger.js",
-      "sha256": "593433a01212cdabc0213791a6e81a8156af326dfb1ee7d2517079c9a67b4e5f",
-      "size": 21776
+      "sha256": "3d273b72c2ecffdf5558077e5b4a3e007dafc37f441766633ed0032662162e4a",
+      "size": 21872
     },
     {
       "path": "tm-char-economy-ui.js",
@@ -6586,8 +6586,8 @@
     },
     {
       "path": "tm-start-runtime-manifest.json",
-      "sha256": "5e2646657652b4e104fe348abacd0c2ade07a4e6e2ea9129d7f9d5ea6f726638",
-      "size": 186336
+      "sha256": "c38567c3f2786a819ec21fefb30f64b81c6e17cd3340a71c24e9981d44c7fe1b",
+      "size": 186338
     },
     {
       "path": "tm-start-selector.js",

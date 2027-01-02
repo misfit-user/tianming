@@ -456,6 +456,7 @@
     var b = M().book(G), out = { day: today, received: 0, started: 0, local: 0, waiting: 0 }, model = hasModel(opts), I = TM.ActorInbox;
     b.quota = spent(b, today);
     M().tidy(G);
+    if (TM.Knowing) TM.Knowing.day(G, today);
     arr(G.ensouled).slice().forEach(function (r) { var ch = charOf(G, r.characterId); if (!ch || ch.alive === false || ch.dead) { G.ensouled = G.ensouled.filter(function (x) { return x !== r; }); if (typeof root.addEB === 'function') root.addEB('人物', (r.name || '此人') + '已不在人世，赋予的人格随之了结'); } }); // arch-ok TM.Actors 管赋予人格的名单
     var watch = cast(G, b, today).ids.map(function (id) { return charOf(G, id); }).concat(leaders(G).map(function (x) { return x.ch; }), arr(G.ensouled).map(function (r) { return charOf(G, r.characterId); })).filter(function (c, i, all) { return c && all.indexOf(c) === i; });
     I.collect(G, today, { timeline: opts.timeline, watch: watch }).forEach(function (x) { put(G, x.ch, x.item); out.received++; });

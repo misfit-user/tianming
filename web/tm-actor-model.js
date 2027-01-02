@@ -11,7 +11,7 @@
   if (TM.ActorModel) return;
 
   // 〔初值〕回答留 6000 token（有的接口把思考也算在里头）；名单、军、仓各写几条；天下 6 条、当地 6 条
-  var MAX_TOKENS = 6000, FOLK = 26, HERE = 12, STORES = 5, ARMIES = 8, NEWS = 6, SLOW = 1.5;
+  var MAX_TOKENS = 6000, FOLK = 26, HERE = 12, STORES = 5, ARMIES = 8, NEWS = 6;
 
   function str(v) { return v == null ? '' : String(v).trim(); }
   function arr(v) { return Array.isArray(v) ? v : []; }
@@ -51,39 +51,16 @@
     '常例：on 写信、交办、详文、馈赠、来见；信的 do 只有客套、不回、转托，交办只有照办、打折扣、拖，详文只有准、驳、转呈、压下，馈赠只有收、不收，来见只有不见；from 写人名或衙门，不写就是谁来都这样；do 写「撤」是撤掉上回留的。对人和常例不写 why 的不算。'
   ].join('\n');
 
-  function routeDays(memo, from, to) {
-    var k = from + '>' + to;
-    if (!from || !to || from === to || typeof root.calcLetterDays !== 'function') return 0;
-    if (memo[k] == null) { try { memo[k] = root._isSameLocation && root._isSameLocation(from, to) ? 0 : root.calcLetterDays(from, to, 'normal'); } catch (err) { quiet(err, 'route'); memo[k] = 5; } }
-    return memo[k];
-  }
-
-  // ─── 他听说的：天下、当地两层。消息册（消1）装上以后由它登记读法（hearFrom），这里是没装上时的底子 ───
-  var _news = null;
-  /** fn(人, {world, day, limit}) → {world:[{text}], local:[{text}]}，就是所知的读法 */
-  function hearFrom(fn) { _news = typeof fn === 'function' ? fn : null; }
+  // ─── 他听说的：天下、当地两层，都从所知那一个读法来（TM.Knowing.of，消1） ───
   function heard(G, ch, today) {
-    var book = null, memo = {}, realm = [], local = [], at = str(ch.location), me = TM.Player && TM.Player.getCharacter ? TM.Player.getCharacter(G) : null, court = str(G._capital || (me && me.location)), home = me && str(me.faction) === str(ch.faction);
-    // 明发的令：照驿路到，外邦听到的更迟。只发给某一人的信不在这里
-    arr(G.acts && G.acts.rows).forEach(function (r) {
-      if (!r || !r.receipt || !r.receipt.ok || r.secret) return;
-      if (r.kind === '文' && r.sub === '诏令' && r.args && r.args.carries) { if (today >= r.day + routeDays(memo, r.at || court, at) * (home ? 1 : SLOW)) realm.push('第' + Math.round(r.day) + '日，' + (home ? '' : str(me && me.faction)) + '颁令：' + clip(r.text, 160)); return; }
-      if (r.who.id === str(ch.id)) return;
-      arr(r.receipt.news).forEach(function (n) {
-        var far = routeDays(memo, n.place || r.at, at);
-        if (n.text && today >= (n.day || r.day) + far * SLOW && (far <= 3 || n.size !== '小')) local.push('第' + Math.round(n.day || r.day) + '日，' + n.text);
-      });
-    });
-    var last = arr(G.shijiHistory).slice(-1)[0], since = Number(G.clock && G.clock.lastInferenceDay) || 0;
-    if (last && str(last.shizhengji) && today >= since + routeDays(memo, court, at) * (home ? 1 : SLOW)) realm.unshift('近来的大事：' + clip(last.shizhengji, 700));
+    var book = TM.Knowing && TM.Knowing.of(ch, { world: G, day: today, limit: NEWS }), local = [];
     // 他脚下这块地的境况：水旱、兵荒这些，当地人都看得见
     try {
-      var div = TM.FieldPipes && TM.FieldPipes.resolveDivision(G, str(ch.regionId) || at).div;
+      var div = TM.FieldPipes && TM.FieldPipes.resolveDivision(G, str(ch.regionId) || str(ch.location)).div;
       arr(div && div.statusEffects).slice(-4).forEach(function (s) { if (s && str(s.name)) local.push(str(div.name) + '：' + s.name + (str(s.desc) ? '，' + clip(s.desc, 60) : '')); });
     } catch (err) { quiet(err, 'region'); }
-    try { book = _news && _news(ch, { world: G, day: today, limit: NEWS, includeLegacyPublic: false }); } catch (err) { quiet(err, 'knowing'); }
-    function join(mine, theirs) { var told = arr(theirs).map(function (n) { return str(n && n.text); }).filter(Boolean); return told.concat(mine.filter(function (t) { return !told.some(function (x) { return t.indexOf(x) >= 0; }); })); }
-    return { realm: join(realm.slice(-NEWS), book && book.world), local: join(local.slice(-NEWS), book && book.local) };
+    function say(rows) { return arr(rows).map(function (n) { return n.text; }); }
+    return { realm: say(book && book.world), local: local.concat(say(book && book.local)) };
   }
 
   // ─── 他手上有什么、眼前有谁 ───
@@ -288,5 +265,5 @@
   }
   TM.Actors.setThinker(think);
 
-  TM.ActorModel = { lines: lines, RULES: RULES, SHAPE: SHAPE, request: request, heard: heard, hearFrom: hearFrom, parse: parse, think: think };
+  TM.ActorModel = { lines: lines, RULES: RULES, SHAPE: SHAPE, request: request, heard: heard, parse: parse, think: think };
 })(typeof window !== 'undefined' ? window : globalThis);

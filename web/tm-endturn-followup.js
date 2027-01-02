@@ -520,7 +520,7 @@
             try { if (typeof ConspiracyEngine !== 'undefined' && ConspiracyEngine.seedFromNarrative) ConspiracyEngine.seedFromNarrative(_sc15scheme, GM); } catch (_seedE) {}
             // 记入阴谋者记忆
             if (typeof NpcMemorySystem !== 'undefined') {
-              NpcMemorySystem.remember(sc2.schemer, '暗中谋划：' + sc2.plan, '平', 4, sc2.target || '');
+              NpcMemorySystem.remember(sc2.schemer, '暗中谋划：' + sc2.plan, '平', 4, sc2.target || '', { _noMirror: true });  // 只在他心里，要害的那位不知道
             }
             addEB('暗流', sc2.schemer + '密谋' + (sc2.target ? '针对' + sc2.target : '') + '（' + (sc2.progress || '') + '）');
           });

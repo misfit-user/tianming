@@ -507,7 +507,8 @@ var NpcMemorySystem = {
     }
 
     // === 方向2：互动镜像——为 relatedPerson 自动写入对应记忆 ===
-    if (!(meta && meta._noMirror) && relatedPerson && relatedPerson !== charName) {
+    //   只抄当面发生的事：source 写明是他心里揣的（intuition）、听来的（reported、rumor），对方并不在场，不抄（所知四层·消1）
+    if (!(meta && meta._noMirror) && memEntry.source === 'witnessed' && relatedPerson && relatedPerson !== charName) {
       NpcMemorySystem._mirrorToOther(charName, event, emotion, importance, relatedPerson, meta);
     }
 

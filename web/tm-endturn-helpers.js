@@ -1147,12 +1147,12 @@ function _npcDisgraceRipple() {
       if (r.value > 0) {
         // 党羽/至交——株连之忧(惧):记忆(惧·importance 6-8 进 hearts)+ 压力 + 小幅忠诚动摇
         var imp = r.value >= 60 ? 8 : (r.value >= 40 ? 7 : 6);
-        if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(R.name, d.name + (kind === '下狱' ? '系狱·恐殃及己' : '遭谪戍·人人自危'), '惧', imp, d.name);
+        if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(R.name, d.name + (kind === '下狱' ? '系狱·恐殃及己' : '遭谪戍·人人自危'), '惧', imp, d.name, { _noMirror: true });  // 旁人心里怎么想，本人不知道
         R.stress = Math.min(100, (R.stress || 0) + (r.value >= 60 ? 10 : 6));
         if (typeof adjustCharacterLoyalty === 'function') adjustCharacterLoyalty(R, r.value >= 60 ? -3 : -2, kind + '株连之忧·' + d.name, { source: 'npc-disgrace-fear' });
       } else {
         // 政敌——弹冠相庆 / 落井下石(去一劲敌·伺机进取)
-        if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(R.name, '政敌' + d.name + kind + '·去一劲敌', r.value <= -50 ? '喜' : '平', r.value <= -50 ? 6 : 5, d.name);
+        if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(R.name, '政敌' + d.name + kind + '·去一劲敌', r.value <= -50 ? '喜' : '平', r.value <= -50 ? 6 : 5, d.name, { _noMirror: true });
       }
     }
   });
@@ -1187,9 +1187,9 @@ function _npcDefeatRipple() {
       if (!R || R.alive === false || R.name === d.name) continue;
       n++;
       if (r.value > 0) {
-        if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(R.name, d.name + '兵败·为之忧惧', '忧', 6, d.name);
+        if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(R.name, d.name + '兵败·为之忧惧', '忧', 6, d.name, { _noMirror: true });
       } else {
-        if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(R.name, d.name + '兵败·正可借机参劾', r.value <= -50 ? '喜' : '平', 6, d.name);
+        if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(R.name, d.name + '兵败·正可借机参劾', r.value <= -50 ? '喜' : '平', 6, d.name, { _noMirror: true });
       }
     }
   });
@@ -1218,10 +1218,10 @@ function _npcRetireRipple() {
       n++;
       if (r.value > 0) {
         // 门生/故旧——失怙离情(哀·gentle):记忆为主·不挫忠诚(荣退非贬黜)
-        if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(R.name, d.name + '致仕归田·失一奥援·怅然', '哀', r.value >= 50 ? 6 : 5, d.name);
+        if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(R.name, d.name + '致仕归田·失一奥援·怅然', '哀', r.value >= 50 ? 6 : 5, d.name, { _noMirror: true });
       } else {
         // 政敌——少一掣肘(muted·记一笔)
-        if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(R.name, d.name + '致仕·少一掣肘', '平', 5, d.name);
+        if (typeof NpcMemorySystem !== 'undefined') NpcMemorySystem.remember(R.name, d.name + '致仕·少一掣肘', '平', 5, d.name, { _noMirror: true });
       }
     }
   });

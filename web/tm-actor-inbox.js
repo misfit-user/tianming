@@ -177,12 +177,22 @@
    * 收今天的件。ctx.timeline 是今天时间线的结果，ctx.watch 是要看场合的那几十个人。
    * 回 [{ch, item}]；同一条账只收一次。
    */
+  // 有人把事情告诉了他，或者他自己察觉了（知情账，消1）：三日内的才叫醒他，更早的只当他早知道
+  function told(G, day, find, each) {
+    if (!TM.Knowing) return;
+    TM.Knowing.told(G).forEach(function (t) {
+      if (t.day > day) return;
+      var by = t.from && find(t.from.id, t.from.name);
+      each(find(t.to), { id: 'told:' + t.id, ref: t.id, kind: '眼前', day: day, from: by ? tag(by) : { id: '', name: '', office: '' }, title: by ? by.name + '告诉你一件事' : '你得知一件事', text: t.text }, day - t.day > 3);
+    });
+  }
+
   function collect(G, day, ctx) {
     var b = TM.ActorMind.book(G), seen = b.seen = b.seen || {}, find = roster(G), out = [], first = b.since == null;
     if (first) b.since = day;
     Object.keys(seen).forEach(function (k) { if (day - seen[k] > KEEP_SEEN) delete seen[k]; });
     function each(ch, item, past) {
-      var key = item.id + (/^(visit|gift|due|vow):/.test(item.id) && ch ? '|' + str(ch.id) : '');
+      var key = item.id + (/^(visit|gift|due|vow|told):/.test(item.id) && ch ? '|' + str(ch.id) : '');
       if (!ch || seen[key] != null || !free(G, ch)) return;
       seen[key] = day;
       if (!past) out.push({ ch: ch, item: item });
@@ -191,6 +201,7 @@
     acts(G, day, find, each);
     vows(G, day, find, each);
     desk(G, day, find, each);
+    told(G, day, find, each);
     duties(G, day, find, each, first);
     fallout(G, day, find, each, ctx && ctx.timeline);
     occasions(G, day, arr(ctx && ctx.watch).filter(function (c) { return free(G, c); }), each);
